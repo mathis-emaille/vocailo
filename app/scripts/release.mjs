@@ -1,8 +1,9 @@
 // Prépare une version : met le numéro partout, commite, crée le tag annoté et pousse.
-// Le push du tag déclenche la CI (.github/workflows/release.yml) qui compile, signe et publie.
+// Le push du tag déclenche la CI (.github/workflows/release.yml), approuvée ici, qui compile, signe et publie.
 // Usage (depuis app/) : npm run release -- 0.2.0 [--notes "Texte"]
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
+import { approveRelease } from "./approve-release.mjs";
 
 const args = process.argv.slice(2);
 const version = args.find((a) => /^\d+\.\d+\.\d+$/.test(a));
@@ -45,4 +46,5 @@ if (out("status", "--porcelain", "--", ...files)) git("commit", "-s", "-m", `Cho
 // Les notes de version voyagent dans le message du tag annoté : la CI les relit.
 git("tag", "-a", `v${version}`, "-m", notes);
 git("push", "origin", "main", `v${version}`);
-console.log(`\nv${version} poussée. Approuver la publication : https://github.com/mathis-emaille/vocailo/actions`);
+// L'environnement "release" exige l'approbation d'un reviewer : on la donne avec le compte gh courant.
+console.log(`\nv${version} poussée, build en cours : ${await approveRelease(`v${version}`)}`);

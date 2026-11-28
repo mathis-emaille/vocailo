@@ -39,7 +39,9 @@ Deux temps : la version se prépare en local, la CI compile et publie.
    met la version dans `package.json`, `tauri.conf.json`, `Cargo.toml`, `Cargo.lock`, commite
    `Chore: release vx.y.z`, crée le tag annoté `vx.y.z` (son message = les notes) et pousse.
 2. Le tag déclenche `.github/workflows/release.yml` (runner `windows-latest`). Le job attend
-   l'approbation manuelle de l'environnement `release` (onglet Actions, "Review deployments").
+   l'approbation de l'environnement `release` : `release.mjs` la donne aussitôt avec le compte `gh`
+   connecté (`scripts/approve-release.mjs`, utilisable seul : `node scripts/approve-release.mjs vx.y.z`).
+   Seul un reviewer de l'environnement (le propriétaire) peut approuver : pour un autre compte, le run reste bloqué.
 3. `scripts/ci-release.mjs` : build GPU signée, `latest.json`, installeur hors ligne
    (`Vocailo_x.y.z_x64-offline-setup.exe`, hors auto-update), puis `gh release create`.
    Fichiers rassemblés dans `<target>/release-out/` car les deux installeurs sortent sous le même nom.
