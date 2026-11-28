@@ -51,3 +51,15 @@ biais vers la région précédente (`piece_at`).
 n'existe pas : le build échoue sur `resource path vulkan\vulkan-1.dll doesn't exist`. Le copier depuis
 `C:\Windows\System32\vulkan-1.dll`. Sans `TAURI_SIGNING_PRIVATE_KEY`, le build finit en erreur
 (`no private key`) après avoir produit l'installeur : il est utilisable pour un test local.
+Le fichier copié est en lecture seule : un second `copy /Y` échoue (`Access is denied`) et coupe une
+chaîne `&&`. S'il est déjà là, ne pas le recopier.
+
+## Crash à la transcription chez les autres : whisper.cpp compilé pour le CPU du build
+
+whisper.cpp active `GGML_NATIVE` par défaut : il compile avec les instructions du CPU de la machine
+de build. Construit sur un i5-11600K (AVX-512), l'installeur plantait net (instruction illégale) dès
+la première transcription locale sur un CPU sans AVX-512, même sur CPU avec le modèle Small.
+`.cargo/config.toml` fixe `GGML_NATIVE=OFF` (cible AVX2, FMA, F16C). Le `build.rs` de
+whisper-rs-sys ne surveille pas les variables `GGML_*` : après les avoir changées,
+`cargo clean -p whisper-rs-sys --release` (et sans `--release`). Vérifier dans
+`C:\cst\release\build\whisper-rs-sys-*\out\build\ggml\src\*.vcxproj` qu'aucun `GGML_AVX512` ne reste.

@@ -86,9 +86,20 @@ if (offline) {
 }
 
 // 4. Commit, tag, release.
-// Rien à commiter si la version était déjà la bonne (première release).
-if (execSync("git status --porcelain").toString().trim()) sh(`git commit -s -am "Chore: release v${version}"`);
+// Seuls les fichiers de version sont commités. Si autre chose a changé pendant le build,
+// la release s'arrête : le binaire ne correspondrait pas au commit.
+const versionFiles = ["package.json", "src-tauri/tauri.conf.json", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock"];
+const changed = execSync("git status --porcelain -- .").toString().trim().split("\n").filter(Boolean);
+const others = changed.filter((l) => !versionFiles.some((f) => l.endsWith(f)));
+if (others.length) {
+  console.error(`Le dépôt a changé pendant le build, release annulée :\n${others.join("\n")}`);
+  process.exit(1);
+}
+if (changed.length) sh(`git commit -s -m "Chore: release v${version}" -- ${versionFiles.join(" ")}`);
 sh(`git tag v${version}`);
 sh("git push --follow-tags");
-sh(`gh release create v${version} --repo ${REPO} --title "Vocailo ${version}" --notes "${notes.replace(/"/g, '\\"')}" ${assets.map((a) => `"${a}"`).join(" ")}`);
+// Notes passées par fichier : cmd.exe casse les guillemets d'un --notes en ligne.
+const notesFile = join(out, "notes.md");
+writeFileSync(notesFile, notes + "\n");
+sh(`gh release create v${version} --repo ${REPO} --title "Vocailo ${version}" --notes-file "${notesFile}" ${assets.map((a) => `"${a}"`).join(" ")}`);
 console.log(`\nv${version} publiée : https://github.com/${REPO}/releases/tag/v${version}`);
