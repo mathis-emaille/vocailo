@@ -3,7 +3,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { check, Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { ArrowUpCircle, Loader2, RefreshCw, X } from "lucide-react";
-import { errMsg } from "./api";
+import { api, errMsg } from "./api";
 import { Button, ProgressBar } from "./components/ui";
 import { t, useT } from "./i18n";
 
@@ -62,13 +62,16 @@ export function useUpdater(toast: (t: string, kind?: "error" | "info") => void):
     let got = 0;
     setProgress(0);
     try {
-      await update.downloadAndInstall((ev) => {
+      await update.download((ev) => {
         if (ev.event === "Started") total = ev.data.contentLength ?? 0;
         else if (ev.event === "Progress") {
           got += ev.data.chunkLength;
           setProgress(total ? got / total : 0);
         } else setProgress(1);
       });
+      // Free the model (VRAM, Vulkan) first: a slow exit makes the installer fail to close the app.
+      await api.unloadModel().catch(() => {});
+      await update.install();
       await relaunch();
     } catch (e) {
       setProgress(null);
