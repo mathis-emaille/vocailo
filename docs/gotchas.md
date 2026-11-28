@@ -67,3 +67,7 @@ whisper-rs-sys ne surveille pas les variables `GGML_*` : après les avoir chang�
 ## Mise à jour auto : "Insufficient permissions to close Vocailo"
 
 Sous Windows, le plugin updater lance l'installeur NSIS puis quitte l'app. Si la sortie est lente (modèle Whisper chargé, Vulkan à libérer), l'installeur trouve encore le processus en train de se terminer. `TerminateProcess` sur un processus déjà en sortie renvoie "accès refusé", d'où ce message. `updater.tsx` télécharge donc d'abord, appelle `unload_model`, puis lance `install()`.
+
+## CI : `link.exe` de Git au lieu de MSVC
+
+Sur le runner `windows-latest`, `C:\Program Files\Git\usr\bin\link.exe` (outil coreutils) passe devant le `link.exe` de MSVC, même après `vcvars64.bat`. rustc échoue avec `/usr/bin/link: extra operand`. Le workflow supprime ce fichier avant le build.

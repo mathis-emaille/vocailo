@@ -82,6 +82,12 @@ jobs:
         working-directory: app
         run: npm install --no-audit --no-fund
 
+      # Le link.exe de Git (coreutils) passe devant celui de MSVC dans le PATH du runner : rustc
+      # l'appellerait à la place de l'éditeur de liens.
+      - name: Hide Git link.exe
+        shell: pwsh
+        run: Remove-Item -Force -ErrorAction SilentlyContinue "C:\Program Files\Git\usr\bin\link.exe"
+
       - name: Build, sign and publish
         working-directory: app
         env:
