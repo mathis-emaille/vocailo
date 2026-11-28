@@ -3,9 +3,11 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { AnimatePresence, motion } from "motion/react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
-import { ChevronLeft, CircleDollarSign, FolderOpen, Trash2, FileText, Copy, Sparkles, Loader2, Pencil, Check, LifeBuoy, Clock, Users, Mic, AppWindow, Monitor, Library } from "lucide-react";
+import { FolderSearch, Play, ChevronLeft, CircleDollarSign, FolderOpen, Trash2, FileText, Copy, Sparkles, Loader2, Pencil, Check, LifeBuoy, Clock, Users, Mic, AppWindow, Monitor, Library } from "lucide-react";
 import { api, CloudEngine, EngineId, ENGINES, errMsg, Estimate, fmtDate, fmtDuration, fmtSize, fmtUsd, isCloud, SessionMeta, Settings, Transcript } from "../api";
 import { Badge, Button, Card, cx, Input, ProgressBar } from "../components/ui";
+import { Select } from "../components/Select";
+import { useContextMenu } from "../components/ContextMenu";
 import { LocalSetupPrompt } from "../components/LocalEngine";
 import type { LocalEngine } from "../localEngine";
 import type { Jobs } from "../App";
@@ -40,6 +42,54 @@ export default function SessionsView(props: Props) {
   const current = sessions.find((s) => s.id === selected) ?? sessions[0];
   // Petites fenêtres : liste OU détail (maître/détail), avec retour.
   const [showDetail, setShowDetail] = useState(selected !== null);
+  // Actions demandées depuis le menu contextuel, exécutées par le détail de la session.
+  const [request, setRequest] = useState<Request | null>(null);
+  const menu = useContextMenu();
+  const { refresh, toast } = props;
+
+  const openMenu = (e: React.MouseEvent, s: SessionMeta) => {
+    const go = (kind: Request["kind"]) => {
+      setSelected(s.id);
+      setShowDetail(true);
+      setRequest({ id: s.id, kind, n: Date.now() });
+    };
+    const busy = s.status !== "ready" || !!jobs.transcribe[s.id];
+    menu(e, [
+      { label: "Ouvrir", icon: <Library size={14} />, onSelect: () => go("open") },
+      { label: "Renommer", icon: <Pencil size={14} />, shortcut: "F2", onSelect: () => go("rename") },
+      "separator",
+      { label: s.transcript ? "Retranscrire" : "Transcrire", icon: <Sparkles size={14} />, disabled: busy, onSelect: () => go("transcribe") },
+      { label: "Lire l'audio", icon: <Play size={14} />, disabled: !s.mix, onSelect: () => openPath(join(s.dir, s.mix!)).catch((e) => toast(errMsg(e))) },
+      { label: "Ouvrir la transcription", icon: <FileText size={14} />, disabled: !s.transcript, onSelect: () => openPath(join(s.dir, "transcript.md")).catch((e) => toast(errMsg(e))) },
+      {
+        label: "Copier la transcription",
+        icon: <Copy size={14} />,
+        disabled: !s.transcript,
+        onSelect: () =>
+          api.getMarkdown(s.id).then((md) => navigator.clipboard.writeText(md)).then(() => toast("Transcription copiée", "info")).catch((e) => toast(errMsg(e))),
+      },
+      { label: "Afficher dans l'explorateur", icon: <FolderSearch size={14} />, onSelect: () => revealItemInDir(s.mix ? join(s.dir, s.mix) : join(s.dir, "session.json")).catch((e) => toast(errMsg(e))) },
+      ...(s.interrupted ? [{ label: "Récupérer l'audio", icon: <LifeBuoy size={14} />, onSelect: () => api.recoverSession(s.id).then(refresh).catch((e) => toast(errMsg(e))) }] : []),
+      "separator",
+      {
+        label: "Supprimer",
+        icon: <Trash2 size={14} />,
+        shortcut: "Suppr",
+        danger: true,
+        disabled: s.status === "recording" && !s.interrupted,
+        onSelect: async () => {
+          if (!(await ask(`Supprimer définitivement « ${s.title} » et ses fichiers ?`, { title: "Supprimer", kind: "warning" }))) return;
+          try {
+            await api.deleteSession(s.id);
+            if (current?.id === s.id) setSelected(null);
+            refresh();
+          } catch (e) {
+            toast(errMsg(e));
+          }
+        },
+      },
+    ]);
+  };
 
   return (
     <div className="flex h-full">
@@ -62,6 +112,14 @@ export default function SessionsView(props: Props) {
             onClick={() => {
               setSelected(s.id);
               setShowDetail(true);
+            }}
+            onContextMenu={(e) => openMenu(e, s)}
+            onKeyDown={(e) => {
+              if (e.key === "F2") setRequest({ id: s.id, kind: "rename", n: Date.now() });
+              if (e.key === "ContextMenu") {
+                const r = e.currentTarget.getBoundingClientRect();
+                openMenu({ clientX: r.left + 24, clientY: r.bottom - 4, preventDefault: () => e.preventDefault(), stopPropagation: () => {} } as unknown as React.MouseEvent, s);
+              }
             }}
             className={cx(
               "relative isolate mb-1 w-full rounded-xl px-3 py-3 text-left transition-colors",
@@ -86,7 +144,7 @@ export default function SessionsView(props: Props) {
         <AnimatePresence mode="wait" initial={false}>
           {current ? (
             <motion.div key={current.id} initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -8 }} transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}>
-              <Detail s={current} {...props} onBack={() => setShowDetail(false)} />
+              <Detail s={current} {...props} request={request} onBack={() => setShowDetail(false)} />
             </motion.div>
           ) : null}
         </AnimatePresence>
@@ -95,7 +153,13 @@ export default function SessionsView(props: Props) {
   );
 }
 
-function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toast, setSelected, onBack, local }: Props & { s: SessionMeta; onBack: () => void }) {
+interface Request {
+  id: string;
+  kind: "open" | "rename" | "transcribe";
+  n: number;
+}
+
+function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toast, setSelected, onBack, local, request }: Props & { s: SessionMeta; onBack: () => void; request: Request | null }) {
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(s.title);
   const [transcript, setTranscript] = useState<Transcript | null>(null);
@@ -171,6 +235,17 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
       if (!local.progress) local.download(local.active.id);
     } else run();
   };
+
+  // Actions venues du menu contextuel de la liste.
+  const handled = useRef(0);
+  useEffect(() => {
+    if (!request || request.id !== s.id || request.n === handled.current) return;
+    handled.current = request.n;
+    if (request.kind === "rename") {
+      setTitle(s.title);
+      setEditing(true);
+    } else if (request.kind === "transcribe" && s.status === "ready" && !tjob) transcribe();
+  }, [request]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (queued && local.ready && engine === "local") {
@@ -307,30 +382,22 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
             }
           >
             <div className="flex flex-wrap items-center gap-2">
-              <select
+              <Select
                 value={engine}
-                onChange={(e) => setEngine(e.target.value as EngineId)}
+                onChange={(v) => setEngine(v)}
                 disabled={!!tjob}
-                className="min-w-0 max-w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm outline-none focus:border-accent"
-              >
-                {ENGINES.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.label} — {e.hint}
-                  </option>
-                ))}
-              </select>
+                className="min-w-0 max-w-full sm:w-64"
+                options={ENGINES.map((e) => ({ value: e.id, label: e.label, hint: e.hint }))}
+              />
               {modelKey && (
-                <select
+                <Select
                   value={model}
-                  onChange={(e) => updateSettings({ ...settings, [modelKey]: e.target.value })}
+                  onChange={(v) => updateSettings({ ...settings, [modelKey]: v })}
                   disabled={!!tjob}
                   title="Modèle"
-                  className="rounded-xl border border-line bg-bg px-3 py-2 text-sm outline-none focus:border-accent"
-                >
-                  {[...new Set([model, ...models])].filter(Boolean).map((m) => (
-                    <option key={m} value={m}>{m}</option>
-                  ))}
-                </select>
+                  className="w-48"
+                  options={[...new Set([model, ...models])].filter(Boolean).map((m) => ({ value: m, label: m }))}
+                />
               )}
               {engine === "local" && local.active && (
                 <span className="text-xs text-muted">

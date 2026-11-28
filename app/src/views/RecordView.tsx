@@ -3,6 +3,8 @@ import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { Mic, AppWindow, RefreshCw, Star, Monitor, Square, Loader2, TriangleAlert, Check, Headphones } from "lucide-react";
 import { api, AudioApp, errMsg, fmtDuration, InputDevice, RecordStatus, Settings, SourceSpec, TrackStatus } from "../api";
 import { Badge, Button, cx, Input, Toggle } from "../components/ui";
+import { Select } from "../components/Select";
+import { useContextMenu } from "../components/ContextMenu";
 
 interface Props {
   settings: Settings;
@@ -43,6 +45,7 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
   const [system, setSystem] = useState(false);
   const [title, setTitle] = useState("");
   const [loadingApps, setLoadingApps] = useState(false);
+  const menu = useContextMenu();
 
   const refresh = useCallback(async () => {
     setLoadingApps(true);
@@ -188,19 +191,16 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
             <Toggle checked={settings.mic_enabled} onChange={(v) => updateSettings({ ...settings, mic_enabled: v })} />
           </div>
           <motion.div animate={{ opacity: settings.mic_enabled ? 1 : 0.4 }} className="mt-4">
-            <select
+            <Select
+              className="w-full"
               disabled={!settings.mic_enabled}
               value={settings.mic_device_id ?? ""}
-              onChange={(e) => updateSettings({ ...settings, mic_device_id: e.target.value || null })}
-              className="w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm outline-none transition focus:border-accent"
-            >
-              <option value="">Par défaut{defaultMic ? ` (${defaultMic.name})` : ""}</option>
-              {devices.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
+              onChange={(v) => updateSettings({ ...settings, mic_device_id: v || null })}
+              options={[
+                { value: "", label: "Micro par défaut de Windows", hint: defaultMic?.name },
+                ...devices.map((d) => ({ value: d.id, label: d.name.replace(/\s*\(.*\)$/, ""), hint: d.name.match(/\((.*)\)$/)?.[1] })),
+              ]}
+            />
             {settings.mic_device_id && !micDevice && devices.length > 0 && <p className="mt-2 text-xs text-amber-300">Le micro choisi n'est plus branché.</p>}
           </motion.div>
           <div className="mt-4 flex gap-2.5 rounded-xl bg-bg/60 p-3 text-[11px] leading-relaxed text-muted">
@@ -243,6 +243,14 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
                     whileHover={a.running ? { y: -2 } : undefined}
                     whileTap={a.running ? { scale: 0.98 } : undefined}
                     onClick={() => a.running && togglePick(a.exe)}
+                    onContextMenu={(e) =>
+                      menu(e, [
+                        { label: on ? "Ne pas enregistrer" : "Enregistrer cette application", icon: <Check size={14} />, disabled: !a.running, onSelect: () => togglePick(a.exe) },
+                        { label: fav ? "Retirer des favoris" : "Ajouter aux favoris", icon: <Star size={14} />, onSelect: () => toggleFav(a.exe) },
+                        "separator",
+                        { label: "Rafraîchir la liste", icon: <RefreshCw size={14} />, onSelect: refresh },
+                      ])
+                    }
                     className={cx(
                       "group relative flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 transition-colors",
                       on ? "border-accent/60 bg-accent/10" : "border-line bg-bg hover:border-zinc-600",

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Select } from "../components/Select";
 import { open } from "@tauri-apps/plugin-dialog";
 import { FolderOpen, Server, Cloud, SlidersHorizontal, Loader2, Save, ChevronRight, Users } from "lucide-react";
 import { api, EngineId, errMsg, Settings } from "../api";
@@ -59,11 +60,16 @@ export default function SettingsView({ settings, updateSettings, toast, engine }
             <Input value={d.user_name} onChange={(e) => set("user_name", e.target.value)} />
           </Field>
           <Field label="Qualité du MP3 final">
-            <select value={d.mix_bitrate} onChange={(e) => set("mix_bitrate", parseInt(e.target.value, 10))} className="w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm outline-none focus:border-accent">
-              <option value={96}>96 kb/s — compact</option>
-              <option value={128}>128 kb/s — recommandé</option>
-              <option value={192}>192 kb/s — haute qualité</option>
-            </select>
+            <Select
+              className="w-full"
+              value={d.mix_bitrate}
+              onChange={(v) => set("mix_bitrate", v)}
+              options={[
+                { value: 96, label: "96 kb/s", hint: "compact" },
+                { value: 128, label: "128 kb/s", hint: "recommandé" },
+                { value: 192, label: "192 kb/s", hint: "haute qualité" },
+              ]}
+            />
           </Field>
         </div>
         <div className="mt-4">
