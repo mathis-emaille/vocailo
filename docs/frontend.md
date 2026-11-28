@@ -19,7 +19,7 @@ React 19, TypeScript, Tailwind 4 (tokens de thème dans `styles.css`), `motion` 
 | `components/Confirm.tsx` | `confirm()` : boîte de confirmation au thème (Entrée valide, Échap annule), montée une fois par `<ConfirmHost />` dans `main.tsx`. Remplace `ask()` du plugin dialog |
 | `components/Icons.tsx` | `AppIcon` / `TrackIcon` (icône réelle d'une appli, cache par exe, repli sur une initiale ou une icône lucide), `EngineLogo` (logos `simple-icons`, logos noirs éclaircis pour le fond sombre) |
 | `components/ExternalEngines.tsx` | Moteurs externes (serveur perso, Deepgram, ElevenLabs, OpenAI) : connexion vérifiée, modèle, tarif, déconnexion. Enregistré tout de suite |
-| `localEngine.ts`, `components/LocalEngine.tsx` | État du moteur local, choix et téléchargement des modèles |
+| `localEngine.ts`, `components/LocalEngine.tsx` | État du moteur local, choix et téléchargement des modèles, mémoire du modèle (VRAM, déchargement) |
 | `updater.tsx` | Mises à jour automatiques (bandeau, vérification manuelle) |
 | `windowing.ts` | Passage en mode PIP : taille, toujours au premier plan, effet acrylique Windows (fenêtre `transparent`, classe `html.pip` qui retire le fond) |
 | `theme.ts` | Thème (`dark`, `light`, `blur-dark`, `blur-light`) : attribut `html[data-theme]` et effet acrylique Windows pour les thèmes flous |

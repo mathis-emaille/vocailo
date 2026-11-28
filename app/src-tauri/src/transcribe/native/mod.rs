@@ -13,7 +13,9 @@ use crate::settings::Settings;
 use hardware::Hardware;
 use models::ModelInfo;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, Once, OnceLock};
+use std::time::{Duration, Instant};
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
 const SR: f64 = chunks::SR as f64;
@@ -31,11 +33,63 @@ type Progress<'a> = &'a (dyn Fn(f32, &str) + Send + Sync);
 
 struct Loaded {
     file: PathBuf,
+    model_id: &'static str,
+    /// GPU demandé (sert de clé de cache, même si le chargement a dû se replier sur le CPU).
+    want_gpu: bool,
+    /// GPU effectivement utilisé.
     gpu: bool,
     ctx: WhisperContext,
 }
 
 static ENGINE: Mutex<Option<Loaded>> = Mutex::new(None);
+/// Fin de la dernière transcription. Le modèle est libéré après `IDLE_UNLOAD` sans usage.
+static LAST_USED: Mutex<Option<Instant>> = Mutex::new(None);
+static IDLE_WATCH: Once = Once::new();
+/// Usages annoncés (dictée en cours d'écoute...) : le modèle n'expire pas tant qu'il y en a.
+/// Copie de (modèle, gpu) chargés, lisible pendant qu'une transcription tient `ENGINE`.
+static BUSY_MODEL: Mutex<Option<(&'static str, bool)>> = Mutex::new(None);
+static HOLDS: AtomicUsize = AtomicUsize::new(0);
+
+/// Garde le modèle chargé tant qu'elle vit. À sa fin, le délai d'expiration repart.
+pub struct Hold(());
+impl Drop for Hold {
+    fn drop(&mut self) {
+        *LAST_USED.lock().unwrap() = Some(Instant::now());
+        HOLDS.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Annonce un usage imminent du modèle (ex. début de dictée).
+pub fn hold() -> Hold {
+    HOLDS.fetch_add(1, Ordering::SeqCst);
+    Hold(())
+}
+const IDLE_UNLOAD: Duration = Duration::from_secs(5 * 60);
+
+struct Touch;
+impl Drop for Touch {
+    fn drop(&mut self) {
+        *LAST_USED.lock().unwrap() = Some(Instant::now());
+    }
+}
+
+/// Thread de fond lancé au premier chargement : libère la VRAM/RAM après inactivité.
+/// `try_lock` : un modèle en cours d'usage n'est jamais libéré.
+fn watch_idle() {
+    IDLE_WATCH.call_once(|| {
+        std::thread::spawn(|| loop {
+            std::thread::sleep(Duration::from_secs(30));
+            let idle = HOLDS.load(Ordering::SeqCst) == 0 && LAST_USED.lock().unwrap().is_some_and(|t| t.elapsed() >= IDLE_UNLOAD);
+            if idle {
+                if let Ok(mut g) = ENGINE.try_lock() {
+                    *g = None;
+                    *BUSY_MODEL.lock().unwrap() = None;
+                    *LAST_USED.lock().unwrap() = None;
+                }
+            }
+        });
+    });
+}
 static HARDWARE: OnceLock<Hardware> = OnceLock::new();
 
 pub fn hardware() -> &'static Hardware {
@@ -73,6 +127,83 @@ pub fn status(s: &Settings) -> Result<String, String> {
 /// Libère le modèle chargé (ex. après sa suppression).
 pub fn unload() {
     *ENGINE.lock().unwrap() = None;
+    *BUSY_MODEL.lock().unwrap() = None;
+}
+
+/// Déchargement demandé par l'utilisateur : refusé si le modèle sert ou va servir.
+pub fn force_unload() -> Result<(), String> {
+    let busy = || tr!("Modèle en cours d'utilisation", "Model in use", "Modelo en uso", "Modell wird verwendet");
+    if HOLDS.load(Ordering::SeqCst) > 0 {
+        return Err(busy());
+    }
+    let mut g = ENGINE.try_lock().map_err(|_| busy())?;
+    *g = None;
+    *BUSY_MODEL.lock().unwrap() = None;
+    *LAST_USED.lock().unwrap() = None;
+    Ok(())
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct EngineInfo {
+    /// Modèle en mémoire, `None` si rien n'est chargé.
+    pub model: Option<String>,
+    pub gpu: bool,
+    /// Taille des poids du modèle (Mo).
+    pub model_mb: u64,
+    /// En cours d'utilisation (transcription ou dictée).
+    pub in_use: bool,
+    /// Secondes avant libération automatique.
+    pub expires_in: Option<u64>,
+    pub vram: Option<hardware::VramUsage>,
+}
+
+pub fn engine_info() -> EngineInfo {
+    let holds = HOLDS.load(Ordering::SeqCst) > 0;
+    // Verrou pris = transcription en cours : le modèle est chargé mais illisible ici.
+    let (model, locked) = match ENGINE.try_lock() {
+        Ok(g) => (g.as_ref().map(|l| (l.model_id, l.gpu)), false),
+        Err(_) => (BUSY_MODEL.lock().unwrap().clone(), true),
+    };
+    let m = model.and_then(|(id, _)| models::get(id));
+    let expires_in = (!holds && !locked && m.is_some())
+        .then(|| LAST_USED.lock().unwrap().map(|t| IDLE_UNLOAD.saturating_sub(t.elapsed()).as_secs()))
+        .flatten();
+    EngineInfo {
+        model: m.map(|m| m.label().to_string()),
+        gpu: model.is_some_and(|(_, g)| g),
+        model_mb: m.map_or(0, |m| m.size_mb),
+        in_use: holds || locked,
+        expires_in,
+        vram: hardware::vram_usage(),
+    }
+}
+
+/// Charge le modèle en avance (ex. pendant que l'utilisateur dicte).
+pub fn warm(s: &Settings) {
+    let m = resolve_model(s);
+    if !models::installed(m) {
+        return;
+    }
+    let mut guard = ENGINE.lock().unwrap();
+    if let Err(e) = ensure(&mut guard, s, m) {
+        eprintln!("préchargement : {e}");
+    }
+}
+
+fn ensure(guard: &mut Option<Loaded>, s: &Settings, m: &'static ModelInfo) -> Result<(), String> {
+    let use_gpu = s.local_use_gpu && hardware().gpu_usable();
+    let path = models::path_of(m);
+    if !matches!(&*guard, Some(l) if l.file == path && l.want_gpu == use_gpu) {
+        *BUSY_MODEL.lock().unwrap() = None;
+        *guard = None; // libère la VRAM avant de charger un autre modèle
+        let mut l = load(&path, m.id, use_gpu)?;
+        l.model_id = m.id;
+        l.want_gpu = use_gpu;
+        *BUSY_MODEL.lock().unwrap() = Some((l.model_id, l.gpu));
+        *guard = Some(l);
+        watch_idle();
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone)]
@@ -127,12 +258,9 @@ pub fn transcribe_pcm(s: &Settings, audio: &[f32], diarize: bool, speakers: Opti
 
     progress(0.36, &tr!("chargement du modèle", "loading model", "cargando modelo", "Modell laden"));
     let mut guard = ENGINE.lock().unwrap();
-    let use_gpu = s.local_use_gpu && hardware().gpu_usable();
-    let path = models::path_of(m);
-    if !matches!(&*guard, Some(l) if l.file == path && l.gpu == use_gpu) {
-        *guard = None; // libère la VRAM avant de charger un autre modèle
-        *guard = Some(load(&path, m.id, use_gpu)?);
-    }
+    ensure(&mut guard, s, m)?;
+    *LAST_USED.lock().unwrap() = None; // en cours d'usage : pas d'expiration
+    let _touch = Touch; // relance le délai en sortie, même sur erreur
     let loaded = guard.as_ref().unwrap();
     let mut state = loaded.ctx.create_state().map_err(|e| format!("Whisper : {e}"))?;
     let threads = hardware().threads.clamp(1, 8) as i32;
@@ -338,7 +466,7 @@ fn load(path: &Path, model_id: &str, gpu: bool) -> Result<Loaded, String> {
     params.flash_attn(false);
     params.dtw_parameters(DtwParameters { mode: DtwMode::ModelPreset { model_preset: preset }, ..Default::default() });
     match WhisperContext::new_with_params(path, params) {
-        Ok(ctx) => Ok(Loaded { file: path.to_path_buf(), gpu, ctx }),
+        Ok(ctx) => Ok(Loaded { file: path.to_path_buf(), model_id: "", want_gpu: gpu, gpu, ctx }),
         Err(e) if gpu => {
             eprintln!("GPU indisponible ({e}), repli sur le CPU");
             load(path, model_id, false)

@@ -96,3 +96,48 @@ fn ram_mb() -> u64 {
 fn ram_mb() -> u64 {
     0
 }
+
+/// Mémoire vidéo du GPU principal, vue depuis ce processus.
+#[derive(Debug, Clone, Serialize)]
+pub struct VramUsage {
+    pub gpu: String,
+    /// VRAM dédiée totale (Mo).
+    pub total_mb: u64,
+    /// VRAM occupée par Vocailo (Mo), tous moteurs confondus.
+    pub app_mb: u64,
+    /// Part de VRAM que Windows accorde à ce processus (Mo).
+    pub budget_mb: u64,
+}
+
+#[cfg(windows)]
+pub fn vram_usage() -> Option<VramUsage> {
+    use windows::core::Interface;
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter3, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO};
+    let factory = unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }.ok()?;
+    let mut best: Option<(u64, String, IDXGIAdapter3)> = None;
+    let mut i = 0;
+    while let Ok(adapter) = unsafe { factory.EnumAdapters1(i) } {
+        i += 1;
+        let Ok(d) = (unsafe { adapter.GetDesc1() }) else { continue };
+        if d.Flags & (DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32) != 0 {
+            continue;
+        }
+        let vram = d.DedicatedVideoMemory as u64;
+        if best.as_ref().is_some_and(|(v, _, _)| *v >= vram) {
+            continue;
+        }
+        let Ok(a3) = adapter.cast::<IDXGIAdapter3>() else { continue };
+        let len = d.Description.iter().position(|&c| c == 0).unwrap_or(d.Description.len());
+        best = Some((vram, String::from_utf16_lossy(&d.Description[..len]).trim().to_string(), a3));
+    }
+    let (vram, gpu, a3) = best?;
+    let mut info = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+    unsafe { a3.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info) }.ok()?;
+    let mb = |b: u64| b / (1024 * 1024);
+    Some(VramUsage { gpu, total_mb: mb(vram), app_mb: mb(info.CurrentUsage), budget_mb: mb(info.Budget) })
+}
+
+#[cfg(not(windows))]
+pub fn vram_usage() -> Option<VramUsage> {
+    None
+}

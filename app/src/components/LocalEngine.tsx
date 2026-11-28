@@ -1,7 +1,7 @@
-import { ReactNode } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import { confirm } from "./Confirm";
-import { Check, Cpu, Download, Gauge, HardDrive, Loader2, Sparkles, Trash2, X, Zap } from "lucide-react";
-import { DownloadProgress, fmtSize, LocalModel, Settings } from "../api";
+import { Check, Cpu, MemoryStick, Download, Gauge, HardDrive, Loader2, Sparkles, Trash2, X, Zap } from "lucide-react";
+import { api, DownloadProgress, EngineInfo, errMsg, fmtSize, LocalModel, Settings } from "../api";
 import type { LocalEngine } from "../localEngine";
 import { Badge, Button, Card, cx, ProgressBar, Toggle } from "./ui";
 import { Info } from "./Tooltip";
@@ -161,8 +161,79 @@ export function LocalEngineCard({ engine, settings, updateSettings, children }: 
           <Toggle checked={settings.local_use_gpu} onChange={(v) => updateSettings({ ...settings, local_use_gpu: v })} />
         </div>
       )}
+      <ModelMemory />
       {children}
     </Card>
+  );
+}
+
+/** Modèle en mémoire, VRAM occupée par l'app, libération manuelle. */
+function ModelMemory() {
+  const t = useT();
+  const [info, setInfo] = useState<EngineInfo | null>(null);
+  const [error, setError] = useState("");
+  const refresh = () => api.engineInfo().then(setInfo).catch(() => {});
+  useEffect(() => {
+    refresh();
+    const id = setInterval(refresh, 2000);
+    return () => clearInterval(id);
+  }, []);
+  if (!info) return null;
+
+  const unload = async () => {
+    setError("");
+    try {
+      await api.unloadModel();
+    } catch (e) {
+      setError(errMsg(e));
+    }
+    refresh();
+  };
+  const v = info.vram;
+  const min = info.expires_in != null ? Math.max(1, Math.ceil(info.expires_in / 60)) : null;
+  const state = !info.model ? (
+    <Badge>{t("engines.mem.empty")}</Badge>
+  ) : info.in_use ? (
+    <Badge tone="violet">{t("engines.mem.inUse")}</Badge>
+  ) : (
+    <Badge tone="green">{min != null ? t("engines.mem.expires", { n: min }) : t("engines.mem.loaded")}</Badge>
+  );
+  const blocked = !info.model ? t("engines.mem.nothing") : info.in_use ? t("engines.mem.busy") : "";
+
+  return (
+    <div className="mt-2 rounded-xl border border-line bg-bg px-4 py-3">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium">
+          <MemoryStick size={15} className="text-muted" />
+          {t("engines.mem.title")} <Info>{t("engines.mem.hint")}</Info>
+          {state}
+        </div>
+        <span title={blocked}>
+          <Button variant="ghost" className="px-2.5 py-1 text-xs" disabled={!!blocked} onClick={unload} title={blocked ? undefined : t("engines.mem.unloadHint")}>
+            {t("engines.mem.unload")}
+          </Button>
+        </span>
+      </div>
+      {info.model && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
+          <span className="text-zinc-200">{info.model}</span>
+          <Badge tone={info.gpu ? "green" : "zinc"}>{info.gpu ? "GPU" : "CPU"}</Badge>
+          <span title={t("engines.mem.weightsHint")}>{t("engines.mem.weights", { size: fmtSize(info.model_mb) })}</span>
+        </div>
+      )}
+      {v && v.total_mb > 0 && (
+        <div className="mt-2.5" title={v.gpu}>
+          <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+            <div className="h-full rounded-full bg-gradient-to-r from-accent to-accent-2 transition-all" style={{ width: `${Math.min(100, (v.app_mb / v.total_mb) * 100)}%` }} />
+          </div>
+          <div className="mt-1 flex justify-between text-[11px] tabular-nums text-muted">
+            <span>{t("engines.mem.app", { size: fmtSize(v.app_mb) })}</span>
+            <span>{t("engines.mem.total", { size: fmtSize(v.total_mb) })}</span>
+          </div>
+        </div>
+      )}
+      {error && <div className="mt-2 text-xs text-red-300">{error}</div>}
+    </div>
   );
 }
 

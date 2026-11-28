@@ -111,6 +111,17 @@ export interface LocalModel {
   recommended: boolean;
 }
 
+export interface EngineInfo {
+  /** Modèle en mémoire, null si rien n'est chargé. */
+  model: string | null;
+  gpu: boolean;
+  model_mb: number;
+  in_use: boolean;
+  /** Secondes avant libération automatique. */
+  expires_in: number | null;
+  vram: { gpu: string; total_mb: number; app_mb: number; budget_mb: number } | null;
+}
+
 export interface LocalStatus {
   hardware: Hardware;
   recommended: string;
@@ -270,6 +281,8 @@ export const api = {
   downloadModel: (id: string) => invoke<void>("download_model", { id }),
   cancelDownload: () => invoke<void>("cancel_download"),
   deleteModel: (id: string) => invoke<void>("delete_model", { id }),
+  engineInfo: () => invoke<EngineInfo>("engine_info"),
+  unloadModel: () => invoke<void>("unload_model"),
   dictationList: () => invoke<DictationEntry[]>("dictation_list"),
   dictationDelete: (id: string) => invoke<void>("dictation_delete", { id }),
   dictationClear: () => invoke<void>("dictation_clear"),

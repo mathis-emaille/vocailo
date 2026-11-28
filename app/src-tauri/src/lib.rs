@@ -392,6 +392,16 @@ fn delete_model(id: String) -> R<()> {
 }
 
 #[tauri::command(async)]
+fn engine_info() -> native::EngineInfo {
+    native::engine_info()
+}
+
+#[tauri::command(async)]
+fn unload_model() -> R<()> {
+    native::force_unload()
+}
+
+#[tauri::command(async)]
 fn get_transcript(state: State<AppState>, id: String) -> R<Option<Transcript>> {
     let dir = session::dir_of(&state.root(), &id)?;
     Ok(transcribe::load(&dir))
@@ -535,6 +545,8 @@ pub fn run() {
             download_model,
             cancel_download,
             delete_model,
+            engine_info,
+            unload_model,
             waveform,
             app_icon,
             dictation_list,

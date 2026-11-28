@@ -74,6 +74,18 @@ Réglages Whisper (whisper-rs, whisper.cpp) :
 - Téléchargés au premier usage depuis `huggingface.co/ggerganov/whisper.cpp` vers
   `%APPDATA%\com.vocailo.app\models` (fichier `.part` puis renommage, annulable).
 - Les modèles ONNX (VAD, segmentation, empreintes, 33 Mo) sont livrés dans `src-tauri/resources/models`.
+- Cycle de vie du modèle Whisper (`ENGINE` dans `native/mod.rs`) :
+  - chargé à la première transcription (en VRAM si GPU), gardé pour les suivantes ;
+  - libéré après 5 min sans usage (`IDLE_UNLOAD`). Un thread lancé au premier chargement vérifie
+    toutes les 30 s. Le délai repart à la fin de chaque transcription, même en erreur ;
+  - jamais libéré pendant un usage : transcription en cours (verrou `ENGINE` tenu) ou garde
+    `native::hold()` active. La dictée locale prend une garde dès le début de l'écoute et la rend
+    après la transcription. Elle précharge aussi le modèle (`native::warm`) pendant que
+    l'utilisateur parle : pas de démarrage à froid à la fin ;
+  - commandes `engine_info` (modèle chargé, GPU ou CPU, poids, état, délai restant, VRAM utilisée
+    par le processus via DXGI `QueryVideoMemoryInfo`) et `unload_model` (déchargement manuel,
+    refusé si le modèle est en cours d'utilisation). Affichés sous « Utiliser le GPU » ;
+  - changer de modèle ou d'option GPU libère l'ancien avant de charger le nouveau.
 - Détection du matériel (`hardware.rs`) : DXGI (nom, VRAM dédiée ; moins de 1 Go = GPU intégré),
   threads, RAM. `gpu_build` indique si l'exe a été compilé avec Vulkan.
 

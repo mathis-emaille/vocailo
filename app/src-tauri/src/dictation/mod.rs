@@ -75,6 +75,8 @@ struct Active {
     capture: Option<JoinHandle<()>>,
     writer: Option<JoinHandle<Result<(), String>>>,
     error: Arc<Mutex<Option<String>>>,
+    /// Moteur local : empêche l'expiration du modèle de l'écoute à la fin de la transcription.
+    hold: Option<native::Hold>,
 }
 
 pub struct Dictation {
@@ -359,7 +361,14 @@ fn start(app: &AppHandle, mode: Mode) -> Option<Active> {
         });
     }
     emit(app, Event { phase: "listening", mode: mode.id(), ..Default::default() });
-    Some(Active { id, dir, started, mode, target, stop, capture: Some(capture), writer: Some(writer), error })
+    // Moteur local : le modèle ne doit pas expirer pendant l'écoute, et il se charge pendant
+    // que l'utilisateur parle (pas de démarrage à froid à la fin).
+    let hold = local_settings(&s).map(|ls| {
+        let h = native::hold();
+        std::thread::spawn(move || native::warm(&ls));
+        h
+    });
+    Some(Active { id, dir, started, mode, target, stop, capture: Some(capture), writer: Some(writer), error, hold })
 }
 
 /// Arrête l'écoute. `cancel` : jette l'audio. Sinon transcrit puis colle, en tâche de fond.
@@ -401,6 +410,7 @@ fn finish(app: &AppHandle, mut a: Active, cancel: bool) {
     let app = app.clone();
     std::thread::spawn(move || {
         let res = transcribe_entry(&app, &a.dir, &mut entry);
+        drop(a.hold.take()); // relance le délai d'expiration
         app.state::<Dictation>().busy.lock().unwrap().remove(&a.id);
         match res {
             Ok(text) if text.is_empty() => {
@@ -457,17 +467,26 @@ fn transcribe_entry(app: &AppHandle, dir: &Path, entry: &mut Entry) -> Result<St
     }
 }
 
+/// Réglages du moteur local pour la dictée (modèle propre à la dictée s'il est choisi),
+/// `None` si la dictée passe par un moteur externe.
+fn local_settings(s: &crate::settings::Settings) -> Option<crate::settings::Settings> {
+    if Engine::parse(&s.dictation_engine).unwrap_or(Engine::Local) != Engine::Local {
+        return None;
+    }
+    let mut s = s.clone();
+    if !s.dictation_local_model.trim().is_empty() {
+        s.local_model = s.dictation_local_model.clone();
+    }
+    Some(s)
+}
+
 /// Transcrit avec le moteur choisi pour la dictée. Moteur externe : l'audio est d'abord encodé
 /// en MP3 (`audio.mp3`, gardé avec l'entrée), le format attendu par tous les moteurs.
 fn run_engine(s: &crate::settings::Settings, dir: &Path, audio: &[f32]) -> Result<Vec<crate::transcribe::RawSeg>, String> {
-    let engine = Engine::parse(&s.dictation_engine).unwrap_or(Engine::Local);
-    if engine == Engine::Local {
-        let mut s = s.clone();
-        if !s.dictation_local_model.trim().is_empty() {
-            s.local_model = s.dictation_local_model.clone();
-        }
+    if let Some(s) = local_settings(s) {
         return native::transcribe_pcm(&s, audio, false, None, &|_, _| {});
     }
+    let engine = Engine::parse(&s.dictation_engine).unwrap_or(Engine::Local);
     let file = dir.join("audio.mp3");
     crate::finalize::write_mp3(&file, audio, SR as u32, 64)?;
     let seconds = audio.len() as f64 / SR as f64;
