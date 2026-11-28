@@ -233,7 +233,6 @@ export default function App() {
           ))}
         </nav>
         <div className="mt-auto hidden space-y-2 px-2 pb-1 text-[11px] leading-relaxed text-muted lg:block">
-          <div>Pensez à prévenir vos interlocuteurs avant d'enregistrer.</div>
           <VersionLine u={updater} />
         </div>
       </aside>
@@ -245,9 +244,8 @@ export default function App() {
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
           <div className="flex flex-wrap items-center gap-3 border-b border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-200 sm:px-6">
             <LifeBuoy size={18} />
-            <span className="flex-1">
-              {interrupted.length === 1 ? "Un enregistrement a été interrompu" : `${interrupted.length} enregistrements ont été interrompus`}{" "}
-              (fermeture inattendue). L'audio déjà capturé peut être récupéré.
+            <span className="flex-1" title="Fermeture inattendue : l'audio capturé jusque-là est récupérable">
+              {interrupted.length === 1 ? "Enregistrement interrompu" : `${interrupted.length} enregistrements interrompus`}
             </span>
             <Button
               variant="subtle"

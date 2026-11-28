@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Select } from "../components/Select";
+import { Info } from "../components/Tooltip";
 import { open } from "@tauri-apps/plugin-dialog";
 import { FolderOpen, Server, Cloud, SlidersHorizontal, Loader2, Save, ChevronRight, Users } from "lucide-react";
 import { api, EngineId, errMsg, Settings } from "../api";
@@ -56,7 +57,7 @@ export default function SettingsView({ settings, updateSettings, toast, engine }
 
       <Card className="mt-6" title="Général" icon={<SlidersHorizontal size={16} className="text-violet-300" />}>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field label="Votre nom" hint="Utilisé pour la piste micro dans les transcripts.">
+          <Field label="Votre nom" hint="Nom de la piste micro dans les transcriptions">
             <Input value={d.user_name} onChange={(e) => set("user_name", e.target.value)} />
           </Field>
           <Field label="Qualité du MP3 final">
@@ -73,10 +74,11 @@ export default function SettingsView({ settings, updateSettings, toast, engine }
           </Field>
         </div>
         <div className="mt-4">
-          <Field label="Dossier des enregistrements" hint={d.recordings_dir ? undefined : `Par défaut : ${recDir}`}>
+          <Field label="Dossier des enregistrements">
             <div className="flex gap-2">
               <Input value={d.recordings_dir} placeholder={recDir} onChange={(e) => set("recordings_dir", e.target.value)} />
               <Button
+                title="Parcourir"
                 onClick={async () => {
                   const p = await open({ directory: true, defaultPath: recDir });
                   if (typeof p === "string") set("recordings_dir", p);
@@ -89,15 +91,17 @@ export default function SettingsView({ settings, updateSettings, toast, engine }
         </div>
         <div className="mt-4 flex items-center justify-between gap-4 rounded-xl border border-line bg-bg px-4 py-3">
           <div>
-            <div className="text-sm font-medium">Mode PIP au démarrage d'un enregistrement</div>
-            <div className="text-xs text-muted">La fenêtre se réduit en mini-lecteur flottant, toujours visible au-dessus de Discord.</div>
+            <div className="flex items-center gap-1.5 text-sm font-medium">
+              Mini-fenêtre pendant l'enregistrement <Info>La fenêtre se réduit en mini-lecteur flottant, toujours au premier plan (au-dessus de Discord).</Info>
+            </div>
           </div>
           <Toggle checked={d.pip_on_record} onChange={(v) => set("pip_on_record", v)} />
         </div>
         <div className="mt-3 flex items-center justify-between gap-4 rounded-xl border border-line bg-bg px-4 py-3">
           <div>
-            <div className="text-sm font-medium">Conserver les WAV bruts</div>
-            <div className="text-xs text-muted">Sans perte mais volumineux (~350 Mo/heure/piste). Sinon seuls les MP3 sont gardés.</div>
+            <div className="flex items-center gap-1.5 text-sm font-medium">
+              Conserver les WAV <Info>Audio sans perte, mais volumineux (~350 Mo par heure et par piste). Sinon, seuls les MP3 sont gardés.</Info>
+            </div>
           </div>
           <Toggle checked={d.keep_wav} onChange={(v) => set("keep_wav", v)} />
         </div>
@@ -115,7 +119,8 @@ export default function SettingsView({ settings, updateSettings, toast, engine }
         >
           <div className="mt-4 rounded-xl border border-line bg-bg px-4 py-3">
             <div className="flex items-center gap-2 text-sm font-medium">
-              <Users size={15} className="text-muted" /> Nombre d'interlocuteurs (facultatif)
+              <Users size={15} className="text-muted" /> Interlocuteurs
+              <Info>{"Facultatif : aide à séparer plusieurs voix sur une même application.\nVous n'êtes pas compté (votre micro est une piste à part). Laissez vide si vous ne savez pas."}</Info>
             </div>
             <div className="mt-3 grid grid-cols-2 gap-3 sm:max-w-sm">
               <Field label="Min.">
@@ -125,7 +130,6 @@ export default function SettingsView({ settings, updateSettings, toast, engine }
                 <Input type="number" min={1} placeholder="auto" value={d.max_speakers ?? ""} onChange={(e) => set("max_speakers", num(e.target.value))} />
               </Field>
             </div>
-            <p className="mt-2 text-xs text-muted">Aide à séparer les voix d'une même appli (vous n'êtes pas compté : votre micro est une piste à part). Laissez vide si vous ne savez pas.</p>
           </div>
         </LocalEngineCard>
       </div>
@@ -140,13 +144,22 @@ export default function SettingsView({ settings, updateSettings, toast, engine }
           <Field label="URL">
             <Input value={d.remote_url} onChange={(e) => set("remote_url", e.target.value)} placeholder="https://mon-serveur:8765" />
           </Field>
-          <Field label="Jeton d'accès" hint="Valeur de TRANSCRIBER_TOKEN côté serveur.">
+          <Field label="Jeton d'accès" hint="Valeur de TRANSCRIBER_TOKEN sur le serveur">
             <Input type="password" value={d.remote_token} onChange={(e) => set("remote_token", e.target.value)} />
           </Field>
         </div>
       </Card>
 
-      <Card className="mt-5" title="API cloud" icon={<Cloud size={16} className="text-amber-300" />}>
+      <Card
+        className="mt-5"
+        title={
+          <>
+            API cloud
+            <Info>{"Prix vide = tarif par défaut (novembre 2026). Chaque piste est facturée : 30 min avec micro + Discord = 60 min.\nLes clés sont stockées sur ce PC uniquement, dans le dossier de configuration."}</Info>
+          </>
+        }
+        icon={<Cloud size={16} className="text-amber-300" />}
+      >
         <div className="space-y-5">
           {(
             [
@@ -175,10 +188,6 @@ export default function SettingsView({ settings, updateSettings, toast, engine }
               <TestBtn engine={id} />
             </div>
           ))}
-          <p className="text-xs text-muted">
-            Prix vide = tarif par défaut (relevé en novembre 2026, à vérifier sur la page du fournisseur). Chaque piste est facturée séparément : un appel de 30 min avec micro + Discord = 60 min facturées.
-          </p>
-          <p className="text-xs text-muted">Les clés sont stockées en clair dans le dossier de configuration de l'application, sur ce PC uniquement.</p>
         </div>
       </Card>
 

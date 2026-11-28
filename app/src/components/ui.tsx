@@ -1,4 +1,5 @@
 import { ReactNode, ButtonHTMLAttributes, InputHTMLAttributes } from "react";
+import { Info } from "./Tooltip";
 
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(" ");
@@ -80,12 +81,14 @@ export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
   );
 }
 
-export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-xs font-medium text-zinc-300">{label}</span>
+      <span className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-300">
+        {label}
+        {hint && <Info>{hint}</Info>}
+      </span>
       {children}
-      {hint && <span className="mt-1 block text-xs text-muted">{hint}</span>}
     </label>
   );
 }

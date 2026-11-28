@@ -335,7 +335,7 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
         <Card className="mt-6 border-amber-500/30">
           <div className="flex items-center gap-3 text-sm text-amber-200">
             <LifeBuoy size={18} />
-            <span className="flex-1">Cet enregistrement a été interrompu. Récupérez l'audio capturé jusqu'au plantage.</span>
+            <span className="flex-1" title="L'application s'est fermée pendant l'enregistrement : l'audio capturé jusque-là est récupérable">Interrompu</span>
             <Button onClick={() => api.recoverSession(s.id).then(refresh).catch((e) => toast(errMsg(e)))}>Récupérer</Button>
           </div>
         </Card>
@@ -410,12 +410,18 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
                   {checking ? <Loader2 size={15} className="animate-spin" /> : "Tester"}
                 </Button>
               )}
-              <Button variant="primary" onClick={transcribe} disabled={!!tjob || queued} className="ml-auto">
+              <Button
+                variant="primary"
+                onClick={transcribe}
+                disabled={!!tjob || queued}
+                className="ml-auto"
+                title={needsModel && local.active ? `Télécharge d'abord le modèle ${local.active.label} (${fmtSize(local.active.size_mb)}, une seule fois)` : "Langue détectée automatiquement, locuteurs séparés"}
+              >
                 {tjob || queued ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
                 {queued
                   ? "En attente du modèle…"
                   : needsModel && local.active
-                    ? `Télécharger le modèle (${fmtSize(local.active.size_mb)}) et transcrire`
+                    ? <>Transcrire <span className="rounded bg-white/15 px-1.5 text-[11px]">+{fmtSize(local.active.size_mb)}</span></>
                     : transcript
                       ? "Retranscrire"
                       : "Transcrire"}
@@ -427,7 +433,7 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
             {estimate && isCloud(engine) && !tjob && (
               <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                 <CircleDollarSign size={14} className="text-amber-300" />
-                Estimation : <span className="font-semibold text-zinc-200">~{fmtUsd(estimate.usd)}</span>
+                <span className="font-semibold text-zinc-200">~{fmtUsd(estimate.usd)}</span>
                 <span>
                   ({estimate.tracks} piste{estimate.tracks > 1 ? "s" : ""} × {estimate.minutes / Math.max(1, estimate.tracks) < 1 ? "<1" : Math.round(estimate.minutes / estimate.tracks)} min × {estimate.rate_per_min.toFixed(4)} $/min)
                 </span>
@@ -436,7 +442,7 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
             {transcript?.cost && (
               <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                 <CircleDollarSign size={14} className="text-emerald-300" />
-                Coût réel de la dernière transcription : <span className="font-semibold text-emerald-300">{fmtUsd(transcript.cost.usd)}</span>
+                Coût réel : <span className="font-semibold text-emerald-300">{fmtUsd(transcript.cost.usd)}</span>
                 <span>({transcript.cost.billed_minutes.toFixed(1)} min, {transcript.cost.basis} — {transcript.engine})</span>
               </div>
             )}
@@ -452,12 +458,7 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
             )}
 
             {transcript && <TranscriptView id={s.id} transcript={transcript} setTranscript={setTranscript} onSeek={seek} toast={toast} />}
-            {!transcript && !tjob && (
-              <p className="mt-4 text-sm text-muted">
-                Pas encore de transcription. Langue détectée automatiquement (français, anglais, mélange…), locuteurs séparés.
-                {engine === "local" && " Tout est calculé sur ce PC : rien n'est envoyé sur Internet."}
-              </p>
-            )}
+
           </Card>
         </>
       )}
@@ -506,7 +507,7 @@ function TranscriptView({ id, transcript, setTranscript, onSeek, toast }: {
     <div className="mt-5">
       <div className="mb-4 rounded-xl border border-line bg-bg p-3">
         <div className="mb-2 flex items-center gap-2 text-xs font-medium text-muted">
-          <Users size={14} /> Locuteurs — cliquez pour renommer
+          <Users size={14} /> Locuteurs
         </div>
         <div className="flex flex-wrap gap-2">
           {transcript.speakers.map((sp) => (
@@ -559,7 +560,7 @@ function SpeakerChip({ name, color, onRename }: { name: string; color: string; o
       className="w-40 rounded-lg border border-accent bg-panel px-2.5 py-1 text-sm outline-none"
     />
   ) : (
-    <button onClick={() => setEdit(true)} className={cx("flex items-center gap-1.5 rounded-lg bg-panel-2 px-2.5 py-1 text-sm font-medium hover:ring-1 hover:ring-zinc-600", color)}>
+    <button onClick={() => setEdit(true)} title="Renommer" className={cx("flex items-center gap-1.5 rounded-lg bg-panel-2 px-2.5 py-1 text-sm font-medium hover:ring-1 hover:ring-zinc-600", color)}>
       {name} <Pencil size={12} className="opacity-50" />
     </button>
   );

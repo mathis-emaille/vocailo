@@ -1,9 +1,10 @@
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
-import { Mic, AppWindow, RefreshCw, Star, Monitor, Square, Loader2, TriangleAlert, Check, Headphones } from "lucide-react";
+import { Mic, AppWindow, RefreshCw, Star, Monitor, Loader2, TriangleAlert, Check } from "lucide-react";
 import { api, AudioApp, errMsg, fmtDuration, InputDevice, RecordStatus, Settings, SourceSpec, TrackStatus } from "../api";
 import { Badge, Button, cx, Input, Toggle } from "../components/ui";
 import { Select } from "../components/Select";
+import { Info } from "../components/Tooltip";
 import { useContextMenu } from "../components/ContextMenu";
 
 interface Props {
@@ -126,7 +127,7 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
       {/* Héros : bouton d'enregistrement et pistes sélectionnées. */}
       <section className="hero-card relative overflow-hidden rounded-3xl border border-line p-6 sm:p-8">
         <div className="relative flex flex-col items-center gap-6 md:flex-row md:gap-10">
-          <div className="relative grid place-items-center">
+          <div className="relative grid place-items-center" title={busy ? undefined : ready ? "Démarrer (Entrée)" : "Activez le micro ou choisissez une application"}>
             {ready && <span className="idle-halo absolute inset-0 rounded-full" />}
             <motion.button
               layoutId="rec-button"
@@ -136,20 +137,13 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
               whileHover={ready ? { scale: 1.06 } : undefined}
               whileTap={ready ? { scale: 0.94 } : undefined}
               className="relative grid h-28 w-28 place-items-center rounded-full bg-gradient-to-br from-red-500 to-pink-600 shadow-2xl shadow-red-500/30 disabled:cursor-not-allowed disabled:opacity-30 sm:h-32 sm:w-32"
-              title="Démarrer l'enregistrement"
             >
               {busy ? <Loader2 className="animate-spin text-white" size={40} /> : <motion.span layoutId="rec-icon" className="h-10 w-10 rounded-full bg-white" />}
             </motion.button>
           </div>
 
           <div className="w-full min-w-0 flex-1">
-            <h1 className="text-center text-2xl font-bold tracking-tight md:text-left sm:text-3xl">
-              {ready ? "Prêt à enregistrer" : <span className="text-zinc-400">Choisissez une source</span>}
-            </h1>
-            <p className="mt-1 text-center text-sm text-muted md:text-left">
-              {ready ? "Cliquez sur le bouton pour démarrer. Chaque source devient une piste séparée." : "Activez le micro ou sélectionnez une application ci-dessous."}
-            </p>
-            <Input className="mt-4" placeholder="Titre (optionnel) — ex. Brainstorm projet X" value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ready && start()} />
+            <Input className="py-2.5 text-base" placeholder="Titre de l'appel" title="Optionnel : la date est utilisée par défaut" value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ready && start()} />
             <div className="mt-3 flex min-h-8 flex-wrap justify-center gap-2 md:justify-start">
               <AnimatePresence initial={false}>
                 {sources.map((s) => {
@@ -184,8 +178,9 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
                 <Mic size={18} />
               </IconTile>
               <div>
-                <div className="text-sm font-semibold">Votre micro</div>
-                <div className="text-xs text-muted">Votre voix, sur sa propre piste</div>
+                <div className="flex items-center gap-1.5 text-sm font-semibold">
+                  Micro <Info>{"Votre voix, enregistrée sur sa propre piste.\nUtilisez un casque pour que le micro ne capte pas vos interlocuteurs."}</Info>
+                </div>
               </div>
             </div>
             <Toggle checked={settings.mic_enabled} onChange={(v) => updateSettings({ ...settings, mic_enabled: v })} />
@@ -201,12 +196,12 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
                 ...devices.map((d) => ({ value: d.id, label: d.name.replace(/\s*\(.*\)$/, ""), hint: d.name.match(/\((.*)\)$/)?.[1] })),
               ]}
             />
-            {settings.mic_device_id && !micDevice && devices.length > 0 && <p className="mt-2 text-xs text-amber-300">Le micro choisi n'est plus branché.</p>}
+            {settings.mic_device_id && !micDevice && devices.length > 0 && (
+              <p className="mt-2 flex items-center gap-1.5 text-xs text-amber-300">
+                <TriangleAlert size={13} /> Débranché
+              </p>
+            )}
           </motion.div>
-          <div className="mt-4 flex gap-2.5 rounded-xl bg-bg/60 p-3 text-[11px] leading-relaxed text-muted">
-            <Headphones size={15} className="mt-0.5 shrink-0" />
-            Utilisez un casque : sinon le micro capte aussi vos interlocuteurs.
-          </div>
         </Panel>
 
         {/* Applications */}
@@ -217,8 +212,9 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
                 <AppWindow size={18} />
               </IconTile>
               <div>
-                <div className="text-sm font-semibold">Applications</div>
-                <div className="text-xs text-muted">Discord, navigateur, Teams… chacune sur sa piste</div>
+                <div className="flex items-center gap-1.5 text-sm font-semibold">
+                  Applications <Info>{"Le son de chaque application cochée (Discord, navigateur, Teams…) est enregistré sur sa propre piste.\n★ : cochée automatiquement à chaque enregistrement.\nClic droit pour plus d'options."}</Info>
+                </div>
               </div>
             </div>
             <Button variant="ghost" onClick={refresh} title="Rafraîchir">
@@ -227,7 +223,7 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
           </div>
 
           <motion.div animate={{ opacity: system ? 0.35 : 1 }} className={cx("grid grid-cols-1 gap-2 sm:grid-cols-2", system && "pointer-events-none")}>
-            {rows.length === 0 && <p className="col-span-full py-8 text-center text-sm text-muted">Aucune application ne joue de son pour l'instant.</p>}
+            {rows.length === 0 && <p className="col-span-full py-8 text-center text-sm text-muted" title="Seules les applications qui ouvrent une sortie audio apparaissent">Aucune application audio</p>}
             <AnimatePresence initial={false}>
               {rows.map((a, i) => {
                 const fav = settings.favorite_apps.includes(a.exe);
@@ -263,14 +259,14 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm font-medium">{a.name}</div>
-                      <div className="truncate text-[11px] text-muted">{a.running ? (a.active ? "joue du son" : a.exe) : "non détectée"}</div>
+                      <div className="truncate text-[11px] text-muted">{a.running ? a.exe : "fermée"}</div>
                     </div>
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
                         toggleFav(a.exe);
                       }}
-                      title={fav ? "Retirer des favoris" : "Ajouter aux favoris (cochée par défaut)"}
+                      title={fav ? "Retirer des favoris" : "Favori : cochée automatiquement"}
                       className={cx("rounded-lg p-1.5 transition hover:bg-panel-2", fav ? "text-amber-300" : "text-zinc-600 opacity-0 group-hover:opacity-100")}
                     >
                       <Star size={15} fill={fav ? "currentColor" : "none"} />
@@ -293,8 +289,9 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
           <div className="mt-3 flex items-center gap-3 rounded-xl border border-dashed border-line px-3 py-3">
             <Monitor size={18} className="text-muted" />
             <div className="flex-1">
-              <div className="text-sm font-medium">Tout le son du système</div>
-              <div className="text-[11px] text-muted">Solution de secours : remplace la sélection d'applications.</div>
+              <div className="flex items-center gap-1.5 text-sm font-medium">
+                Tout le son du PC <Info>{"Solution de secours : capture tout ce que vous entendez, sur une seule piste. Remplace la sélection d'applications."}</Info>
+              </div>
             </div>
             <Toggle checked={system} onChange={setSystem} />
           </div>
@@ -358,7 +355,7 @@ function Recording({ status, setStatus, toast, onStopped, busy, setBusy }: Props
     >
       <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }}>
         <Badge tone="red">
-          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-400" /> ENREGISTREMENT EN COURS
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-400" /> REC
         </Badge>
       </motion.div>
       <motion.h1 initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.2 }} className="mt-4 text-center text-lg font-medium text-zinc-300">
@@ -406,17 +403,12 @@ function Recording({ status, setStatus, toast, onStopped, busy, setBusy }: Props
           whileHover={{ scale: 1.06 }}
           whileTap={{ scale: 0.92 }}
           className="relative grid h-24 w-24 place-items-center rounded-full bg-gradient-to-br from-red-500 to-pink-600 text-white shadow-2xl shadow-red-500/40 disabled:opacity-50"
-          title="Arrêter l'enregistrement"
+          title={"Arrêter et enregistrer\nL'audio est écrit en continu : rien n'est perdu en cas de plantage."}
         >
           {busy ? <Loader2 className="animate-spin" size={34} /> : <motion.span layoutId="rec-icon" className="h-8 w-8 rounded-[7px] bg-white" />}
         </motion.button>
       </div>
-      <p className="mt-4 flex items-center gap-1.5 text-sm text-muted">
-        <Square size={12} fill="currentColor" /> Arrêter et enregistrer
-      </p>
-      <p className="mt-8 max-w-md text-center text-xs text-muted">
-        L'audio est écrit sur disque en continu : en cas de plantage, l'enregistrement pourra être récupéré au prochain lancement.
-      </p>
+
     </motion.div>
   );
 }

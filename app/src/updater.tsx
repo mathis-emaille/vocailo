@@ -96,8 +96,7 @@ export function UpdateBanner({ u, recording }: { u: Updater; recording: boolean 
     <div className="flex flex-wrap items-center gap-3 border-b border-violet-500/20 bg-violet-500/10 px-4 py-3 text-sm text-violet-100 sm:px-6">
       <ArrowUpCircle size={18} className="shrink-0" />
       <span className="flex-1">
-        Vocailo {u.update.version} est disponible{u.version && ` (vous avez la ${u.version})`}.
-        {recording && " Elle pourra être installée après l'enregistrement."}
+        <span title={u.version ? `Version actuelle : ${u.version}` : undefined}>Version {u.update.version} disponible</span>
       </span>
       {u.progress !== null ? (
         <div className="w-40">
@@ -105,9 +104,11 @@ export function UpdateBanner({ u, recording }: { u: Updater; recording: boolean 
         </div>
       ) : (
         <>
-          <Button variant="primary" onClick={u.install} disabled={recording}>
-            Installer et redémarrer
-          </Button>
+          <span title={recording ? "Disponible après l'enregistrement" : "L'application redémarre"}>
+            <Button variant="primary" onClick={u.install} disabled={recording}>
+              Mettre à jour
+            </Button>
+          </span>
           <button onClick={u.dismiss} title="Plus tard" className="opacity-60 hover:opacity-100">
             <X size={16} />
           </button>

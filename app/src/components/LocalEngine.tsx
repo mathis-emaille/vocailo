@@ -4,6 +4,7 @@ import { Check, Cpu, Download, Gauge, HardDrive, Loader2, Sparkles, Trash2, X, Z
 import { DownloadProgress, fmtSize, LocalModel, Settings } from "../api";
 import type { LocalEngine } from "../localEngine";
 import { Badge, Button, Card, cx, ProgressBar, Toggle } from "./ui";
+import { Info } from "./Tooltip";
 
 function Progress({ p, onCancel, compact }: { p: DownloadProgress; onCancel: () => void; compact?: boolean }) {
   const pct = p.total > 1 ? p.received / p.total : 0;
@@ -37,7 +38,7 @@ function HardwareLine({ engine }: { engine: LocalEngine }) {
       <span className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-800 px-2.5 py-1 text-zinc-300">
         <Gauge size={13} /> {hw.threads} cœurs · {Math.round(hw.ram_mb / 1024)} Go RAM
       </span>
-      {!!gpu && !hw.gpu_build && <span className="text-amber-300/90">Accélération GPU absente de cette version : calcul sur le processeur.</span>}
+      {!!gpu && !hw.gpu_build && <span title="Cette version n'inclut pas l'accélération GPU : calcul sur le processeur"><Badge tone="amber">CPU uniquement</Badge></span>}
     </div>
   );
 }
@@ -102,16 +103,16 @@ export function LocalEngineCard({ engine, settings, updateSettings, children }: 
 
   return (
     <Card
-      title="Transcription sur ce PC"
+      title={
+        <>
+          Transcription sur ce PC
+          <Info>{"Privée, gratuite et hors ligne : l'audio ne quitte jamais votre ordinateur.\nLe modèle est choisi selon votre matériel et téléchargé une seule fois."}</Info>
+        </>
+      }
       icon={<Sparkles size={16} className="text-violet-300" />}
       actions={<Badge tone={engine.ready ? "green" : "amber"}>{engine.ready ? "prête" : "modèle à télécharger"}</Badge>}
     >
-      <p className="text-sm text-muted">
-        Privée, gratuite et hors ligne : l'audio ne quitte jamais votre ordinateur. Le modèle est choisi selon votre matériel et téléchargé une seule fois.
-      </p>
-      <div className="mt-4">
-        <HardwareLine engine={engine} />
-      </div>
+      <HardwareLine engine={engine} />
 
       {!st ? (
         <div className="mt-4 flex items-center gap-2 text-sm text-muted">
@@ -131,8 +132,8 @@ export function LocalEngineCard({ engine, settings, updateSettings, children }: 
             </span>
             <span className="min-w-0">
               <span className="block text-sm font-medium">Automatique</span>
-              <span className="block text-xs text-muted">
-                {rec ? `${rec.label} — ${st.reason}` : st.reason}
+              <span className="block text-xs text-muted" title={st.reason}>
+                {rec?.label}
               </span>
             </span>
           </button>
@@ -148,8 +149,9 @@ export function LocalEngineCard({ engine, settings, updateSettings, children }: 
       {canGpu && (
         <div className="mt-4 flex items-center justify-between gap-4 rounded-xl border border-line bg-bg px-4 py-3">
           <div>
-            <div className="text-sm font-medium">Utiliser le GPU</div>
-            <div className="text-xs text-muted">Bien plus rapide. Désactivez-le seulement en cas de problème de pilote.</div>
+            <div className="flex items-center gap-1.5 text-sm font-medium">
+              Utiliser le GPU <Info>Bien plus rapide. À désactiver seulement en cas de problème de pilote.</Info>
+            </div>
           </div>
           <Toggle checked={settings.local_use_gpu} onChange={(v) => updateSettings({ ...settings, local_use_gpu: v })} />
         </div>
@@ -168,9 +170,12 @@ export function LocalSetupPrompt({ engine, action = "Télécharger", className }
     <div className={cx("flex flex-wrap items-center gap-3 rounded-xl border border-violet-500/25 bg-violet-500/10 px-4 py-3", className)}>
       <Download size={18} className="shrink-0 text-violet-300" />
       <div className="min-w-0 flex-1 text-sm">
-        <div className="font-medium text-zinc-100">Préparez la transcription sur ce PC</div>
+        <div className="flex items-center gap-1.5 font-medium text-zinc-100">
+          Modèle de transcription
+          <Info>{`Téléchargement unique, ensuite tout fonctionne hors ligne.\nChoisi pour votre matériel : ${engine.status.reason}.`}</Info>
+        </div>
         <div className="text-xs text-muted">
-          Téléchargement unique du modèle {m.label} ({fmtSize(m.size_mb)}) — {engine.status.reason}.
+          {m.label} · {fmtSize(m.size_mb)}
         </div>
       </div>
       {dl ? (
