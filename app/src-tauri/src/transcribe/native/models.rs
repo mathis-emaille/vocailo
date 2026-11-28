@@ -13,8 +13,11 @@ const BASE_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/mai
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct ModelInfo {
     pub id: &'static str,
-    pub label: &'static str,
-    pub description: &'static str,
+    /// `[fr, en, es, de]`, voir `label()` et `description()`.
+    #[serde(skip)]
+    pub labels: [&'static str; 4],
+    #[serde(skip)]
+    pub descriptions: [&'static str; 4],
     pub file: &'static str,
     pub size_mb: u64,
     /// Mémoire vidéo conseillée pour l'exécuter confortablement sur GPU.
@@ -24,37 +27,46 @@ pub struct ModelInfo {
 pub const MODELS: &[ModelInfo] = &[
     ModelInfo {
         id: "large-v3",
-        label: "Large v3",
-        description: "Qualité maximale (modèle complet)",
+        labels: ["Large v3"; 4],
+        descriptions: ["Qualité maximale (modèle complet)", "Best quality (full model)", "Máxima calidad (modelo completo)", "Höchste Qualität (volles Modell)"],
         file: "ggml-large-v3.bin",
         size_mb: 2952,
         vram_mb: 5000,
     },
     ModelInfo {
         id: "large-v3-q5",
-        label: "Large v3 (compressé)",
-        description: "Quasi la même qualité, 3× plus léger",
+        labels: ["Large v3 (compressé)", "Large v3 (compressed)", "Large v3 (comprimido)", "Large v3 (komprimiert)"],
+        descriptions: ["Quasi la même qualité, 3× plus léger", "Nearly the same quality, 3× smaller", "Casi la misma calidad, 3× más ligero", "Fast gleiche Qualität, 3× kleiner"],
         file: "ggml-large-v3-q5_0.bin",
         size_mb: 1031,
         vram_mb: 2500,
     },
     ModelInfo {
         id: "large-v3-turbo-q5",
-        label: "Large v3 Turbo",
-        description: "Très rapide, très bonne qualité",
+        labels: ["Large v3 Turbo"; 4],
+        descriptions: ["Très rapide, très bonne qualité", "Very fast, very good quality", "Muy rápido, muy buena calidad", "Sehr schnell, sehr gute Qualität"],
         file: "ggml-large-v3-turbo-q5_0.bin",
         size_mb: 547,
         vram_mb: 1500,
     },
     ModelInfo {
         id: "small-q5",
-        label: "Small",
-        description: "Pour les petites configurations",
+        labels: ["Small"; 4],
+        descriptions: ["Pour les petites configurations", "For low-end machines", "Para equipos modestos", "Für schwächere Rechner"],
         file: "ggml-small-q5_1.bin",
         size_mb: 181,
         vram_mb: 800,
     },
 ];
+
+impl ModelInfo {
+    pub fn label(&self) -> &'static str {
+        crate::l10n::lang().pick(self.labels)
+    }
+    pub fn description(&self) -> &'static str {
+        crate::l10n::lang().pick(self.descriptions)
+    }
+}
 
 pub fn get(id: &str) -> Option<&'static ModelInfo> {
     MODELS.iter().find(|m| m.id == id)
@@ -76,10 +88,22 @@ pub fn recommend(hw: &Hardware) -> &'static ModelInfo {
 /// Explique en une phrase pourquoi ce modèle est recommandé.
 pub fn reason(hw: &Hardware) -> String {
     match (hw.gpu_usable(), hw.best_gpu()) {
-        (true, Some(g)) if g.integrated => format!("GPU intégré {} : modèle rapide", g.name),
-        (true, Some(g)) => format!("{} ({} Go) : accélération GPU", g.name, (g.vram_mb + 512) / 1024),
-        (false, Some(_)) if !hw.gpu_build => format!("{} cœurs CPU (accélération GPU absente de cette version)", hw.threads),
-        _ => format!("{} cœurs CPU, pas de GPU compatible", hw.threads),
+        (true, Some(g)) if g.integrated => {
+            let n = &g.name;
+            tr!("GPU intégré {n} : modèle rapide", "Integrated GPU {n}: fast model", "GPU integrada {n}: modelo rápido", "Integrierte GPU {n}: schnelles Modell")
+        },
+        (true, Some(g)) => {
+            let (n, gb) = (&g.name, (g.vram_mb + 512) / 1024);
+            tr!("{n} ({gb} Go) : accélération GPU", "{n} ({gb} GB): GPU acceleration", "{n} ({gb} GB): aceleración por GPU", "{n} ({gb} GB): GPU-Beschleunigung")
+        },
+        (false, Some(_)) if !hw.gpu_build => {
+            let c = hw.threads;
+            tr!("{c} cœurs CPU (accélération GPU absente de cette version)", "{c} CPU cores (this build has no GPU acceleration)", "{c} núcleos de CPU (esta versión no tiene aceleración por GPU)", "{c} CPU-Kerne (diese Version hat keine GPU-Beschleunigung)")
+        },
+        _ => {
+            let c = hw.threads;
+            tr!("{c} cœurs CPU, pas de GPU compatible", "{c} CPU cores, no compatible GPU", "{c} núcleos de CPU, sin GPU compatible", "{c} CPU-Kerne, keine kompatible GPU")
+        },
     }
 }
 
@@ -127,7 +151,7 @@ pub fn bundled(file: &str) -> Result<PathBuf, String> {
         .into_iter()
         .flatten()
         .find(|p| p.is_file())
-        .ok_or_else(|| format!("Modèle intégré introuvable : {file}"))
+        .ok_or_else(|| tr!("Modèle intégré introuvable : {file}", "Bundled model not found: {file}", "Modelo integrado no encontrado: {file}", "Mitgeliefertes Modell nicht gefunden: {file}"))
 }
 
 // ------------------------------------------------------------------ téléchargement
@@ -155,9 +179,12 @@ pub async fn download(m: &ModelInfo, progress: impl Fn(u64, u64)) -> Result<Path
         .get(format!("{BASE_URL}{}", m.file))
         .send()
         .await
-        .map_err(|e| format!("Téléchargement impossible : {e}"))?;
+        .map_err(|e| tr!("Téléchargement impossible : {e}", "Download failed: {e}", "Error en la descarga: {e}", "Download fehlgeschlagen: {e}"))?;
     if !resp.status().is_success() {
-        return Err(format!("Téléchargement impossible : HTTP {}", resp.status()));
+        return Err({
+            let st = resp.status();
+            tr!("Téléchargement impossible : HTTP {st}", "Download failed: HTTP {st}", "Error en la descarga: HTTP {st}", "Download fehlgeschlagen: HTTP {st}")
+        });
     }
     let total = resp.content_length().unwrap_or(m.size_mb * 1024 * 1024);
 
@@ -166,9 +193,10 @@ pub async fn download(m: &ModelInfo, progress: impl Fn(u64, u64)) -> Result<Path
     let mut received = 0u64;
     let mut last = std::time::Instant::now();
     let res: Result<(), String> = async {
-        while let Some(chunk) = resp.chunk().await.map_err(|e| format!("Connexion interrompue : {e}"))? {
+        while let Some(chunk) = resp.chunk().await.map_err(|e| tr!("Connexion interrompue : {e}", "Connection lost: {e}", "Conexión interrumpida: {e}", "Verbindung unterbrochen: {e}"))? {
             if CANCEL.load(Ordering::SeqCst) {
-                return Err("Téléchargement annulé".into());
+                // Code stable, traduit par l'interface.
+                return Err("cancelled".into());
             }
             f.write_all(&chunk).await.map_err(|e| e.to_string())?;
             received += chunk.len() as u64;
@@ -188,7 +216,7 @@ pub async fn download(m: &ModelInfo, progress: impl Fn(u64, u64)) -> Result<Path
     }
     if received < total {
         let _ = tokio::fs::remove_file(&part).await;
-        return Err("Téléchargement incomplet, réessayez.".into());
+        return Err(tr!("Téléchargement incomplet, réessayez.", "Incomplete download, please try again.", "Descarga incompleta, inténtalo de nuevo.", "Download unvollständig, bitte erneut versuchen."));
     }
     tokio::fs::rename(&part, &dest).await.map_err(|e| e.to_string())?;
     progress(total, total);

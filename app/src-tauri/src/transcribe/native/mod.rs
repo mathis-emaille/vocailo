@@ -53,7 +53,10 @@ pub fn resolve_model(s: &Settings) -> &'static ModelInfo {
 pub fn status(s: &Settings) -> Result<String, String> {
     let m = resolve_model(s);
     if !models::installed(m) {
-        return Err(format!("Modèle « {} » pas encore téléchargé ({} Mo).", m.label, m.size_mb));
+        return Err({
+            let (l, mb) = (m.label(), m.size_mb);
+            tr!("Modèle « {l} » pas encore téléchargé ({mb} Mo).", "Model \"{l}\" not downloaded yet ({mb} MB).", "Modelo \"{l}\" aún no descargado ({mb} MB).", "Modell \"{l}\" noch nicht heruntergeladen ({mb} MB).")
+        });
     }
     let hw = hardware();
     let accel = if hw.gpu_usable() && s.local_use_gpu {
@@ -61,7 +64,10 @@ pub fn status(s: &Settings) -> Result<String, String> {
     } else {
         "CPU".into()
     };
-    Ok(format!("Prêt : {} sur {accel}", m.label))
+    Ok({
+        let l = m.label();
+        tr!("Prêt : {l} sur {accel}", "Ready: {l} on {accel}", "Listo: {l} en {accel}", "Bereit: {l} auf {accel}")
+    })
 }
 
 /// Libère le modèle chargé (ex. après sa suppression).
@@ -77,18 +83,21 @@ struct Region {
 }
 
 /// Transcrit un fichier (appel bloquant : à exécuter hors du runtime async).
-pub fn transcribe(s: &Settings, file: &Path, diarize: bool, progress: Progress) -> Result<Vec<RawSeg>, String> {
+pub fn transcribe(s: &Settings, file: &Path, diarize: bool, speakers: Option<u32>, progress: Progress) -> Result<Vec<RawSeg>, String> {
     let m = resolve_model(s);
     if !models::installed(m) {
-        return Err(format!("Le modèle « {} » n'est pas téléchargé (Réglages → Transcription locale).", m.label));
+        return Err({
+            let l = m.label();
+            tr!("Le modèle « {l} » n'est pas téléchargé (Réglages, Transcription locale).", "The \"{l}\" model is not downloaded (Settings, Local transcription).", "El modelo \"{l}\" no está descargado (Ajustes, Transcripción local).", "Das Modell \"{l}\" ist nicht heruntergeladen (Einstellungen, Lokale Transkription).")
+        });
     }
-    progress(0.02, "décodage audio");
+    progress(0.02, &tr!("décodage audio", "decoding audio", "decodificando audio", "Audio dekodieren"));
     let audio = chunks::decode_mono_16k(file)?;
     let duration = audio.len() as f64 / SR;
 
     let regions = if diarize {
-        progress(0.05, "séparation des voix");
-        match diarize_regions(&audio, s, &|f| progress(0.05 + 0.3 * f, "séparation des voix")) {
+        progress(0.05, &tr!("séparation des voix", "separating voices", "separando voces", "Stimmen trennen"));
+        match diarize_regions(&audio, speakers, &|f| progress(0.05 + 0.3 * f, &tr!("séparation des voix", "separating voices", "separando voces", "Stimmen trennen"))) {
             Ok(r) => r,
             Err(e) => {
                 eprintln!("diarisation indisponible ({e}), repli sur la détection de parole");
@@ -96,7 +105,7 @@ pub fn transcribe(s: &Settings, file: &Path, diarize: bool, progress: Progress) 
             }
         }
     } else {
-        progress(0.05, "détection de la parole");
+        progress(0.05, &tr!("détection de la parole", "detecting speech", "detectando voz", "Sprache erkennen"));
         vad_regions(&audio)?
     };
     let regions = merge(regions, duration);
@@ -104,7 +113,7 @@ pub fn transcribe(s: &Settings, file: &Path, diarize: bool, progress: Progress) 
         return Ok(vec![]);
     }
 
-    progress(0.36, "chargement du modèle");
+    progress(0.36, &tr!("chargement du modèle", "loading model", "cargando modelo", "Modell laden"));
     let mut guard = ENGINE.lock().unwrap();
     let use_gpu = s.local_use_gpu && hardware().gpu_usable();
     let path = models::path_of(m);
@@ -127,7 +136,15 @@ pub fn transcribe(s: &Settings, file: &Path, diarize: bool, progress: Progress) 
         let speech: f64 = blk.pieces.iter().map(|p| p.len).sum();
         // Peu de parole : détection de langue peu fiable, on garde la langue dominante.
         let dominant = dominant_lang(&lang_votes);
-        let lang = if speech < SHORT_REGION { dominant.as_deref().unwrap_or("auto") } else { "auto" };
+        let mut lang = if speech < SHORT_REGION { dominant.clone() } else { None };
+        // Langue détectée avant le décodage, pour choisir l'amorce dans cette langue.
+        // Même détection que le mode "auto" de Whisper, faite une seule fois ici.
+        if lang.is_none() && state.pcm_to_mel(&blk.pcm, threads as usize).is_ok() {
+            if let Ok((id, _)) = state.lang_detect(0, threads as usize) {
+                lang = whisper_rs::get_lang_str(id).map(str::to_string);
+            }
+        }
+        let lang = lang.as_deref().unwrap_or("auto");
 
         let mut p = if loaded.gpu {
             FullParams::new(SamplingStrategy::BeamSearch { beam_size: 5, patience: -1.0 })
@@ -138,8 +155,11 @@ pub fn transcribe(s: &Settings, file: &Path, diarize: bool, progress: Progress) 
         p.set_language(Some(lang));
         p.set_translate(false);
         p.set_no_context(true);
-        // Amorce ponctuée : sans elle, Large v3 omet souvent majuscules et ponctuation.
-        p.set_initial_prompt(PROMPT);
+        // Amorce ponctuée dans la langue du passage : sans elle, Large v3 omet souvent
+        // majuscules et ponctuation. Langue sans amorce : rien, pour ne biaiser aucune langue.
+        if let Some(prompt) = prompt_for(lang) {
+            p.set_initial_prompt(prompt);
+        }
         p.set_token_timestamps(true);
         p.set_suppress_blank(true);
         p.set_suppress_nst(true);
@@ -203,7 +223,7 @@ pub fn transcribe(s: &Settings, file: &Path, diarize: bool, progress: Progress) 
         }
         flush(cur, &mut out);
         done += speech;
-        progress(0.4 + 0.6 * (done / total) as f32, "transcription");
+        progress(0.4 + 0.6 * (done / total) as f32, &tr!("transcription", "transcribing", "transcribiendo", "Transkription"));
     }
     out.sort_by(|a, b| a.start.total_cmp(&b.start));
     Ok(out)
@@ -212,7 +232,19 @@ pub fn transcribe(s: &Settings, file: &Path, diarize: bool, progress: Progress) 
 /// Pause au-delà de laquelle on commence un nouveau segment.
 const MERGE_PAUSE: f64 = 1.5;
 
-const PROMPT: &str = "Bonjour, ça va ? Oui, très bien. Ok, on fait le call.";
+/// Amorce ponctuée par langue (code Whisper). Elle sert de modèle de style, jamais de texte.
+fn prompt_for(lang: &str) -> Option<&'static str> {
+    Some(match lang {
+        "fr" => "Bonjour, ça va ? Oui, très bien. Ok, on fait le call.",
+        "en" => "Hi, how are you? Good, thanks. Okay, let's start the call.",
+        "es" => "Hola, ¿qué tal? Bien, gracias. Vale, empezamos la llamada.",
+        "de" => "Hallo, wie geht's? Gut, danke. Okay, fangen wir mit dem Call an.",
+        "it" => "Ciao, come va? Bene, grazie. Ok, iniziamo la chiamata.",
+        "pt" => "Olá, tudo bem? Tudo ótimo, obrigado. Ok, vamos começar a chamada.",
+        "nl" => "Hallo, hoe gaat het? Goed, dank je. Oké, we beginnen met het gesprek.",
+        _ => return None,
+    })
+}
 
 struct Cur {
     speaker: Option<String>,
@@ -299,7 +331,7 @@ fn load(path: &Path, model_id: &str, gpu: bool) -> Result<Loaded, String> {
             eprintln!("GPU indisponible ({e}), repli sur le CPU");
             load(path, model_id, false)
         }
-        Err(e) => Err(format!("Chargement du modèle impossible : {e}")),
+        Err(e) => Err(tr!("Chargement du modèle impossible : {e}", "Could not load the model: {e}", "No se pudo cargar el modelo: {e}", "Modell konnte nicht geladen werden: {e}")),
     }
 }
 
@@ -359,13 +391,10 @@ fn vad_regions(audio: &[f32]) -> Result<Vec<Region>, String> {
     Ok(out)
 }
 
-fn diarize_regions(audio: &[f32], s: &Settings, progress: &dyn Fn(f32)) -> Result<Vec<Region>, String> {
+fn diarize_regions(audio: &[f32], speakers: Option<u32>, progress: &dyn Fn(f32)) -> Result<Vec<Region>, String> {
     use sherpa_rs::diarize::{Diarize, DiarizeConfig};
-    // Nombre de locuteurs imposé seulement s'il est connu exactement ; sinon seuil de similarité.
-    let clusters = match (s.min_speakers, s.max_speakers) {
-        (Some(a), Some(b)) if a == b => a as i32,
-        _ => -1,
-    };
+    // Nombre imposé pour cette transcription, sinon regroupement par seuil de similarité.
+    let clusters = speakers.map_or(-1, |n| n as i32);
     let cfg = DiarizeConfig {
         num_clusters: Some(clusters),
         threshold: Some(0.6),
@@ -456,6 +485,14 @@ mod tests {
         assert_eq!(m.len(), 3);
         assert_eq!(m[0].speaker.as_deref(), Some("a"));
         assert!((m[0].end - 3.2).abs() < 1e-9);
+    }
+
+    #[test]
+    fn prompt_only_for_known_languages() {
+        assert!(prompt_for("en").unwrap().starts_with("Hi"));
+        assert!(prompt_for("fr").unwrap().starts_with("Bonjour"));
+        assert!(prompt_for("ja").is_none());
+        assert!(prompt_for("auto").is_none());
     }
 
     #[test]

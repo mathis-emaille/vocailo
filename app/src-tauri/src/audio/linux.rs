@@ -29,7 +29,7 @@ fn pactl_json(args: &[&str]) -> Result<Value, String> {
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
     }
-    serde_json::from_slice(&out.stdout).map_err(|e| format!("Sortie de pactl illisible : {e}"))
+    serde_json::from_slice(&out.stdout).map_err(|e| tr!("Sortie de pactl illisible : {e}", "Unreadable pactl output: {e}", "Salida de pactl ilegible: {e}", "pactl-Ausgabe unlesbar: {e}"))
 }
 
 /// Flux de lecture en cours : (index, exe en minuscules, nom lisible, actif).
@@ -180,7 +180,7 @@ fn open(spec: &SourceSpec, stream: Option<u64>) -> Result<Parec, String> {
             vec![format!("--monitor-stream={idx}")]
         }
     };
-    Parec::spawn(&target).map_err(|e| format!("Capture impossible : {e}"))
+    Parec::spawn(&target).map_err(|e| tr!("Capture impossible : {e}", "Capture failed: {e}", "Captura imposible: {e}", "Aufnahme fehlgeschlagen: {e}"))
 }
 
 const WATCH_EVERY: Duration = Duration::from_secs(2);
@@ -223,7 +223,7 @@ pub fn capture_loop(
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
                     if app_exe.is_none() {
-                        return Err("Flux audio interrompu : parec s'est arrêté.".into());
+                        return Err(tr!("Flux audio interrompu : parec s'est arrêté.", "Audio stream interrupted: parec stopped.", "Flujo de audio interrumpido: parec se detuvo.", "Audiostream unterbrochen: parec wurde beendet."));
                     }
                     rec = None;
                 }

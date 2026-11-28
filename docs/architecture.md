@@ -21,6 +21,18 @@ React (app/src)  --invoke-->  commandes Tauri (lib.rs)  -->  recorder / finalize
 | `busy` | Sessions en cours de finalisation ou de transcription (évite les doublons) |
 | `downloading` | Modèle Whisper en cours de téléchargement |
 
+## Langue du backend (`l10n.rs`)
+
+- `Lang` (fr, en, es, de) lue depuis `Settings.language`. Vide ou inconnue : anglais.
+- Langue courante globale (`AtomicU8`), mise à jour au démarrage et par `save_settings`.
+- `tr!("fr", "en", "es", "de")` traduit un message (captures `{x}` autorisées). `lang().pick([..])`
+  choisit une valeur.
+- Traduits : erreurs affichées, avertissements d'enregistrement, nom des pistes, étapes de
+  `transcribe-progress`, libellés des modèles locaux, `reason`, Markdown. Le texte technique
+  d'origine (`e.to_string()`) reste tel quel.
+- `user_name` vide par défaut : `l10n::user_name()` le remplace par Moi, Me, Yo ou Ich.
+- Annulation d'un téléchargement de modèle : erreur au code stable `cancelled`, traduite par l'interface.
+
 ## Commandes
 
 Toutes les commandes synchrones sont déclarées `#[tauri::command(async)]` : sans cela, elles
@@ -47,9 +59,27 @@ dans `api.ts`, et la ligne correspondante ci-dessous si elle émet des événeme
 
 | Emplacement | Contenu |
 |---|---|
-| `Documents\Vocailo\<date>\` (réglable) | Une session : `session.json`, WAV puis MP3 par piste, `mix.mp3`, `transcript.json`, `transcript.md`, cache de forme d'onde `*.peaks<N>.json` |
+| `Documents\Vocailo\<date>\` (réglable) | Une session, voir ci-dessous |
 | `%APPDATA%\com.vocailo.app\` | `settings.json`, `models\` (modèles Whisper téléchargés), `icons\` (icônes d'applis en cache) |
 | Ressources de l'app | Modèles ONNX livrés (VAD, segmentation, empreintes) |
+
+Structure d'une session (`session.rs`) :
+
+```text
+<date>/
+  transcript.md          transcription finale
+  mix.mp3                mélange de toutes les pistes
+  <source>/<source>.mp3  un dossier par source (WAV pendant l'enregistrement)
+  .vocailo/              interne : session.json, transcript.json, cache *.peaks<N>.json
+```
+
+- Nom du dossier de source : `session::slug(label)`. Minuscules, accents retirés, tout le reste en
+  `-`, 24 caractères max. Vide ou réservé Windows (`con`, `nul`, `com1`...) : `source<N>`.
+  Doublon : suffixe `-2`, `-3`.
+- `TrackMeta.wav` et `.mp3` sont relatifs au dossier de session, séparateur `/`.
+- Anciennes sessions (tout à la racine) : `session.json` et `transcript.json` sont lus à la racine
+  en repli (`find_sys_file`), puis déplacés dans `.vocailo/` à la prochaine écriture
+  (`write_sys_file`). Leurs MP3 restent à la racine.
 
 `session.json` est réécrit à chaque changement d'état (`recording`, `finalizing`, `ready`, `failed`).
 Une session restée en `recording` sans capture active au démarrage est marquée `interrupted` et

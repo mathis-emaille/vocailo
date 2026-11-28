@@ -39,9 +39,9 @@ pub fn decode_mono_16k(path: &Path) -> Result<Vec<f32>, String> {
     }
     let probed = symphonia::default::get_probe()
         .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
-        .map_err(|e| format!("Format audio non reconnu : {e}"))?;
+        .map_err(|e| tr!("Format audio non reconnu : {e}", "Unrecognized audio format: {e}", "Formato de audio no reconocido: {e}", "Unbekanntes Audioformat: {e}"))?;
     let mut format = probed.format;
-    let track = format.default_track().ok_or("Aucune piste audio")?;
+    let track = format.default_track().ok_or_else(|| tr!("Aucune piste audio", "No audio track", "No hay pista de audio", "Keine Audiospur"))?;
     let track_id = track.id;
     let src_sr = track.codec_params.sample_rate.unwrap_or(48_000);
     let mut decoder = symphonia::default::get_codecs()

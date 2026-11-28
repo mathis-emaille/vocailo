@@ -12,7 +12,7 @@ fn main() {
     let s = Settings::default();
     println!("{:?}", native::status(&s));
     let t = std::time::Instant::now();
-    let segs = native::transcribe(&s, std::path::Path::new(&a[2]), a.len() > 3, &|p, st| eprintln!("{:>3.0}% {st}", p * 100.0))
+    let segs = native::transcribe(&s, std::path::Path::new(&a[2]), a.len() > 3, None, &|p, st| eprintln!("{:>3.0}% {st}", p * 100.0))
         .expect("transcription");
     println!("{:.1}s", t.elapsed().as_secs_f32());
     for r in segs {

@@ -124,12 +124,12 @@ impl ActiveRecording {
         user_name: &str,
     ) -> Result<(Self, Vec<String>), String> {
         if sources.is_empty() {
-            return Err("Aucune source sélectionnée.".into());
+            return Err(tr!("Aucune source sélectionnée.", "No source selected.", "No hay ninguna fuente seleccionada.", "Keine Quelle ausgewählt."));
         }
         let now = chrono::Local::now();
         let id = now.format("%Y-%m-%d_%H-%M-%S").to_string();
         let dir = root.join(&id);
-        std::fs::create_dir_all(&dir).map_err(|e| format!("Création du dossier impossible : {e}"))?;
+        std::fs::create_dir_all(&dir).map_err(|e| tr!("Impossible de créer le dossier : {e}", "Could not create the folder: {e}", "No se pudo crear la carpeta: {e}", "Ordner konnte nicht erstellt werden: {e}"))?;
 
         let started = Instant::now();
         let stop = Arc::new(AtomicBool::new(false));
@@ -137,10 +137,14 @@ impl ActiveRecording {
         let mut tracks = Vec::new();
         let mut warnings = Vec::new();
 
-        for (idx, spec) in sources.into_iter().enumerate() {
+        let labels: Vec<String> = sources.iter().map(|s| s.label(user_name)).collect();
+        let folders = crate::session::source_dirs(labels.iter().map(String::as_str));
+        for (idx, (spec, folder)) in sources.into_iter().zip(folders).enumerate() {
             let tid = format!("{}{}", spec.kind(), idx + 1);
-            let wav = format!("{tid}.wav");
-            let label = spec.label(user_name);
+            let label = labels[idx].clone();
+            // Chemins relatifs au dossier de session, avec `/` (valide aussi sous Windows).
+            let wav = format!("{folder}/{folder}.wav");
+            std::fs::create_dir_all(dir.join(&folder)).map_err(|e| tr!("Impossible de créer le dossier : {e}", "Could not create the folder: {e}", "No se pudo crear la carpeta: {e}", "Ordner konnte nicht erstellt werden: {e}"))?;
             let level = Arc::new(AtomicU32::new(0));
             let error = Arc::new(Mutex::new(None));
             let (tx, rx) = mpsc::channel::<Chunk>();
@@ -177,12 +181,12 @@ impl ActiveRecording {
                 other => {
                     let msg = match other {
                         Ok(Err(e)) => e,
-                        _ => format!("{label} : délai de démarrage dépassé"),
+                        _ => tr!("{label} : délai de démarrage dépassé", "{label}: timed out while starting", "{label}: tiempo de inicio agotado", "{label}: Zeitüberschreitung beim Start"),
                     };
                     warnings.push(msg);
                     let _ = capture.join();
                     let _ = writer.join();
-                    let _ = std::fs::remove_file(dir.join(&wav));
+                    let _ = std::fs::remove_dir_all(dir.join(&folder));
                 }
             }
         }
@@ -193,7 +197,10 @@ impl ActiveRecording {
         }
 
         let title = if title.trim().is_empty() {
-            format!("Appel du {}", now.format("%d/%m/%Y à %H:%M"))
+            {
+                let d = now.format(crate::l10n::lang().pick(["%d/%m/%Y à %H:%M", "%Y-%m-%d %H:%M", "%d/%m/%Y a las %H:%M", "%d.%m.%Y um %H:%M"])).to_string();
+                tr!("Appel du {d}", "Call on {d}", "Llamada del {d}", "Anruf vom {d}")
+            }
         } else {
             title.trim().to_string()
         };
@@ -251,7 +258,7 @@ impl ActiveRecording {
                 match h.join() {
                     Ok(Ok(_)) => {}
                     Ok(Err(e)) => m.error = Some(e),
-                    Err(_) => m.error = Some("Le thread d'écriture a planté".into()),
+                    Err(_) => m.error = Some(tr!("L'écriture de la piste a planté", "Track writing crashed", "La escritura de la pista falló", "Schreiben der Spur ist abgestürzt")),
                 }
             }
             if m.error.is_none() {

@@ -53,8 +53,8 @@ fn bitrate(kbps: u32) -> Bitrate {
 }
 
 fn mono_encoder(kbps: u32) -> Result<Encoder, String> {
-    let e = |err: mp3lame_encoder::BuildError| format!("Encodeur MP3 : {err}");
-    let mut b = Builder::new().ok_or("Impossible de créer l'encodeur MP3")?;
+    let e = |err: mp3lame_encoder::BuildError| tr!("Encodeur MP3 : {err}", "MP3 encoder: {err}", "Codificador MP3: {err}", "MP3-Encoder: {err}");
+    let mut b = Builder::new().ok_or_else(|| tr!("Impossible de créer l'encodeur MP3", "Could not create the MP3 encoder", "No se pudo crear el codificador MP3", "MP3-Encoder konnte nicht erstellt werden"))?;
     b.set_num_channels(1).map_err(e)?;
     b.set_sample_rate(SAMPLE_RATE).map_err(e)?;
     b.set_brate(bitrate(kbps)).map_err(e)?;
@@ -126,11 +126,12 @@ pub fn finalize(
         let r = hound::WavReader::open(&wav).map_err(|e| format!("{} : {e}", t.wav))?;
         total = total.max(r.duration() as u64);
         readers.push(Some(r));
-        let mp3 = format!("{}.mp3", t.id);
+        // À côté du WAV : dans le dossier de la source.
+        let mp3 = std::path::Path::new(&t.wav).with_extension("mp3").to_string_lossy().replace('\\', "/");
         outs.push(Some((Mp3Out::new(&dir.join(&mp3), TRACK_KBPS)?, mp3)));
     }
     if total == 0 {
-        return Err("Aucun audio enregistré.".into());
+        return Err(tr!("Aucun audio enregistré.", "No audio recorded.", "No se grabó ningún audio.", "Kein Audio aufgenommen."));
     }
     let mut mix = Mp3Out::new(&dir.join("mix.mp3"), mix_kbps)?;
 

@@ -54,8 +54,8 @@ l'interface.
 À l'arrêt, ou lors d'une récupération après crash, en streaming pour ne pas charger des heures
 d'audio en mémoire :
 1. réparation des en-têtes WAV ;
-2. un MP3 par piste (utilisé par la transcription) ;
-3. `mix.mp3`, le mélange de toutes les pistes, au débit réglé (`mix_bitrate`) ;
+2. un MP3 par piste, à côté de son WAV dans le dossier de la source (utilisé par la transcription) ;
+3. `mix.mp3` à la racine de la session, le mélange de toutes les pistes, au débit réglé (`mix_bitrate`) ;
 4. suppression des WAV, sauf si `keep_wav`.
 
 ## Tester sans interface

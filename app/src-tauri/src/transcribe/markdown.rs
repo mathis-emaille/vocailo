@@ -1,4 +1,5 @@
 use super::Transcript;
+use crate::l10n::{lang, Lang};
 use crate::session::SessionMeta;
 use std::collections::HashMap;
 
@@ -10,7 +11,8 @@ pub fn timestamp(t: f64) -> String {
 fn duration(s: f64) -> String {
     let m = (s / 60.0).round() as u64;
     if m >= 60 {
-        format!("{} h {:02} min", m / 60, m % 60)
+        let (h, m) = (m / 60, m % 60);
+        format!("{h} h {m:02} min")
     } else {
         format!("{m} min")
     }
@@ -20,8 +22,12 @@ fn duration(s: f64) -> String {
 /// (segments consécutifs d'un même locuteur fusionnés si la pause < 2 s).
 pub fn render(meta: &SessionMeta, tr: &Transcript) -> String {
     let names: HashMap<&str, &str> = tr.speakers.iter().map(|s| (s.id.as_str(), s.name.as_str())).collect();
+    let l = lang();
+    // Français : espace avant les deux-points.
+    let colon = if l == Lang::Fr { " :" } else { ":" };
+    let fmt = l.pick(["%d/%m/%Y %H:%M", "%Y-%m-%d %H:%M", "%d/%m/%Y %H:%M", "%d.%m.%Y %H:%M"]);
     let date = chrono::DateTime::parse_from_rfc3339(&meta.created_at)
-        .map(|d| d.format("%d/%m/%Y %H:%M").to_string())
+        .map(|d| d.format(fmt).to_string())
         .unwrap_or_else(|_| meta.created_at.clone());
 
     let mut used: Vec<&str> = Vec::new();
@@ -33,12 +39,20 @@ pub fn render(meta: &SessionMeta, tr: &Transcript) -> String {
     }
 
     let mut md = format!("# {}\n\n", meta.title);
-    md += &format!("- **Date :** {date}\n");
-    md += &format!("- **Durée :** {}\n", duration(meta.duration_s));
-    md += &format!("- **Participants :** {}\n", used.join(", "));
-    md += &format!("- **Transcription :** {}\n", tr.engine);
+    let [date_l, dur_l, part_l, tr_l, cost_l] = l.pick([
+        ["Date", "Durée", "Participants", "Transcription", "Coût"],
+        ["Date", "Duration", "Participants", "Transcription", "Cost"],
+        ["Fecha", "Duración", "Participantes", "Transcripción", "Coste"],
+        ["Datum", "Dauer", "Teilnehmer", "Transkription", "Kosten"],
+    ]);
+    md += &format!("- **{date_l}{colon}** {date}\n");
+    md += &format!("- **{dur_l}{colon}** {}\n", duration(meta.duration_s));
+    md += &format!("- **{part_l}{colon}** {}\n", used.join(", "));
+    md += &format!("- **{tr_l}{colon}** {}\n", tr.engine);
     if let Some(c) = &tr.cost {
-        md += &format!("- **Coût :** {:.4} $ ({:.1} min facturées)\n", c.usd, c.billed_minutes);
+        let (usd, min) = (c.usd, c.billed_minutes);
+        let billed = tr!("{min:.1} min facturées", "{min:.1} min billed", "{min:.1} min facturados", "{min:.1} Min. abgerechnet");
+        md += &format!("- **{cost_l}{colon}** {usd:.4} $ ({billed})\n");
     }
     md += "\n---\n\n";
 
@@ -59,7 +73,7 @@ pub fn render(meta: &SessionMeta, tr: &Transcript) -> String {
             j += 1;
         }
         let name = names.get(first.speaker.as_str()).copied().unwrap_or("?");
-        md += &format!("**[{}] {name} :** {text}\n\n", timestamp(first.start));
+        md += &format!("**[{}] {name}{colon}** {text}\n\n", timestamp(first.start));
         i = j;
     }
     md
@@ -71,9 +85,8 @@ mod tests {
     use crate::session::{SessionMeta, Status};
     use crate::transcribe::{Segment, Speaker};
 
-    #[test]
-    fn merges_turns_and_names_speakers() {
-        let meta = SessionMeta {
+    fn meta() -> SessionMeta {
+        SessionMeta {
             id: "x".into(),
             title: "Brainstorm".into(),
             created_at: "2026-11-27T20:00:00+01:00".into(),
@@ -85,9 +98,12 @@ mod tests {
             error: None,
             dir: String::new(),
             interrupted: false,
-        };
+        }
+    }
+
+    fn transcript() -> Transcript {
         let seg = |s: f64, e: f64, sp: &str, t: &str| Segment { start: s, end: e, speaker: sp.into(), text: t.into(), lang: None };
-        let tr = Transcript {
+        Transcript {
             engine: "test".into(),
             cost: None,
             created_at: String::new(),
@@ -100,12 +116,44 @@ mod tests {
                 seg(3.5, 5.0, "mic1_me", "Sur la branch main."),
                 seg(6.0, 8.0, "app2_s1", "Yes, go."),
             ],
-        };
+        }
+    }
+
+    // La langue est globale : un seul test pour éviter les courses entre tests parallèles.
+    #[test]
+    fn renders_in_each_language() {
+        let (meta, tr) = (meta(), transcript());
+        crate::l10n::set(Lang::Fr);
         let md = render(&meta, &tr);
         assert!(md.contains("# Brainstorm"));
         assert!(md.contains("1 h 02 min"));
         assert!(md.contains("**[00:00:01] Moi :** On push le commit ? Sur la branch main."));
         assert!(md.contains("**[00:00:06] Alice :** Yes, go."));
         assert!(md.contains("Participants :** Moi, Alice"));
+
+        assert!(md.contains("- **Date :** 27/11/2026 20:00"));
+        assert!(md.contains("- **Durée :** 1 h 02 min"));
+
+        crate::l10n::set(Lang::En);
+        let md = render(&meta, &tr);
+        assert!(md.contains("- **Date:** 2026-11-27 20:00"));
+        assert!(md.contains("- **Duration:** 1 h 02 min"));
+        assert!(md.contains("- **Participants:** Moi, Alice"));
+        assert!(md.contains("- **Transcription:** test"));
+        assert!(md.contains("**[00:00:06] Alice:** Yes, go."));
+
+        crate::l10n::set(Lang::Es);
+        let md = render(&meta, &tr);
+        assert!(md.contains("- **Fecha:** 27/11/2026 20:00"));
+        assert!(md.contains("- **Duración:** 1 h 02 min"));
+        assert!(md.contains("- **Participantes:** Moi, Alice"));
+        assert!(md.contains("- **Transcripción:** test"));
+
+        crate::l10n::set(Lang::De);
+        let md = render(&meta, &tr);
+        assert!(md.contains("- **Datum:** 27.11.2026 20:00"));
+        assert!(md.contains("- **Dauer:** 1 h 02 min"));
+        assert!(md.contains("- **Teilnehmer:** Moi, Alice"));
+        assert!(md.contains("- **Transkription:** test"));
     }
 }

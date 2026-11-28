@@ -76,13 +76,13 @@ impl Engine {
             "deepgram" => Engine::Deepgram,
             "elevenlabs" => Engine::ElevenLabs,
             "openai" => Engine::OpenAI,
-            _ => return Err(format!("Moteur inconnu : {s}")),
+            _ => return Err(tr!("Moteur inconnu : {s}", "Unknown engine: {s}", "Motor desconocido: {s}", "Unbekannte Engine: {s}")),
         })
     }
     pub fn label(&self) -> &'static str {
         match self {
             Engine::Local => "Local",
-            Engine::Remote => "Serveur distant",
+            Engine::Remote => crate::l10n::lang().pick(["Serveur distant", "Remote server", "Servidor remoto", "Entfernter Server"]),
             Engine::Deepgram => "Deepgram",
             Engine::ElevenLabs => "ElevenLabs",
             Engine::OpenAI => "OpenAI",
@@ -96,20 +96,21 @@ async fn transcribe_file(
     s: &Settings,
     file: &Path,
     diarize: bool,
+    speakers: Option<u32>,
     audio_seconds: f64,
     progress: &(dyn Fn(f32, &str) + Send + Sync),
 ) -> Result<(Vec<RawSeg>, Option<pricing::Cost>), String> {
     match engine {
         // Calcul lourd et bloquant : on libère le thread async le temps du traitement.
-        Engine::Local => Ok((tokio::task::block_in_place(|| native::transcribe(s, file, diarize, progress))?, None)),
+        Engine::Local => Ok((tokio::task::block_in_place(|| native::transcribe(s, file, diarize, speakers, progress))?, None)),
         Engine::Remote => {
             if s.remote_url.trim().is_empty() {
-                return Err("Aucune URL de serveur distant configurée (Réglages).".into());
+                return Err(tr!("Aucune URL de serveur distant configurée (Réglages).", "No remote server URL set (Settings).", "No hay URL de servidor remoto configurada (Ajustes).", "Keine Server-URL festgelegt (Einstellungen)."));
             }
-            Ok((server::transcribe(&s.remote_url, &s.remote_token, file, diarize, s, progress).await?, None))
+            Ok((server::transcribe(&s.remote_url, &s.remote_token, file, diarize, speakers, progress).await?, None))
         }
         Engine::Deepgram => cloud::deepgram(s, file, diarize, audio_seconds).await.map(|(r, c)| (r, Some(c))),
-        Engine::ElevenLabs => cloud::elevenlabs(s, file, diarize, audio_seconds).await.map(|(r, c)| (r, Some(c))),
+        Engine::ElevenLabs => cloud::elevenlabs(s, file, diarize, speakers, audio_seconds).await.map(|(r, c)| (r, Some(c))),
         Engine::OpenAI => cloud::openai(s, file, diarize, audio_seconds, progress).await.map(|(r, c)| (r, Some(c))),
     }
 }
@@ -138,11 +139,13 @@ pub async fn transcribe_session(
     s: &Settings,
     dir: &Path,
     meta: &mut SessionMeta,
+    // Nombre exact de locuteurs par piste d'application, None = détection automatique.
+    num_speakers: Option<u32>,
     progress: &(dyn Fn(f32, &str) + Send + Sync),
 ) -> Result<Transcript, String> {
     let tracks: Vec<_> = meta.tracks.iter().filter(|t| t.mp3.is_some()).cloned().collect();
     if tracks.is_empty() {
-        return Err("Aucune piste audio à transcrire.".into());
+        return Err(tr!("Aucune piste audio à transcrire.", "No audio track to transcribe.", "No hay pistas de audio para transcribir.", "Keine Audiospur zum Transkribieren."));
     }
     let mut speakers: Vec<Speaker> = Vec::new();
     let mut segments: Vec<Segment> = Vec::new();
@@ -156,10 +159,13 @@ pub async fn transcribe_session(
         let base = i as f32 / n;
         let label = t.label.clone();
         let p = move |f: f32, stage: &str| progress(base + f / n, &format!("{label} · {stage}"));
-        p(0.0, "envoi");
-        let (raw, cost) = transcribe_file(engine, s, &file, !is_mic, meta.duration_s, &p)
+        p(0.0, &tr!("envoi", "uploading", "enviando", "Hochladen"));
+        let (raw, cost) = transcribe_file(engine, s, &file, !is_mic, num_speakers, meta.duration_s, &p)
             .await
-            .map_err(|e| format!("{} : {e}", t.label))?;
+            .map_err(|e| {
+                let l = &t.label;
+                tr!("{l} : {e}", "{l}: {e}", "{l}: {e}", "{l}: {e}")
+            })?;
         if let Some(c) = cost {
             total_cost.get_or_insert_with(Default::default).add(&c);
         }
@@ -172,7 +178,7 @@ pub async fn transcribe_session(
             let speaker = if is_mic {
                 let id = format!("{}_me", t.id);
                 if !speakers.iter().any(|sp| sp.id == id) {
-                    speakers.push(Speaker { id: id.clone(), name: s.user_name.clone(), track: t.id.clone() });
+                    speakers.push(Speaker { id: id.clone(), name: crate::l10n::user_name(&s.user_name), track: t.id.clone() });
                 }
                 id
             } else {
@@ -184,7 +190,7 @@ pub async fn transcribe_session(
                         let id = format!("{}_s{n}", t.id);
                         // Sans diarisation, toute la piste = un « locuteur » nommé d'après l'appli
                         // (ex. « Discord ») : exact pour un appel à deux, groupé sinon.
-                        let name = if r.speaker.is_none() { t.label.clone() } else { format!("Intervenant {n}") };
+                        let name = if r.speaker.is_none() { t.label.clone() } else { tr!("Intervenant {n}", "Speaker {n}", "Hablante {n}", "Sprecher {n}") };
                         speakers.push(Speaker { id: id.clone(), name, track: t.id.clone() });
                         id
                     })
@@ -195,7 +201,7 @@ pub async fn transcribe_session(
     }
     segments.sort_by(|a, b| a.start.partial_cmp(&b.start).unwrap_or(std::cmp::Ordering::Equal));
 
-    let model = if engine == Engine::Local { native::resolve_model(s).label.to_string() } else { pricing::model_for(engine, s) };
+    let model = if engine == Engine::Local { native::resolve_model(s).label().to_string() } else { pricing::model_for(engine, s) };
     let tr = Transcript {
         engine: if model.is_empty() { engine.label().into() } else { format!("{} ({model})", engine.label()) },
         cost: total_cost,
@@ -206,18 +212,18 @@ pub async fn transcribe_session(
     save(dir, meta, &tr)?;
     meta.transcript = Some(TranscriptInfo { engine: tr.engine.clone(), created_at: tr.created_at.clone() });
     meta.save(dir)?;
-    progress(1.0, "terminé");
+    progress(1.0, &tr!("terminé", "done", "terminado", "fertig"));
     Ok(tr)
 }
 
 pub fn save(dir: &Path, meta: &SessionMeta, tr: &Transcript) -> Result<(), String> {
     let json = serde_json::to_string_pretty(tr).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join(TRANSCRIPT_JSON), json).map_err(|e| e.to_string())?;
+    crate::session::write_sys_file(dir, TRANSCRIPT_JSON, json.as_bytes())?;
     std::fs::write(dir.join(TRANSCRIPT_MD), markdown::render(meta, tr)).map_err(|e| e.to_string())
 }
 
 pub fn load(dir: &Path) -> Option<Transcript> {
-    let s = std::fs::read_to_string(dir.join(TRANSCRIPT_JSON)).ok()?;
+    let s = std::fs::read_to_string(crate::session::find_sys_file(dir, TRANSCRIPT_JSON)?).ok()?;
     serde_json::from_str(&s).ok()
 }
 
@@ -230,7 +236,10 @@ fn http() -> reqwest::Client {
 }
 
 async fn read_file(file: &Path) -> Result<Vec<u8>, String> {
-    tokio::fs::read(file).await.map_err(|e| format!("Lecture de {} : {e}", file.display()))
+    tokio::fs::read(file).await.map_err(|e| {
+        let f = file.display();
+        tr!("Lecture de {f} : {e}", "Reading {f}: {e}", "Lectura de {f}: {e}", "Lesen von {f}: {e}")
+    })
 }
 
 async fn check_status(resp: reqwest::Response) -> Result<reqwest::Response, String> {

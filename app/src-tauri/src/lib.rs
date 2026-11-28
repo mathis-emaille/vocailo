@@ -1,3 +1,5 @@
+#[macro_use]
+pub mod l10n;
 pub mod audio;
 pub mod finalize;
 pub mod icons;
@@ -55,12 +57,17 @@ fn app_icon(exe: String) -> Option<String> {
     icons::get(&exe)
 }
 
-/// Forme d'onde d'un fichier audio : `bins` pics normalisés (0..1), mis en cache à côté du fichier.
+/// Forme d'onde d'un fichier audio : `bins` pics normalisés (0..1), mis en cache dans le dossier
+/// interne de la session (`.vocailo/`), ou à côté du fichier hors session.
 #[tauri::command(async)]
 fn waveform(path: String, bins: usize) -> R<Vec<f32>> {
     let path = std::path::PathBuf::from(path);
     let bins = bins.clamp(16, 4000);
-    let cache = path.with_extension(format!("peaks{bins}.json"));
+    let name = path.with_extension(format!("peaks{bins}.json"));
+    let name = name.file_name().unwrap_or_default();
+    let parent = path.parent().unwrap_or(std::path::Path::new("."));
+    let sys = parent.join(session::SYS_DIR);
+    let cache = if sys.is_dir() { sys.join(name) } else { parent.join(name) };
     if let Ok(raw) = std::fs::read(&cache) {
         if let Ok(v) = serde_json::from_slice::<Vec<f32>>(&raw) {
             return Ok(v);
@@ -87,6 +94,7 @@ fn get_settings(state: State<AppState>) -> Settings {
 #[tauri::command(async)]
 fn save_settings(state: State<AppState>, settings: Settings) -> R<()> {
     settings.save(&state.settings_path)?;
+    l10n::set(l10n::Lang::parse(&settings.language));
     *state.settings.lock().unwrap() = settings;
     Ok(())
 }
@@ -121,7 +129,7 @@ async fn start_recording(
         let state = app2.state::<AppState>();
         let mut rec = state.recording.lock().unwrap();
         if rec.is_some() {
-            return Err("Un enregistrement est déjà en cours.".into());
+            return Err(tr!("Un enregistrement est déjà en cours.", "A recording is already in progress.", "Ya hay una grabación en curso.", "Es läuft bereits eine Aufnahme."));
         }
         let root = state.root();
         std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
@@ -147,7 +155,7 @@ async fn stop_recording(app: AppHandle) -> R<SessionMeta> {
     let app2 = app.clone();
     let meta = blocking(move || {
         let state = app2.state::<AppState>();
-        let active = state.recording.lock().unwrap().take().ok_or("Aucun enregistrement en cours.")?;
+        let active = state.recording.lock().unwrap().take().ok_or_else(|| tr!("Aucun enregistrement en cours.", "No recording in progress.", "No hay ninguna grabación en curso.", "Keine laufende Aufnahme."))?;
         let dir = active.dir.clone();
         let mut meta = active.stop();
         meta.dir = dir.to_string_lossy().into_owned();
@@ -229,10 +237,10 @@ fn rename_session(state: State<AppState>, id: String, title: String) -> R<Sessio
 #[tauri::command(async)]
 fn delete_session(state: State<AppState>, id: String) -> R<()> {
     if state.busy.lock().unwrap().contains(&id) {
-        return Err("Session en cours de traitement.".into());
+        return Err(tr!("Session en cours de traitement.", "This session is being processed.", "La sesión se está procesando.", "Diese Sitzung wird gerade verarbeitet."));
     }
     if state.recording.lock().unwrap().as_ref().map(|r| r.id == id).unwrap_or(false) {
-        return Err("Session en cours d'enregistrement.".into());
+        return Err(tr!("Session en cours d'enregistrement.", "This session is still recording.", "La sesión se está grabando.", "Diese Sitzung wird noch aufgenommen."));
     }
     let dir = session::dir_of(&state.root(), &id)?;
     std::fs::remove_dir_all(dir).map_err(|e| e.to_string())
@@ -261,15 +269,16 @@ fn estimate_cost(state: State<AppState>, id: String, engine: String) -> R<Option
 }
 
 #[tauri::command(async)]
-fn transcribe_session(app: AppHandle, state: State<AppState>, id: String, engine: String) -> R<()> {
+fn transcribe_session(app: AppHandle, state: State<AppState>, id: String, engine: String, speakers: Option<u32>) -> R<()> {
+    let speakers = speakers.filter(|&n| n > 0);
     let engine = Engine::parse(&engine)?;
     let dir = session::dir_of(&state.root(), &id)?;
     let mut meta = SessionMeta::load(&dir)?;
     if meta.status != Status::Ready {
-        return Err("La session n'est pas prête (encodage non terminé).".into());
+        return Err(tr!("La session n'est pas prête (encodage non terminé).", "The session is not ready yet (encoding not finished).", "La sesión aún no está lista (codificación sin terminar).", "Die Sitzung ist noch nicht bereit (Kodierung läuft)."));
     }
     if !state.busy.lock().unwrap().insert(id.clone()) {
-        return Err("Cette session est déjà en cours de traitement.".into());
+        return Err(tr!("Cette session est déjà en cours de traitement.", "This session is already being processed.", "Esta sesión ya se está procesando.", "Diese Sitzung wird bereits verarbeitet."));
     }
     let s = state.settings();
     tauri::async_runtime::spawn(async move {
@@ -278,7 +287,7 @@ fn transcribe_session(app: AppHandle, state: State<AppState>, id: String, engine
         let progress = move |p: f32, stage: &str| {
             let _ = app2.emit("transcribe-progress", json!({ "id": id2, "progress": p, "stage": stage }));
         };
-        let res = transcribe::transcribe_session(engine, &s, &dir, &mut meta, &progress).await;
+        let res = transcribe::transcribe_session(engine, &s, &dir, &mut meta, speakers, &progress).await;
         app.state::<AppState>().busy.lock().unwrap().remove(&id);
         match res {
             Ok(_) => {
@@ -299,6 +308,8 @@ fn transcribe_session(app: AppHandle, state: State<AppState>, id: String, engine
 struct LocalModel {
     #[serde(flatten)]
     info: native::models::ModelInfo,
+    label: &'static str,
+    description: &'static str,
     installed: bool,
     recommended: bool,
 }
@@ -329,7 +340,7 @@ async fn local_status(state: State<'_, AppState>) -> R<LocalStatus> {
             active: native::resolve_model(&s).id.into(),
             models: native::models::MODELS
                 .iter()
-                .map(|m| LocalModel { info: *m, installed: native::models::installed(m), recommended: m.id == rec.id })
+                .map(|m| LocalModel { info: *m, label: m.label(), description: m.description(), installed: native::models::installed(m), recommended: m.id == rec.id })
                 .collect(),
             downloading,
             models_dir: native::models::models_dir().to_string_lossy().into_owned(),
@@ -340,11 +351,11 @@ async fn local_status(state: State<'_, AppState>) -> R<LocalStatus> {
 
 #[tauri::command(async)]
 fn download_model(app: AppHandle, state: State<AppState>, id: String) -> R<()> {
-    let m = native::models::get(&id).ok_or("Modèle inconnu")?;
+    let m = native::models::get(&id).ok_or_else(|| tr!("Modèle inconnu", "Unknown model", "Modelo desconocido", "Unbekanntes Modell"))?;
     {
         let mut d = state.downloading.lock().unwrap();
         if d.is_some() {
-            return Err("Un téléchargement est déjà en cours.".into());
+            return Err(tr!("Un téléchargement est déjà en cours.", "A download is already in progress.", "Ya hay una descarga en curso.", "Es läuft bereits ein Download."));
         }
         *d = Some(id.clone());
     }
@@ -372,7 +383,7 @@ fn cancel_download() {
 
 #[tauri::command(async)]
 fn delete_model(id: String) -> R<()> {
-    let m = native::models::get(&id).ok_or("Modèle inconnu")?;
+    let m = native::models::get(&id).ok_or_else(|| tr!("Modèle inconnu", "Unknown model", "Modelo desconocido", "Unbekanntes Modell"))?;
     native::unload();
     native::models::delete(m)
 }
@@ -387,8 +398,8 @@ fn get_transcript(state: State<AppState>, id: String) -> R<Option<Transcript>> {
 fn rename_speaker(state: State<AppState>, id: String, speaker: String, name: String) -> R<Transcript> {
     let dir = session::dir_of(&state.root(), &id)?;
     let meta = SessionMeta::load(&dir)?;
-    let mut tr = transcribe::load(&dir).ok_or("Pas de transcript")?;
-    let sp = tr.speakers.iter_mut().find(|s| s.id == speaker).ok_or("Locuteur introuvable")?;
+    let mut tr = transcribe::load(&dir).ok_or_else(|| tr!("Pas de transcription", "No transcript", "No hay transcripción", "Keine Transkription"))?;
+    let sp = tr.speakers.iter_mut().find(|s| s.id == speaker).ok_or_else(|| tr!("Locuteur introuvable", "Speaker not found", "Hablante no encontrado", "Sprecher nicht gefunden"))?;
     sp.name = name.trim().to_string();
     transcribe::save(&dir, &meta, &tr)?;
     Ok(tr)
@@ -416,6 +427,7 @@ pub fn run() {
                 .unwrap_or_else(|_| config_dir.clone())
                 .join("Vocailo");
             let settings = Settings::load(&settings_path);
+            l10n::set(l10n::Lang::parse(&settings.language));
             let models_dir = app.path().app_data_dir()?.join("models");
             icons::init(app.path().app_data_dir()?.join("icons"));
             native::models::cleanup_partial(&models_dir);

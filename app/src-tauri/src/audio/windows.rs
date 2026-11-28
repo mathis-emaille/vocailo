@@ -210,7 +210,7 @@ fn make_client(spec: &SourceSpec, pid: Option<u32>) -> Result<AudioClient, Strin
                 .or_else(|| resolve_root_pid(exe))
                 .ok_or_else(|| format!("{name} n'est pas lancé : impossible de capturer son audio."))?;
             AudioClient::new_application_loopback_client(pid, true)
-                .map_err(|err| format!("Capture de {name} impossible (Windows 10 2004+ requis) : {err}"))
+                .map_err(|err| tr!("Capture de {name} impossible (Windows 10 2004+ requis) : {err}", "Could not capture {name} (Windows 10 2004+ required): {err}", "No se pudo capturar {name} (se requiere Windows 10 2004+): {err}", "{name} kann nicht aufgenommen werden (Windows 10 2004+ erforderlich): {err}"))
         }
     }
 }
@@ -227,7 +227,7 @@ fn open_client(spec: &SourceSpec, pid: Option<u32>, fmt: &WaveFormat) -> Result<
             Err(err) => last_err = err.to_string(),
         }
     }
-    Err(format!("Initialisation audio impossible : {last_err}"))
+    Err(tr!("Initialisation audio impossible : {last_err}", "Audio initialization failed: {last_err}", "No se pudo inicializar el audio: {last_err}", "Audio-Initialisierung fehlgeschlagen: {last_err}"))
 }
 
 struct Stream {
@@ -360,7 +360,7 @@ pub fn capture_loop(
                 pid = None;
                 continue;
             }
-            return Err(format!("Flux audio interrompu : {e}"));
+            return Err(tr!("Flux audio interrompu : {e}", "Audio stream interrupted: {e}", "Flujo de audio interrumpido: {e}", "Audiostream unterbrochen: {e}"));
         }
     }
 }

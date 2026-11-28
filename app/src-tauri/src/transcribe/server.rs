@@ -7,7 +7,6 @@
 //!   GET  /v1/jobs/{id}                  -> { status, progress, stage, result?, error? }
 
 use super::{check_status, http, read_file, RawSeg};
-use crate::settings::Settings;
 use serde::Deserialize;
 use std::path::Path;
 use std::time::Duration;
@@ -42,7 +41,7 @@ pub async fn health(base: &str, token: &str) -> Result<String, String> {
         .timeout(Duration::from_secs(5))
         .send()
         .await
-        .map_err(|e| format!("Service injoignable : {e}"))?;
+        .map_err(|e| tr!("Service injoignable : {e}", "Service unreachable: {e}", "Servicio inaccesible: {e}", "Dienst nicht erreichbar: {e}"))?;
     let h: Health = check_status(resp).await?.json().await.map_err(|e| e.to_string())?;
     Ok(format!(
         "OK : {} sur {}{}",
@@ -80,7 +79,7 @@ pub async fn transcribe(
     token: &str,
     file: &Path,
     diarize: bool,
-    s: &Settings,
+    speakers: Option<u32>,
     progress: &(dyn Fn(f32, &str) + Send + Sync),
 ) -> Result<Vec<RawSeg>, String> {
     let bytes = read_file(file).await?;
@@ -89,17 +88,15 @@ pub async fn transcribe(
     let mut form = reqwest::multipart::Form::new()
         .part("file", part)
         .text("diarize", diarize.to_string());
-    if let Some(n) = s.min_speakers {
-        form = form.text("min_speakers", n.to_string());
-    }
-    if let Some(n) = s.max_speakers {
-        form = form.text("max_speakers", n.to_string());
+    // Le service attend une fourchette : un nombre exact = min et max égaux.
+    if let Some(n) = speakers {
+        form = form.text("min_speakers", n.to_string()).text("max_speakers", n.to_string());
     }
     let resp = auth(http().post(url(base, "/v1/jobs")), token)
         .multipart(form)
         .send()
         .await
-        .map_err(|e| format!("Envoi impossible : {e}"))?;
+        .map_err(|e| tr!("Envoi impossible : {e}", "Upload failed: {e}", "Error al enviar: {e}", "Senden fehlgeschlagen: {e}"))?;
     let job: JobCreated = check_status(resp).await?.json().await.map_err(|e| e.to_string())?;
 
     let mut failures = 0;
@@ -114,7 +111,7 @@ pub async fn transcribe(
             Err(e) => {
                 failures += 1;
                 if failures > 15 {
-                    return Err(format!("Service injoignable : {e}"));
+                    return Err(tr!("Service injoignable : {e}", "Service unreachable: {e}", "Servicio inaccesible: {e}", "Dienst nicht erreichbar: {e}"));
                 }
                 continue;
             }
@@ -123,7 +120,7 @@ pub async fn transcribe(
         let j: Job = check_status(resp).await?.json().await.map_err(|e| e.to_string())?;
         match j.status.as_str() {
             "done" => return Ok(j.result.map(|r| r.segments).unwrap_or_default()),
-            "error" => return Err(j.error.unwrap_or_else(|| "Erreur inconnue côté service".into())),
+            "error" => return Err(j.error.unwrap_or_else(|| tr!("Erreur inconnue côté service", "Unknown service error", "Error desconocido del servicio", "Unbekannter Dienstfehler"))),
             _ => progress(j.progress.clamp(0.0, 0.99), if j.stage.is_empty() { &j.status } else { &j.stage }),
         }
     }

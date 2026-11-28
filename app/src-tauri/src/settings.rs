@@ -19,6 +19,11 @@ pub struct Settings {
     pub pip_on_record: bool,
     /// Petits sons au démarrage et à l'arrêt d'un enregistrement.
     pub sounds: bool,
+    /// Thème de l'interface : dark, light, blur-dark, blur-light.
+    pub theme: String,
+    /// Langue de l'interface et des fichiers produits (fr, en, es, de). Vide = langue du système,
+    /// résolue par l'interface au premier lancement.
+    pub language: String,
 
     /// Modèle Whisper local : « auto » (choisi selon le matériel) ou un identifiant du catalogue.
     pub local_model: String,
@@ -26,8 +31,6 @@ pub struct Settings {
     pub local_use_gpu: bool,
     pub remote_url: String,
     pub remote_token: String,
-    pub min_speakers: Option<u32>,
-    pub max_speakers: Option<u32>,
 
     pub deepgram_key: String,
     pub deepgram_model: String,
@@ -45,7 +48,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             recordings_dir: String::new(),
-            user_name: "Moi".into(),
+            user_name: String::new(),
             favorite_apps: Vec::new(),
             mic_enabled: true,
             mic_device_id: None,
@@ -53,12 +56,12 @@ impl Default for Settings {
             mix_bitrate: 128,
             pip_on_record: false,
             sounds: true,
+            theme: "dark".into(),
+            language: String::new(),
             local_model: "auto".into(),
             local_use_gpu: true,
             remote_url: String::new(),
             remote_token: String::new(),
-            min_speakers: None,
-            max_speakers: None,
             deepgram_key: String::new(),
             deepgram_model: "nova-3".into(),
             elevenlabs_key: String::new(),

@@ -43,7 +43,7 @@ struct DgUtt {
 
 pub async fn deepgram(s: &Settings, file: &Path, diarize: bool, audio_seconds: f64) -> Result<(Vec<RawSeg>, Cost), String> {
     if s.deepgram_key.trim().is_empty() {
-        return Err("Clé API Deepgram manquante (Réglages).".into());
+        return Err(tr!("Clé API Deepgram manquante (Réglages).", "Missing Deepgram API key (Settings).", "Falta la clave API de Deepgram (Ajustes).", "Deepgram-API-Schlüssel fehlt (Einstellungen)."));
     }
     let model = if s.deepgram_model.trim().is_empty() { "nova-3" } else { s.deepgram_model.trim() };
     let bytes = read_file(file).await?;
@@ -102,17 +102,20 @@ struct ElWord {
     speaker_id: Option<String>,
 }
 
-pub async fn elevenlabs(s: &Settings, file: &Path, diarize: bool, audio_seconds: f64) -> Result<(Vec<RawSeg>, Cost), String> {
+pub async fn elevenlabs(s: &Settings, file: &Path, diarize: bool, speakers: Option<u32>, audio_seconds: f64) -> Result<(Vec<RawSeg>, Cost), String> {
     if s.elevenlabs_key.trim().is_empty() {
-        return Err("Clé API ElevenLabs manquante (Réglages).".into());
+        return Err(tr!("Clé API ElevenLabs manquante (Réglages).", "Missing ElevenLabs API key (Settings).", "Falta la clave API de ElevenLabs (Ajustes).", "ElevenLabs-API-Schlüssel fehlt (Einstellungen)."));
     }
     let model = if s.elevenlabs_model.trim().is_empty() { "scribe_v2" } else { s.elevenlabs_model.trim() };
-    let form = reqwest::multipart::Form::new()
+    let mut form = reqwest::multipart::Form::new()
         .text("model_id", model.to_string())
         .text("diarize", diarize.to_string())
         .text("tag_audio_events", "false")
         .text("timestamps_granularity", "word")
         .part("file", file_part(read_file(file).await?, file));
+    if let (true, Some(n)) = (diarize, speakers) {
+        form = form.text("num_speakers", n.to_string());
+    }
     let resp = http()
         .post("https://api.elevenlabs.io/v1/speech-to-text")
         .header("xi-api-key", s.elevenlabs_key.trim())
@@ -232,7 +235,7 @@ pub async fn openai(
     progress: &(dyn Fn(f32, &str) + Send + Sync),
 ) -> Result<(Vec<RawSeg>, Cost), String> {
     if s.openai_key.trim().is_empty() {
-        return Err("Clé API OpenAI manquante (Réglages).".into());
+        return Err(tr!("Clé API OpenAI manquante (Réglages).", "Missing OpenAI API key (Settings).", "Falta la clave API de OpenAI (Ajustes).", "OpenAI-API-Schlüssel fehlt (Einstellungen)."));
     }
     let model = if s.openai_model.trim().is_empty() { "gpt-4o-transcribe-diarize" } else { s.openai_model.trim() }.to_string();
 
@@ -240,7 +243,7 @@ pub async fn openai(
     if model.contains("diarize") {
         let bytes = read_file(file).await?;
         if bytes.len() > 25 * 1024 * 1024 {
-            return Err("Fichier > 25 Mo : limite de l'API OpenAI. Utilisez un autre moteur pour les longs appels.".into());
+            return Err(tr!("Fichier > 25 Mo : limite de l'API OpenAI. Utilisez un autre moteur pour les longs appels.", "File over 25 MB: OpenAI API limit. Use another engine for long calls.", "Archivo de más de 25 MB: límite de la API de OpenAI. Usa otro motor para llamadas largas.", "Datei über 25 MB: Limit der OpenAI-API. Für lange Anrufe eine andere Engine verwenden."));
         }
         let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let r = openai_request(s, &model, bytes, &name, "audio/mpeg", true).await?;
@@ -255,7 +258,7 @@ pub async fn openai(
 
     // Autres modèles (gpt-transcribe...) : texte seul, sans horodatage. On découpe la piste en
     // tours de parole et on transcrit chaque morceau pour conserver la chronologie.
-    progress(0.0, "découpage aux silences");
+    progress(0.0, &tr!("découpage aux silences", "splitting at silences", "dividiendo en los silencios", "Aufteilen an Pausen"));
     let path = file.to_path_buf();
     let chunks = tokio::task::spawn_blocking(move || super::chunks::make_chunks(&path))
         .await
@@ -280,7 +283,7 @@ pub async fn openai(
             }
         }
         done += batch.len();
-        progress(done as f32 / total as f32, &format!("transcription ({done}/{total} morceaux)"));
+        progress(done as f32 / total as f32, &tr!("transcription ({done}/{total} morceaux)", "transcribing ({done}/{total} chunks)", "transcribiendo ({done}/{total} fragmentos)", "Transkription ({done}/{total} Teile)"));
     }
     segs.sort_by(|a, b| a.start.partial_cmp(&b.start).unwrap_or(std::cmp::Ordering::Equal));
     Ok((segs, cost))
@@ -316,21 +319,21 @@ pub async fn verify_key(engine: Engine, s: &Settings) -> Result<String, String> 
     if engine == Engine::ElevenLabs {
         let key = s.elevenlabs_key.trim();
         if key.is_empty() {
-            return Err("Clé API ElevenLabs manquante".into());
+            return Err(tr!("Clé API ElevenLabs manquante", "Missing ElevenLabs API key", "Falta la clave API de ElevenLabs", "ElevenLabs-API-Schlüssel fehlt"));
         }
         let resp = http().get("https://api.elevenlabs.io/v1/user").header("xi-api-key", key).send().await.map_err(|e| e.to_string())?;
         check_status(resp).await?;
     } else {
         list_models(engine, s).await?;
     }
-    Ok("Clé API valide".into())
+    Ok(tr!("Clé API valide", "Valid API key", "Clave API válida", "API-Schlüssel gültig"))
 }
 
 pub async fn list_models(engine: Engine, s: &Settings) -> Result<Vec<String>, String> {
     let mut v: Vec<String> = match engine {
         Engine::OpenAI => {
             if s.openai_key.trim().is_empty() {
-                return Err("Clé API OpenAI manquante".into());
+                return Err(tr!("Clé API OpenAI manquante", "Missing OpenAI API key", "Falta la clave API de OpenAI", "OpenAI-API-Schlüssel fehlt"));
             }
             let resp = http().get("https://api.openai.com/v1/models").bearer_auth(s.openai_key.trim()).send().await.map_err(|e| e.to_string())?;
             let r: OaModels = check_status(resp).await?.json().await.map_err(|e| e.to_string())?;
@@ -342,7 +345,7 @@ pub async fn list_models(engine: Engine, s: &Settings) -> Result<Vec<String>, St
         }
         Engine::Deepgram => {
             if s.deepgram_key.trim().is_empty() {
-                return Err("Clé API Deepgram manquante".into());
+                return Err(tr!("Clé API Deepgram manquante", "Missing Deepgram API key", "Falta la clave API de Deepgram", "Deepgram-API-Schlüssel fehlt"));
             }
             let resp = http()
                 .get("https://api.deepgram.com/v1/models")

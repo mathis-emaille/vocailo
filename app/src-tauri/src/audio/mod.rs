@@ -66,9 +66,12 @@ pub enum SourceSpec {
 impl SourceSpec {
     pub fn label(&self, user_name: &str) -> String {
         match self {
-            SourceSpec::Mic { .. } => format!("Micro ({user_name})"),
+            SourceSpec::Mic { .. } => {
+                let n = crate::l10n::user_name(user_name);
+                tr!("Micro ({n})", "Mic ({n})", "Micrófono ({n})", "Mikrofon ({n})")
+            },
             SourceSpec::App { name, .. } => name.clone(),
-            SourceSpec::System => "Son du système".into(),
+            SourceSpec::System => tr!("Son du système", "System audio", "Audio del sistema", "Systemton"),
         }
     }
     /// Exécutable capturé (piste d'application), pour retrouver son icône.

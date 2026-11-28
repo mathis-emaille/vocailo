@@ -3,10 +3,22 @@
 ## Principe (`transcribe/mod.rs`)
 
 Chaque piste est transcrite séparément, puis tout est fusionné par ordre chronologique :
-- **piste micro** : pas de diarisation, le locuteur est l'utilisateur (`user_name`) ;
+- **piste micro** : pas de diarisation, le locuteur est l'utilisateur (`user_name`, sinon « Moi » traduit) ;
 - **pistes d'applications ou système** : diarisation (« Intervenant 1 », « Intervenant 2 »...).
 
-Résultat : `transcript.json` (segments, locuteurs renommables) et `transcript.md` (`markdown.rs`).
+Nombre de locuteurs : détecté automatiquement par défaut. L'utilisateur peut imposer un nombre exact
+au lancement d'une transcription (liste à côté du bouton, `speakers` de `transcribe_session`). Il vaut
+pour cette transcription seulement et pour chaque piste d'application. Ce n'est pas un réglage global :
+le bon nombre change d'une réunion à l'autre.
+
+| Moteur | Effet de `speakers` |
+|---|---|
+| Local | `num_clusters` de sherpa-onnx. Sans valeur : seuil de similarité 0,6. Pas de fourchette possible. |
+| Serveur distant | envoyé en `min_speakers` = `max_speakers` à pyannote |
+| ElevenLabs | `num_speakers` |
+| Deepgram, OpenAI | ignoré (liste masquée) |
+
+Résultat : `.vocailo/transcript.json` (segments, locuteurs renommables) et `transcript.md` à la racine de la session (`markdown.rs`).
 
 ## Moteurs
 
@@ -42,9 +54,12 @@ Pipeline de `native::transcribe()` :
 
 Réglages Whisper (whisper-rs, whisper.cpp) :
 - GPU : beam search 5 ; CPU : greedy `best_of` 5.
-- `initial_prompt` ponctué (`PROMPT`) : sans lui, Large v3 omet ponctuation et majuscules.
+- `initial_prompt` ponctué, dans la langue du bloc (`prompt_for`) : sans lui, Large v3 omet
+  ponctuation et majuscules. La langue est détectée avant le décodage (`lang_detect`) puis imposée
+  au décodage. Langue sans amorce prévue : aucune amorce, pour ne biaiser aucune langue.
 - Pas de flash attention : incompatible avec DTW.
 - Langue : détection automatique par bloc ; un bloc de moins de 4 s reprend la langue dominante.
+  La langue de l'interface n'intervient jamais dans la transcription.
 - Filtre d'hallucinations (« Sous-titres réalisés par... ») dans `is_hallucination`.
 
 ### Modèles (`native/models.rs`)
@@ -61,6 +76,9 @@ Réglages Whisper (whisper-rs, whisper.cpp) :
 - Les modèles ONNX (VAD, segmentation, empreintes, 33 Mo) sont livrés dans `src-tauri/resources/models`.
 - Détection du matériel (`hardware.rs`) : DXGI (nom, VRAM dédiée ; moins de 1 Go = GPU intégré),
   threads, RAM. `gpu_build` indique si l'exe a été compilé avec Vulkan.
+
+Le Markdown suit la langue de l'interface (`l10n.rs`) : libellés, format de date, " :" en
+français et ":" ailleurs. Il est écrit à la transcription et au renommage d'un locuteur.
 
 ### Tester sans interface
 
