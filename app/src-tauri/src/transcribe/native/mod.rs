@@ -1,0 +1,448 @@
+//! Moteur local embarqué : aucune installation côté utilisateur.
+//! - détection de parole : Silero VAD (sherpa-onnx) ;
+//! - diarisation : pyannote segmentation 3.0 + empreintes WeSpeaker (sherpa-onnx) ;
+//! - transcription : whisper.cpp, sur GPU via Vulkan si disponible, sinon CPU.
+//! L'audio est découpé en tours de parole, chacun transcrit séparément : pas d'hallucination
+//! sur les silences, et la langue est détectée par tour (franglais).
+
+pub mod hardware;
+pub mod models;
+
+use super::{chunks, RawSeg};
+use crate::settings::Settings;
+use hardware::Hardware;
+use models::ModelInfo;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
+
+const SR: f64 = chunks::SR as f64;
+const PAD: f64 = 0.2;
+const MAX_GAP: f64 = 1.0;
+const MAX_REGION: f64 = 30.0;
+/// En dessous, la langue d'un tour est celle dominante de la piste (détection peu fiable).
+const SHORT_REGION: f64 = 4.0;
+
+const VAD_MODEL: &str = "silero_vad.onnx";
+const SEG_MODEL: &str = "segmentation-3.0.onnx";
+const EMB_MODEL: &str = "wespeaker-resnet34.onnx";
+
+type Progress<'a> = &'a (dyn Fn(f32, &str) + Send + Sync);
+
+struct Loaded {
+    file: PathBuf,
+    gpu: bool,
+    ctx: WhisperContext,
+}
+
+static ENGINE: Mutex<Option<Loaded>> = Mutex::new(None);
+static HARDWARE: OnceLock<Hardware> = OnceLock::new();
+
+pub fn hardware() -> &'static Hardware {
+    HARDWARE.get_or_init(|| {
+        whisper_rs::install_logging_hooks(); // redirige les logs de whisper.cpp (silencieux)
+        hardware::detect()
+    })
+}
+
+/// Modèle effectivement utilisé : celui choisi, ou la recommandation (« auto »).
+pub fn resolve_model(s: &Settings) -> &'static ModelInfo {
+    models::get(&s.local_model).unwrap_or_else(|| models::recommend(hardware()))
+}
+
+pub fn status(s: &Settings) -> Result<String, String> {
+    let m = resolve_model(s);
+    if !models::installed(m) {
+        return Err(format!("Modèle « {} » pas encore téléchargé ({} Mo).", m.label, m.size_mb));
+    }
+    let hw = hardware();
+    let accel = if hw.gpu_usable() && s.local_use_gpu {
+        hw.best_gpu().map(|g| g.name.clone()).unwrap_or_default()
+    } else {
+        "CPU".into()
+    };
+    Ok(format!("Prêt : {} sur {accel}", m.label))
+}
+
+/// Libère le modèle chargé (ex. après sa suppression).
+pub fn unload() {
+    *ENGINE.lock().unwrap() = None;
+}
+
+#[derive(Debug, Clone)]
+struct Region {
+    start: f64,
+    end: f64,
+    speaker: Option<String>,
+}
+
+/// Transcrit un fichier (appel bloquant : à exécuter hors du runtime async).
+pub fn transcribe(s: &Settings, file: &Path, diarize: bool, progress: Progress) -> Result<Vec<RawSeg>, String> {
+    let m = resolve_model(s);
+    if !models::installed(m) {
+        return Err(format!("Le modèle « {} » n'est pas téléchargé (Réglages → Transcription locale).", m.label));
+    }
+    progress(0.02, "décodage audio");
+    let audio = chunks::decode_mono_16k(file)?;
+    let duration = audio.len() as f64 / SR;
+
+    let regions = if diarize {
+        progress(0.05, "séparation des voix");
+        match diarize_regions(&audio, s, &|f| progress(0.05 + 0.3 * f, "séparation des voix")) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("diarisation indisponible ({e}), repli sur la détection de parole");
+                vad_regions(&audio)?
+            }
+        }
+    } else {
+        progress(0.05, "détection de la parole");
+        vad_regions(&audio)?
+    };
+    let regions = merge(regions, duration);
+    if regions.is_empty() {
+        return Ok(vec![]);
+    }
+
+    progress(0.36, "chargement du modèle");
+    let mut guard = ENGINE.lock().unwrap();
+    let use_gpu = s.local_use_gpu && hardware().gpu_usable();
+    let path = models::path_of(m);
+    if !matches!(&*guard, Some(l) if l.file == path && l.gpu == use_gpu) {
+        *guard = None; // libère la VRAM avant de charger un autre modèle
+        *guard = Some(load(&path, m.id, use_gpu)?);
+    }
+    let loaded = guard.as_ref().unwrap();
+    let mut state = loaded.ctx.create_state().map_err(|e| format!("Whisper : {e}"))?;
+    let threads = hardware().threads.clamp(1, 8) as i32;
+
+    let blocks = pack(&regions, &audio);
+    let eot = loaded.ctx.token_eot();
+    let mut out = Vec::new();
+    let mut lang_votes: Vec<(String, f64)> = Vec::new();
+    let total: f64 = regions.iter().map(|r| r.end - r.start).sum();
+    let mut done = 0.0;
+
+    for blk in &blocks {
+        let speech: f64 = blk.pieces.iter().map(|p| p.len).sum();
+        // Peu de parole : détection de langue peu fiable, on garde la langue dominante.
+        let dominant = dominant_lang(&lang_votes);
+        let lang = if speech < SHORT_REGION { dominant.as_deref().unwrap_or("auto") } else { "auto" };
+
+        let mut p = if loaded.gpu {
+            FullParams::new(SamplingStrategy::BeamSearch { beam_size: 5, patience: -1.0 })
+        } else {
+            FullParams::new(SamplingStrategy::Greedy { best_of: 5 })
+        };
+        p.set_n_threads(threads);
+        p.set_language(Some(lang));
+        p.set_translate(false);
+        p.set_no_context(true);
+        p.set_token_timestamps(true);
+        p.set_suppress_blank(true);
+        p.set_suppress_nst(true);
+        p.set_print_progress(false);
+        p.set_print_realtime(false);
+        p.set_print_special(false);
+        p.set_print_timestamps(false);
+        state.full(p, &blk.pcm).map_err(|e| format!("Whisper : {e}"))?;
+
+        let detected = whisper_rs::get_lang_str(state.full_lang_id_from_state()).map(str::to_string);
+        if let Some(l) = &detected {
+            if speech >= SHORT_REGION {
+                lang_votes.push((l.clone(), speech));
+            }
+        }
+
+        // Chaque mot est rendu au tour de parole d'où il vient (horodatage DTW) ; le texte
+        // n'est coupé que lorsque le locuteur change.
+        for seg in state.as_iter() {
+            let unsure = seg.no_speech_probability() > 0.8;
+            let mut cur: Option<(Option<String>, f64, f64, Vec<u8>)> = None;
+            let flush = |c: Option<(Option<String>, f64, f64, Vec<u8>)>, out: &mut Vec<RawSeg>| {
+                let Some((speaker, start, end, bytes)) = c else { return };
+                let text = String::from_utf8_lossy(&bytes).trim().to_string();
+                if text.is_empty() || is_hallucination(&text) || (unsure && text.len() < 12) {
+                    return;
+                }
+                out.push(RawSeg {
+                    start: (start * 100.0).round() / 100.0,
+                    end: (end.max(start) * 100.0).round() / 100.0,
+                    speaker,
+                    text,
+                    lang: detected.clone(),
+                });
+            };
+            for i in 0..seg.n_tokens() {
+                let Some(tok) = seg.get_token(i) else { continue };
+                if tok.token_id() >= eot {
+                    continue; // jetons spéciaux et horodatages
+                }
+                let d = tok.token_data();
+                let t = if d.t_dtw >= 0 { d.t_dtw as f64 / 100.0 } else { (d.t0 + d.t1) as f64 / 200.0 };
+                let pi = blk.piece_at(t);
+                let at = blk.to_source(pi, t);
+                let speaker = &blk.pieces[pi].speaker;
+                let bytes = tok.to_bytes().unwrap_or_default();
+                match &mut cur {
+                    Some(c) if &c.0 == speaker => {
+                        c.2 = at;
+                        c.3.extend_from_slice(bytes);
+                    }
+                    _ => {
+                        flush(cur.take(), &mut out);
+                        cur = Some((speaker.clone(), at, at, bytes.to_vec()));
+                    }
+                }
+            }
+            flush(cur, &mut out);
+        }
+        done += speech;
+        progress(0.4 + 0.6 * (done / total) as f32, "transcription");
+    }
+    out.sort_by(|a, b| a.start.total_cmp(&b.start));
+    Ok(out)
+}
+
+/// Morceau de parole placé dans un bloc : `at` = position dans le bloc, `start` = dans la piste.
+struct Piece {
+    at: f64,
+    start: f64,
+    len: f64,
+    speaker: Option<String>,
+}
+
+/// Bloc ≤ 30 s envoyé à Whisper : plusieurs tours de parole séparés par 1 s de silence.
+/// Whisper encode toujours une fenêtre de 30 s : regrouper évite de payer une passe par tour.
+struct Block {
+    pcm: Vec<f32>,
+    pieces: Vec<Piece>,
+}
+
+impl Block {
+    /// Tour de parole contenant l'instant `t` du bloc. Un mot tombant dans le silence qui suit
+    /// un tour (ponctuation, fin de phrase) lui reste rattaché.
+    fn piece_at(&self, t: f64) -> usize {
+        self.pieces.iter().rposition(|p| p.at <= t + 0.1).unwrap_or(0)
+    }
+    fn to_source(&self, pi: usize, t: f64) -> f64 {
+        let p = &self.pieces[pi];
+        p.start + (t - p.at).clamp(0.0, p.len)
+    }
+}
+
+const BLOCK_GAP: f64 = 1.0;
+const BLOCK_MAX: f64 = 28.0;
+
+fn pack(regions: &[Region], audio: &[f32]) -> Vec<Block> {
+    let mut blocks: Vec<Block> = Vec::new();
+    let mut cur = Block { pcm: Vec::new(), pieces: Vec::new() };
+    for r in regions {
+        let len = r.end - r.start;
+        let used = cur.pcm.len() as f64 / SR;
+        if !cur.pieces.is_empty() && used + BLOCK_GAP + len > BLOCK_MAX {
+            blocks.push(std::mem::replace(&mut cur, Block { pcm: Vec::new(), pieces: Vec::new() }));
+        }
+        if !cur.pieces.is_empty() {
+            cur.pcm.resize(cur.pcm.len() + (BLOCK_GAP * SR) as usize, 0.0);
+        }
+        let at = cur.pcm.len() as f64 / SR;
+        let (a, b) = ((r.start * SR) as usize, ((r.end * SR) as usize).min(audio.len()));
+        cur.pcm.extend_from_slice(&audio[a.min(b)..b]);
+        cur.pieces.push(Piece { at, start: r.start, len, speaker: r.speaker.clone() });
+    }
+    if !cur.pieces.is_empty() {
+        blocks.push(cur);
+    }
+    for b in &mut blocks {
+        if b.pcm.len() < (SR * 1.1) as usize {
+            b.pcm.resize((SR * 1.1) as usize, 0.0); // whisper.cpp ignore les entrées < 1 s
+        }
+    }
+    blocks
+}
+
+fn load(path: &Path, model_id: &str, gpu: bool) -> Result<Loaded, String> {
+    use whisper_rs::{DtwMode, DtwModelPreset, DtwParameters};
+    let preset = match model_id {
+        "small-q5" => DtwModelPreset::Small,
+        id if id.contains("turbo") => DtwModelPreset::LargeV3Turbo,
+        _ => DtwModelPreset::LargeV3,
+    };
+    let mut params = WhisperContextParameters::default();
+    params.use_gpu(gpu);
+    // Horodatage DTW par mot : nécessaire pour attribuer chaque mot au bon locuteur
+    // (incompatible avec flash-attention).
+    params.flash_attn(false);
+    params.dtw_parameters(DtwParameters { mode: DtwMode::ModelPreset { model_preset: preset }, ..Default::default() });
+    match WhisperContext::new_with_params(path, params) {
+        Ok(ctx) => Ok(Loaded { file: path.to_path_buf(), gpu, ctx }),
+        Err(e) if gpu => {
+            eprintln!("GPU indisponible ({e}), repli sur le CPU");
+            load(path, model_id, false)
+        }
+        Err(e) => Err(format!("Chargement du modèle impossible : {e}")),
+    }
+}
+
+fn dominant_lang(votes: &[(String, f64)]) -> Option<String> {
+    let mut acc: Vec<(&str, f64)> = Vec::new();
+    for (l, w) in votes {
+        match acc.iter_mut().find(|(x, _)| x == l) {
+            Some(e) => e.1 += w,
+            None => acc.push((l, *w)),
+        }
+    }
+    acc.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|(l, _)| l.to_string())
+}
+
+/// Formules que Whisper invente sur du bruit (sous-titres de vidéos d'entraînement).
+fn is_hallucination(t: &str) -> bool {
+    let l = t.to_lowercase();
+    const PATTERNS: &[&str] = &[
+        "sous-titr", "amara.org", "merci d'avoir regard", "thanks for watching", "thank you for watching",
+        "abonnez-vous", "subtitles by", "transcribed by", "♪",
+    ];
+    PATTERNS.iter().any(|p| l.contains(p))
+}
+
+// ------------------------------------------------------------------ découpage
+
+fn vad_regions(audio: &[f32]) -> Result<Vec<Region>, String> {
+    use sherpa_rs::silero_vad::{SileroVad, SileroVadConfig};
+    let cfg = SileroVadConfig {
+        model: models::bundled(VAD_MODEL)?.to_string_lossy().into_owned(),
+        min_silence_duration: 0.5,
+        min_speech_duration: 0.25,
+        max_speech_duration: 25.0,
+        threshold: 0.5,
+        sample_rate: chunks::SR,
+        window_size: 512,
+        provider: None,
+        num_threads: Some(1),
+        debug: false,
+    };
+    let mut vad = SileroVad::new(cfg, 60.0).map_err(|e| format!("VAD : {e}"))?;
+    let mut out = Vec::new();
+    let mut drain = |vad: &mut SileroVad| {
+        while !vad.is_empty() {
+            let seg = vad.front();
+            let start = seg.start as f64 / SR;
+            out.push(Region { start, end: start + seg.samples.len() as f64 / SR, speaker: None });
+            vad.pop();
+        }
+    };
+    for w in audio.chunks(512) {
+        vad.accept_waveform(w.to_vec());
+        drain(&mut vad);
+    }
+    vad.flush();
+    drain(&mut vad);
+    Ok(out)
+}
+
+fn diarize_regions(audio: &[f32], s: &Settings, progress: &dyn Fn(f32)) -> Result<Vec<Region>, String> {
+    use sherpa_rs::diarize::{Diarize, DiarizeConfig};
+    // Nombre de locuteurs imposé seulement s'il est connu exactement ; sinon seuil de similarité.
+    let clusters = match (s.min_speakers, s.max_speakers) {
+        (Some(a), Some(b)) if a == b => a as i32,
+        _ => -1,
+    };
+    let cfg = DiarizeConfig {
+        num_clusters: Some(clusters),
+        threshold: Some(0.6),
+        min_duration_on: Some(0.3),
+        min_duration_off: Some(0.5),
+        provider: None,
+        debug: false,
+    };
+    let seg = models::bundled(SEG_MODEL)?;
+    let emb = models::bundled(EMB_MODEL)?;
+    let mut d = Diarize::new(&seg, &emb, cfg).map_err(|e| format!("diarisation : {e}"))?;
+
+    // Le calcul est synchrone : il tourne dans un thread, la progression remonte par un canal.
+    let (tx, rx) = std::sync::mpsc::channel::<f32>();
+    let samples = audio.to_vec();
+    let segs = std::thread::scope(|sc| {
+        let h = sc.spawn(move || {
+            d.compute(
+                samples,
+                Some(Box::new(move |done, total| {
+                    if total > 0 {
+                        let _ = tx.send(done as f32 / total as f32);
+                    }
+                    0
+                })),
+            )
+        });
+        for f in rx {
+            progress(f);
+        }
+        h.join()
+    })
+    .map_err(|_| "diarisation interrompue".to_string())?;
+    let segs = match segs {
+        Ok(s) => s,
+        // Aucune parole détectée dans la piste.
+        Err(e) if e.to_string().contains("No segments") => return Ok(vec![]),
+        Err(e) => return Err(format!("diarisation : {e}")),
+    };
+    Ok(segs
+        .into_iter()
+        .map(|g| Region { start: g.start as f64, end: g.end as f64, speaker: Some(format!("spk{}", g.speaker)) })
+        .collect())
+}
+
+/// Élargit légèrement chaque tour, puis fusionne les tours proches d'un même locuteur.
+fn merge(mut regions: Vec<Region>, duration: f64) -> Vec<Region> {
+    regions.sort_by(|a, b| a.start.total_cmp(&b.start));
+    let mut out: Vec<Region> = Vec::new();
+    for mut r in regions {
+        r.start = (r.start - PAD).max(0.0);
+        r.end = (r.end + PAD).min(duration);
+        if r.end - r.start < 0.3 {
+            continue;
+        }
+        match out.last_mut() {
+            Some(last) if last.speaker == r.speaker && r.start - last.end < MAX_GAP && r.end - last.start <= MAX_REGION => {
+                last.end = last.end.max(r.end);
+            }
+            _ => out.push(r),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn packs_regions_and_maps_times_back() {
+        let r = |s, e, sp: &str| Region { start: s, end: e, speaker: Some(sp.into()) };
+        let audio = vec![0.0f32; (SR * 120.0) as usize];
+        let blocks = pack(&[r(10.0, 12.0, "a"), r(50.0, 53.0, "b"), r(60.0, 85.0, "a")], &audio);
+        assert_eq!(blocks.len(), 2);
+        let b = &blocks[0];
+        assert_eq!(b.pieces.len(), 2);
+        // 2 s de « a », 1 s de silence, puis « b » à 3 s dans le bloc.
+        assert_eq!(b.piece_at(3.5), 1);
+        assert!((b.to_source(1, 3.5) - 50.5).abs() < 1e-6);
+        assert_eq!(b.piece_at(2.2), 0);
+    }
+
+    #[test]
+    fn merges_close_regions_of_same_speaker() {
+        let r = |s, e, sp: &str| Region { start: s, end: e, speaker: Some(sp.into()) };
+        let m = merge(vec![r(1.0, 2.0, "a"), r(2.5, 3.0, "a"), r(3.2, 4.0, "b"), r(10.0, 11.0, "b")], 20.0);
+        assert_eq!(m.len(), 3);
+        assert_eq!(m[0].speaker.as_deref(), Some("a"));
+        assert!((m[0].end - 3.2).abs() < 1e-9);
+    }
+
+    #[test]
+    fn dominant_language_is_weighted() {
+        let v = vec![("fr".to_string(), 10.0), ("en".to_string(), 4.0), ("en".to_string(), 5.0)];
+        assert_eq!(dominant_lang(&v).as_deref(), Some("fr"));
+    }
+}

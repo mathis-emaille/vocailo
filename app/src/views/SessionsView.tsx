@@ -1,0 +1,483 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { ask } from "@tauri-apps/plugin-dialog";
+import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { ChevronLeft, CircleDollarSign, FolderOpen, Trash2, FileText, Copy, Sparkles, Loader2, Pencil, Check, LifeBuoy, Clock, Users, Mic, AppWindow, Monitor, Library } from "lucide-react";
+import { api, CloudEngine, EngineId, ENGINES, errMsg, Estimate, fmtDate, fmtDuration, fmtSize, fmtUsd, isCloud, SessionMeta, Settings, Transcript } from "../api";
+import { Badge, Button, Card, cx, Input, ProgressBar } from "../components/ui";
+import { LocalSetupPrompt } from "../components/LocalEngine";
+import type { LocalEngine } from "../localEngine";
+import type { Jobs } from "../App";
+
+interface Props {
+  settings: Settings;
+  updateSettings: (s: Settings) => void;
+  sessions: SessionMeta[];
+  selected: string | null;
+  setSelected: (id: string | null) => void;
+  refresh: () => void;
+  jobs: Jobs;
+  transcriptRev: number;
+  toast: (t: string, kind?: "error" | "info") => void;
+  local: LocalEngine;
+}
+
+const join = (dir: string, f: string) => (dir.includes("\\") ? `${dir}\\${f}` : `${dir}/${f}`);
+
+function statusBadge(s: SessionMeta, jobs: Jobs) {
+  if (s.interrupted) return <Badge tone="amber">interrompue</Badge>;
+  if (s.status === "recording") return <Badge tone="red">en cours</Badge>;
+  if (s.status === "finalizing") return <Badge tone="violet">encodage</Badge>;
+  if (s.status === "failed") return <Badge tone="red">erreur</Badge>;
+  if (jobs.transcribe[s.id]) return <Badge tone="violet">transcription…</Badge>;
+  if (s.transcript) return <Badge tone="green">transcrit</Badge>;
+  return <Badge>audio</Badge>;
+}
+
+export default function SessionsView(props: Props) {
+  const { sessions, selected, setSelected, jobs } = props;
+  const current = sessions.find((s) => s.id === selected) ?? sessions[0];
+  // Petites fenêtres : liste OU détail (maître/détail), avec retour.
+  const [showDetail, setShowDetail] = useState(selected !== null);
+
+  return (
+    <div className="flex h-full">
+      <div className={cx("w-full shrink-0 overflow-y-auto border-line p-3 md:block md:w-72 md:border-r lg:w-80", showDetail && current ? "hidden" : "block")}>
+        <div className="px-2 pb-3 pt-2 text-xs font-semibold uppercase tracking-wider text-muted">{sessions.length} session(s)</div>
+        {sessions.length === 0 && (
+          <div className="px-4 py-16 text-center text-sm text-muted">
+            <Library className="mx-auto mb-3 opacity-40" size={32} />
+            Aucun enregistrement pour l'instant.
+          </div>
+        )}
+        {sessions.map((s) => (
+          <button
+            key={s.id}
+            onClick={() => {
+              setSelected(s.id);
+              setShowDetail(true);
+            }}
+            className={cx(
+              "mb-1 w-full rounded-xl px-3 py-3 text-left transition",
+              current?.id === s.id ? "bg-panel-2 ring-1 ring-accent/40" : "hover:bg-panel-2/60",
+            )}
+          >
+            <div className="truncate text-sm font-medium">{s.title}</div>
+            <div className="mt-1.5 flex items-center gap-2 text-[11px] text-muted">
+              <span>{fmtDate(s.created_at)}</span>
+              <span>·</span>
+              <span>{fmtDuration(s.duration_s)}</span>
+              <span className="ml-auto">{statusBadge(s, jobs)}</span>
+            </div>
+          </button>
+        ))}
+      </div>
+      <div className={cx("min-w-0 flex-1 overflow-y-auto md:block", showDetail ? "block" : "hidden")}>
+        {current ? <Detail key={current.id} s={current} {...props} onBack={() => setShowDetail(false)} /> : null}
+      </div>
+    </div>
+  );
+}
+
+function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toast, setSelected, onBack, local }: Props & { s: SessionMeta; onBack: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [title, setTitle] = useState(s.title);
+  const [transcript, setTranscript] = useState<Transcript | null>(null);
+  // Toujours le moteur local par défaut : les autres restent un choix ponctuel.
+  const [engine, setEngine] = useState<EngineId>("local");
+  // Transcription demandée pendant le téléchargement du modèle : lancée dès qu'il est prêt.
+  const [queued, setQueued] = useState(false);
+  const hadProgress = useRef(false);
+  const [checking, setChecking] = useState(false);
+  const audio = useRef<HTMLAudioElement>(null);
+  const [models, setModels] = useState<string[]>([]);
+  const [estimate, setEstimate] = useState<Estimate | null>(null);
+  const modelKey = isCloud(engine) ? (`${engine}_model` as `${CloudEngine}_model`) : null;
+  const model = modelKey ? settings[modelKey] : "";
+
+  // Modèles disponibles chez le fournisseur choisi.
+  useEffect(() => {
+    setModels([]);
+    if (!isCloud(engine)) return;
+    let alive = true;
+    api.listModels(engine).then((m) => alive && setModels(m)).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [engine, settings.openai_key, settings.deepgram_key, settings.elevenlabs_key]);
+
+  // Estimation du coût (recalculée si le moteur, le modèle ou les tarifs changent).
+  useEffect(() => {
+    if (s.status !== "ready") return;
+    api.estimateCost(s.id, engine).then(setEstimate).catch(() => setEstimate(null));
+  }, [s.id, s.status, engine, model, settings.openai_price, settings.deepgram_price, settings.elevenlabs_price]);
+
+  const finalizing = s.status === "finalizing" && !s.interrupted;
+  const tjob = jobs.transcribe[s.id];
+
+  useEffect(() => {
+    if (s.transcript) api.getTranscript(s.id).then(setTranscript).catch(() => setTranscript(null));
+    else setTranscript(null);
+  }, [s.id, s.transcript?.created_at, transcriptRev]);
+
+  const saveTitle = async () => {
+    setEditing(false);
+    if (title.trim() && title !== s.title) {
+      await api.renameSession(s.id, title).catch((e) => toast(errMsg(e)));
+      refresh();
+    }
+  };
+
+  const remove = async () => {
+    if (!(await ask(`Supprimer définitivement « ${s.title} » et ses fichiers ?`, { title: "Supprimer", kind: "warning" }))) return;
+    try {
+      await api.deleteSession(s.id);
+      setSelected(null);
+      refresh();
+    } catch (e) {
+      toast(errMsg(e));
+    }
+  };
+
+  const run = async () => {
+    try {
+      await api.transcribe(s.id, engine);
+      refresh();
+    } catch (e) {
+      toast(errMsg(e));
+    }
+  };
+
+  const needsModel = engine === "local" && !local.ready;
+  const transcribe = () => {
+    if (needsModel && local.active) {
+      setQueued(true);
+      if (!local.progress) local.download(local.active.id);
+    } else run();
+  };
+
+  useEffect(() => {
+    if (queued && local.ready && engine === "local") {
+      setQueued(false);
+      run();
+    }
+  }, [queued, local.ready]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Téléchargement annulé ou échoué : on oublie la transcription en attente.
+  useEffect(() => {
+    if (local.progress) hadProgress.current = true;
+    else if (hadProgress.current) {
+      hadProgress.current = false;
+      if (!local.ready) setQueued(false);
+    }
+  }, [local.progress, local.ready]);
+
+  const check = async () => {
+    setChecking(true);
+    try {
+      toast(await api.checkEngine(engine), "info");
+    } catch (e) {
+      toast(errMsg(e));
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const copyMd = async () => {
+    try {
+      await navigator.clipboard.writeText(await api.getMarkdown(s.id));
+      toast("Markdown copié dans le presse-papiers", "info");
+    } catch (e) {
+      toast(errMsg(e));
+    }
+  };
+
+  const seek = (t: number) => {
+    if (audio.current) {
+      audio.current.currentTime = t;
+      audio.current.play();
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-4xl px-4 py-6 sm:px-8 sm:py-8">
+      <button onClick={onBack} className="mb-4 flex items-center gap-1 text-sm text-muted hover:text-zinc-100 md:hidden">
+        <ChevronLeft size={16} /> Sessions
+      </button>
+      <div className="flex items-start gap-2 sm:gap-4">
+        <div className="min-w-0 flex-1">
+          {editing ? (
+            <div className="flex gap-2">
+              <Input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && saveTitle()} onBlur={saveTitle} className="text-lg" />
+              <Button onClick={saveTitle}>
+                <Check size={16} />
+              </Button>
+            </div>
+          ) : (
+            <h1 className="group flex items-center gap-2 text-xl font-bold sm:text-2xl">
+              <span className="truncate">{s.title}</span>
+              <button onClick={() => setEditing(true)} className="text-muted opacity-0 transition group-hover:opacity-100 hover:text-zinc-100">
+                <Pencil size={16} />
+              </button>
+            </h1>
+          )}
+          <div className="mt-2 flex flex-wrap items-center gap-4 text-sm text-muted">
+            <span className="flex items-center gap-1.5"><Clock size={14} /> {fmtDate(s.created_at)} · {fmtDuration(s.duration_s)}</span>
+            <span className="flex flex-wrap items-center gap-1.5">
+              {s.tracks.map((t) => (
+                <span key={t.id} className="flex items-center gap-1 rounded-md bg-panel-2 px-2 py-0.5 text-xs text-zinc-300">
+                  {t.kind === "mic" ? <Mic size={12} /> : t.kind === "system" ? <Monitor size={12} /> : <AppWindow size={12} />} {t.label}
+                </span>
+              ))}
+            </span>
+          </div>
+        </div>
+        <Button variant="ghost" onClick={() => revealItemInDir(s.mix ? join(s.dir, s.mix) : join(s.dir, "session.json")).catch((e) => toast(errMsg(e)))} title="Ouvrir le dossier">
+          <FolderOpen size={17} />
+        </Button>
+        <Button variant="ghost" onClick={remove} title="Supprimer">
+          <Trash2 size={17} />
+        </Button>
+      </div>
+
+      {s.interrupted && (
+        <Card className="mt-6 border-amber-500/30">
+          <div className="flex items-center gap-3 text-sm text-amber-200">
+            <LifeBuoy size={18} />
+            <span className="flex-1">Cet enregistrement a été interrompu. Récupérez l'audio capturé jusqu'au plantage.</span>
+            <Button onClick={() => api.recoverSession(s.id).then(refresh).catch((e) => toast(errMsg(e)))}>Récupérer</Button>
+          </div>
+        </Card>
+      )}
+
+      {finalizing && (
+        <Card className="mt-6">
+          <div className="mb-3 flex items-center gap-2 text-sm">
+            <Loader2 size={16} className="animate-spin text-violet-300" /> Encodage MP3… {Math.round((jobs.finalize[s.id] ?? 0) * 100)} %
+          </div>
+          <ProgressBar value={jobs.finalize[s.id] ?? 0} />
+        </Card>
+      )}
+
+      {s.status === "failed" && (
+        <Card className="mt-6 border-red-500/30">
+          <p className="selectable text-sm text-red-300">{s.error ?? "Erreur inconnue"}</p>
+          <Button className="mt-3" onClick={() => api.recoverSession(s.id).then(refresh).catch((e) => toast(errMsg(e)))}>Réessayer l'encodage</Button>
+        </Card>
+      )}
+
+      {s.status === "ready" && s.mix && (
+        <>
+          <Card className="mt-6">
+            <audio ref={audio} controls preload="metadata" src={convertFileSrc(join(s.dir, s.mix))} />
+            <div className="mt-3 flex gap-2">
+              <Button variant="ghost" onClick={() => openPath(join(s.dir, s.mix!)).catch((e) => toast(errMsg(e)))}>
+                Ouvrir le MP3
+              </Button>
+            </div>
+          </Card>
+
+          <Card
+            className="mt-5"
+            title="Transcription"
+            icon={<Sparkles size={16} className="text-violet-300" />}
+            actions={
+              transcript && (
+                <>
+                  <Button variant="ghost" onClick={copyMd}><Copy size={15} /> Copier</Button>
+                  <Button variant="ghost" onClick={() => openPath(join(s.dir, "transcript.md")).catch((e) => toast(errMsg(e)))}><FileText size={15} /> .md</Button>
+                </>
+              )
+            }
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={engine}
+                onChange={(e) => setEngine(e.target.value as EngineId)}
+                disabled={!!tjob}
+                className="min-w-0 max-w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm outline-none focus:border-accent"
+              >
+                {ENGINES.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.label} — {e.hint}
+                  </option>
+                ))}
+              </select>
+              {modelKey && (
+                <select
+                  value={model}
+                  onChange={(e) => updateSettings({ ...settings, [modelKey]: e.target.value })}
+                  disabled={!!tjob}
+                  title="Modèle"
+                  className="rounded-xl border border-line bg-bg px-3 py-2 text-sm outline-none focus:border-accent"
+                >
+                  {[...new Set([model, ...models])].filter(Boolean).map((m) => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
+                </select>
+              )}
+              {engine === "local" && local.active && (
+                <span className="text-xs text-muted">
+                  {local.active.label}
+                  {local.status && ` · ${local.status.hardware.gpu_build && settings.local_use_gpu && local.status.hardware.gpus.length ? "GPU" : "processeur"}`}
+                </span>
+              )}
+              {engine !== "local" && (
+                <Button variant="ghost" onClick={check} disabled={checking}>
+                  {checking ? <Loader2 size={15} className="animate-spin" /> : "Tester"}
+                </Button>
+              )}
+              <Button variant="primary" onClick={transcribe} disabled={!!tjob || queued} className="ml-auto">
+                {tjob || queued ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
+                {queued
+                  ? "En attente du modèle…"
+                  : needsModel && local.active
+                    ? `Télécharger le modèle (${fmtSize(local.active.size_mb)}) et transcrire`
+                    : transcript
+                      ? "Retranscrire"
+                      : "Transcrire"}
+              </Button>
+            </div>
+
+            {engine === "local" && local.progress && <LocalSetupPrompt engine={local} className="mt-3" />}
+
+            {estimate && isCloud(engine) && !tjob && (
+              <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+                <CircleDollarSign size={14} className="text-amber-300" />
+                Estimation : <span className="font-semibold text-zinc-200">~{fmtUsd(estimate.usd)}</span>
+                <span>
+                  ({estimate.tracks} piste{estimate.tracks > 1 ? "s" : ""} × {estimate.minutes / Math.max(1, estimate.tracks) < 1 ? "<1" : Math.round(estimate.minutes / estimate.tracks)} min × {estimate.rate_per_min.toFixed(4)} $/min)
+                </span>
+              </div>
+            )}
+            {transcript?.cost && (
+              <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+                <CircleDollarSign size={14} className="text-emerald-300" />
+                Coût réel de la dernière transcription : <span className="font-semibold text-emerald-300">{fmtUsd(transcript.cost.usd)}</span>
+                <span>({transcript.cost.billed_minutes.toFixed(1)} min, {transcript.cost.basis} — {transcript.engine})</span>
+              </div>
+            )}
+
+            {tjob && (
+              <div className="mt-4">
+                <div className="mb-2 flex justify-between text-xs text-muted">
+                  <span>{tjob.stage}</span>
+                  <span>{Math.round(tjob.progress * 100)} %</span>
+                </div>
+                <ProgressBar value={tjob.progress} />
+              </div>
+            )}
+
+            {transcript && <TranscriptView id={s.id} transcript={transcript} setTranscript={setTranscript} onSeek={seek} toast={toast} />}
+            {!transcript && !tjob && (
+              <p className="mt-4 text-sm text-muted">
+                Pas encore de transcription. Langue détectée automatiquement (français, anglais, mélange…), locuteurs séparés.
+                {engine === "local" && " Tout est calculé sur ce PC : rien n'est envoyé sur Internet."}
+              </p>
+            )}
+          </Card>
+        </>
+      )}
+    </div>
+  );
+}
+
+const PALETTE = ["text-violet-300", "text-pink-300", "text-sky-300", "text-emerald-300", "text-amber-300", "text-orange-300", "text-teal-300", "text-fuchsia-300"];
+
+function TranscriptView({ id, transcript, setTranscript, onSeek, toast }: {
+  id: string;
+  transcript: Transcript;
+  setTranscript: (t: Transcript) => void;
+  onSeek: (t: number) => void;
+  toast: (t: string) => void;
+}) {
+  const color = useMemo(() => Object.fromEntries(transcript.speakers.map((sp, i) => [sp.id, PALETTE[i % PALETTE.length]])), [transcript.speakers]);
+  const names = useMemo(() => Object.fromEntries(transcript.speakers.map((sp) => [sp.id, sp.name])), [transcript.speakers]);
+
+  // Regroupe les segments consécutifs d'un même locuteur (pause < 2 s), comme le Markdown.
+  const turns = useMemo(() => {
+    const out: { start: number; end: number; speaker: string; text: string; langs: Set<string> }[] = [];
+    for (const seg of transcript.segments) {
+      const prev = out[out.length - 1];
+      if (prev && prev.speaker === seg.speaker && seg.start - prev.end <= 2) {
+        prev.text += " " + seg.text.trim();
+        prev.end = Math.max(prev.end, seg.end);
+        if (seg.lang) prev.langs.add(seg.lang);
+      } else {
+        out.push({ start: seg.start, end: seg.end, speaker: seg.speaker, text: seg.text.trim(), langs: new Set(seg.lang ? [seg.lang] : []) });
+      }
+    }
+    return out;
+  }, [transcript.segments]);
+
+  const rename = async (speaker: string, name: string) => {
+    if (!name.trim()) return;
+    try {
+      setTranscript(await api.renameSpeaker(id, speaker, name));
+    } catch (e) {
+      toast(errMsg(e));
+    }
+  };
+
+  return (
+    <div className="mt-5">
+      <div className="mb-4 rounded-xl border border-line bg-bg p-3">
+        <div className="mb-2 flex items-center gap-2 text-xs font-medium text-muted">
+          <Users size={14} /> Locuteurs — cliquez pour renommer
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {transcript.speakers.map((sp) => (
+            <SpeakerChip key={sp.id} name={sp.name} color={color[sp.id]} onRename={(n) => rename(sp.id, n)} />
+          ))}
+        </div>
+      </div>
+      <div className="selectable space-y-3.5">
+        {turns.length === 0 && <p className="text-sm text-muted">Aucune parole détectée.</p>}
+        {turns.map((t, i) => (
+          <div key={i} className="grid grid-cols-[52px_1fr] gap-2 text-[14.5px] leading-relaxed sm:grid-cols-[64px_1fr] sm:gap-3">
+            <button onClick={() => onSeek(t.start)} className="h-fit pt-0.5 text-left font-mono text-xs text-muted hover:text-violet-300" title="Écouter à partir d'ici">
+              {fmtDuration(t.start)}
+            </button>
+            <div>
+              <span className={cx("mr-2 font-semibold", color[t.speaker])}>{names[t.speaker] ?? "?"}</span>
+              {[...t.langs].filter((l) => l && l !== "fr").map((l) => (
+                <span key={l} className="mr-2 rounded bg-zinc-800 px-1 py-px align-middle text-[10px] uppercase text-zinc-400">{l}</span>
+              ))}
+              <span className="text-zinc-200">{t.text}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SpeakerChip({ name, color, onRename }: { name: string; color: string; onRename: (n: string) => void }) {
+  const [edit, setEdit] = useState(false);
+  const [v, setV] = useState(name);
+  useEffect(() => setV(name), [name]);
+  const commit = () => {
+    setEdit(false);
+    if (v.trim() && v !== name) onRename(v);
+  };
+  return edit ? (
+    <input
+      autoFocus
+      value={v}
+      onChange={(e) => setV(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") commit();
+        if (e.key === "Escape") {
+          setV(name);
+          setEdit(false);
+        }
+      }}
+      className="w-40 rounded-lg border border-accent bg-panel px-2.5 py-1 text-sm outline-none"
+    />
+  ) : (
+    <button onClick={() => setEdit(true)} className={cx("flex items-center gap-1.5 rounded-lg bg-panel-2 px-2.5 py-1 text-sm font-medium hover:ring-1 hover:ring-zinc-600", color)}>
+      {name} <Pencil size={12} className="opacity-50" />
+    </button>
+  );
+}

@@ -1,0 +1,24 @@
+# Serveur distant AMD :  cp .env.example .env  (remplir)  puis  docker compose up -d --build
+services:
+  transcriber:
+    build:
+      context: .
+      dockerfile: Dockerfile.rocm
+    restart: unless-stopped
+    ports:
+      - "8765:8765"
+    env_file: .env
+    devices:
+      - /dev/kfd
+      - /dev/dri
+    group_add:
+      - video
+      - render
+    security_opt:
+      - seccomp=unconfined
+    ipc: host
+    volumes:
+      - models:/models
+
+volumes:
+  models:

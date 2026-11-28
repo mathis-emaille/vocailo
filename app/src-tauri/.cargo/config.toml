@@ -1,0 +1,36 @@
+[env]
+# libclang pour bindgen (whisper-rs-sys, sherpa-rs-sys) : pip install --target %LOCALAPPDATA%\vocailo-build\libclang libclang
+LIBCLANG_PATH = "C:\\Users\\matly\\AppData\\Local\\vocailo-build\\libclang\\clang\\native"
+# whisper.cpp (CMake ≥ 3.15) choisit le CRT via cette variable : statique, comme le reste.
+CMAKE_MSVC_RUNTIME_LIBRARY = "MultiThreaded"
+# whisper-rs-sys compile toujours la configuration Release : on y force /MT.
+CMAKE_C_FLAGS_RELEASE = "/MT /O2 /Ob2 /DNDEBUG"
+CMAKE_CXX_FLAGS_RELEASE = "/MT /O2 /Ob2 /DNDEBUG"
+# CMake fourni avec Visual Studio 2026 (celui du PATH ne connaît pas le générateur VS 18).
+CMAKE = "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe"
+
+# CRT statique partout : requis par sherpa-onnx statique (onnxruntime compilé en /MT), et
+# l'utilisateur n'a pas besoin du redistribuable Visual C++. On impose le CRT statique *release*
+# dans tous les profils (certaines libs précompilées réclament msvcrtd/ucrtd, d'où des tas mélangés
+# en debug). advapi32 : ETW + registre (onnxruntime). Tauri : build.windows.staticVCRuntime = false.
+[target.x86_64-pc-windows-msvc]
+rustflags = [
+    "-C", "target-feature=+crt-static",
+    "-C", "link-arg=advapi32.lib",
+    "-C", "link-arg=/NODEFAULTLIB:msvcrt.lib",
+    "-C", "link-arg=/NODEFAULTLIB:msvcrtd.lib",
+    "-C", "link-arg=/NODEFAULTLIB:libcmtd.lib",
+    "-C", "link-arg=/NODEFAULTLIB:vcruntime.lib",
+    "-C", "link-arg=/NODEFAULTLIB:vcruntimed.lib",
+    "-C", "link-arg=/NODEFAULTLIB:libvcruntimed.lib",
+    "-C", "link-arg=/NODEFAULTLIB:ucrt.lib",
+    "-C", "link-arg=/NODEFAULTLIB:ucrtd.lib",
+    "-C", "link-arg=/NODEFAULTLIB:libucrtd.lib",
+    "-C", "link-arg=/NODEFAULTLIB:msvcprt.lib",
+    "-C", "link-arg=/NODEFAULTLIB:msvcprtd.lib",
+    "-C", "link-arg=/NODEFAULTLIB:libcpmtd.lib",
+    "-C", "link-arg=/DEFAULTLIB:libcmt.lib",
+    "-C", "link-arg=/DEFAULTLIB:libvcruntime.lib",
+    "-C", "link-arg=/DEFAULTLIB:libucrt.lib",
+    "-C", "link-arg=/DEFAULTLIB:libcpmt.lib",
+]

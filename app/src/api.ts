@@ -1,0 +1,227 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export type EngineId = "local" | "remote" | "deepgram" | "elevenlabs" | "openai";
+
+export const ENGINES: { id: EngineId; label: string; hint: string }[] = [
+  { id: "local", label: "Sur ce PC", hint: "privé, gratuit, hors ligne" },
+  { id: "remote", label: "Serveur distant", hint: "Votre backend GPU" },
+  { id: "deepgram", label: "Deepgram", hint: "Nova-3 multilingue (cloud)" },
+  { id: "elevenlabs", label: "ElevenLabs", hint: "Scribe v2 (cloud)" },
+  { id: "openai", label: "OpenAI", hint: "gpt-4o-transcribe (cloud)" },
+];
+
+export interface Settings {
+  recordings_dir: string;
+  user_name: string;
+  favorite_apps: string[];
+  mic_enabled: boolean;
+  mic_device_id: string | null;
+  keep_wav: boolean;
+  mix_bitrate: number;
+  pip_on_record: boolean;
+  local_model: string;
+  local_use_gpu: boolean;
+  remote_url: string;
+  remote_token: string;
+  min_speakers: number | null;
+  max_speakers: number | null;
+  deepgram_key: string;
+  deepgram_model: string;
+  elevenlabs_key: string;
+  elevenlabs_model: string;
+  openai_key: string;
+  openai_model: string;
+  deepgram_price: number | null;
+  elevenlabs_price: number | null;
+  openai_price: number | null;
+}
+
+export type CloudEngine = "deepgram" | "elevenlabs" | "openai";
+export const isCloud = (e: EngineId): e is CloudEngine => e === "deepgram" || e === "elevenlabs" || e === "openai";
+
+export interface Cost {
+  usd: number;
+  billed_minutes: number;
+  basis: string;
+}
+
+export interface Estimate {
+  usd: number;
+  rate_per_min: number;
+  minutes: number;
+  tracks: number;
+  model: string;
+}
+
+export interface Gpu {
+  name: string;
+  vendor: string;
+  vram_mb: number;
+  integrated: boolean;
+}
+
+export interface Hardware {
+  gpus: Gpu[];
+  threads: number;
+  ram_mb: number;
+  gpu_build: boolean;
+}
+
+export interface LocalModel {
+  id: string;
+  label: string;
+  description: string;
+  file: string;
+  size_mb: number;
+  vram_mb: number;
+  installed: boolean;
+  recommended: boolean;
+}
+
+export interface LocalStatus {
+  hardware: Hardware;
+  recommended: string;
+  reason: string;
+  active: string;
+  models: LocalModel[];
+  downloading: string | null;
+  models_dir: string;
+}
+
+export interface DownloadProgress {
+  id: string;
+  received: number;
+  total: number;
+}
+
+export function fmtSize(mb: number): string {
+  return mb >= 1000 ? `${(mb / 1024).toFixed(1).replace(".", ",")} Go` : `${Math.round(mb)} Mo`;
+}
+
+export function fmtUsd(v: number): string {
+  return v < 0.01 && v > 0 ? `${v.toFixed(4)} $` : `${v.toFixed(v < 1 ? 3 : 2)} $`;
+}
+
+export interface AudioApp {
+  exe: string;
+  name: string;
+  active: boolean;
+  running: boolean;
+}
+
+export interface InputDevice {
+  id: string;
+  name: string;
+  is_default: boolean;
+}
+
+export type SourceSpec =
+  | { kind: "mic"; device_id: string | null }
+  | { kind: "app"; exe: string; name: string }
+  | { kind: "system" };
+
+export interface TrackStatus {
+  id: string;
+  kind: string;
+  label: string;
+  level: number;
+  error: string | null;
+}
+
+export interface RecordStatus {
+  id: string;
+  title: string;
+  elapsed: number;
+  tracks: TrackStatus[];
+}
+
+export interface TrackMeta {
+  id: string;
+  kind: string;
+  label: string;
+  wav: string;
+  mp3: string | null;
+  error: string | null;
+}
+
+export interface SessionMeta {
+  id: string;
+  title: string;
+  created_at: string;
+  status: "recording" | "finalizing" | "ready" | "failed";
+  duration_s: number;
+  tracks: TrackMeta[];
+  mix: string | null;
+  transcript: { engine: string; created_at: string } | null;
+  error: string | null;
+  dir: string;
+  interrupted: boolean;
+}
+
+export interface Speaker {
+  id: string;
+  name: string;
+  track: string;
+}
+
+export interface Segment {
+  start: number;
+  end: number;
+  speaker: string;
+  text: string;
+  lang: string | null;
+}
+
+export interface Transcript {
+  engine: string;
+  created_at: string;
+  speakers: Speaker[];
+  segments: Segment[];
+  cost: Cost | null;
+}
+
+export const api = {
+  getSettings: () => invoke<Settings>("get_settings"),
+  saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
+  recordingsDir: () => invoke<string>("recordings_dir"),
+  listAudioApps: () => invoke<AudioApp[]>("list_audio_apps"),
+  listInputDevices: () => invoke<InputDevice[]>("list_input_devices"),
+  startRecording: (sources: SourceSpec[], title: string) =>
+    invoke<{ id: string; warnings: string[] }>("start_recording", { sources, title }),
+  recordStatus: () => invoke<RecordStatus | null>("record_status"),
+  stopRecording: () => invoke<SessionMeta>("stop_recording"),
+  listSessions: () => invoke<SessionMeta[]>("list_sessions"),
+  recoverSession: (id: string) => invoke<void>("recover_session", { id }),
+  renameSession: (id: string, title: string) => invoke<SessionMeta>("rename_session", { id, title }),
+  deleteSession: (id: string) => invoke<void>("delete_session", { id }),
+  checkEngine: (engine: EngineId) => invoke<string>("check_engine", { engine }),
+  listModels: (engine: EngineId) => invoke<string[]>("list_models", { engine }),
+  estimateCost: (id: string, engine: EngineId) => invoke<Estimate | null>("estimate_cost", { id, engine }),
+  transcribe: (id: string, engine: EngineId) => invoke<void>("transcribe_session", { id, engine }),
+  getTranscript: (id: string) => invoke<Transcript | null>("get_transcript", { id }),
+  renameSpeaker: (id: string, speaker: string, name: string) =>
+    invoke<Transcript>("rename_speaker", { id, speaker, name }),
+  getMarkdown: (id: string) => invoke<string>("get_markdown", { id }),
+  localStatus: () => invoke<LocalStatus>("local_status"),
+  downloadModel: (id: string) => invoke<void>("download_model", { id }),
+  cancelDownload: () => invoke<void>("cancel_download"),
+  deleteModel: (id: string) => invoke<void>("delete_model", { id }),
+};
+
+export function fmtDuration(s: number): string {
+  const t = Math.max(0, Math.floor(s));
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const sec = t % 60;
+  const pad = (n: number) => n.toString().padStart(2, "0");
+  return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`;
+}
+
+export function fmtDate(iso: string): string {
+  const d = new Date(iso);
+  return d.toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+}
+
+export function errMsg(e: unknown): string {
+  return typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e);
+}

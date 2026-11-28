@@ -1,0 +1,426 @@
+pub mod audio;
+pub mod finalize;
+pub mod recorder;
+pub mod session;
+pub mod settings;
+pub mod transcribe;
+
+use audio::{AudioApp, InputDevice, SourceSpec};
+use recorder::{ActiveRecording, RecordStatus, StartResult};
+use serde_json::json;
+use session::{SessionMeta, Status};
+use settings::Settings;
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use tauri::{AppHandle, Emitter, Manager, State};
+use transcribe::{native, Engine, Transcript};
+
+pub struct AppState {
+    settings_path: PathBuf,
+    default_rec_dir: PathBuf,
+    settings: Mutex<Settings>,
+    recording: Mutex<Option<ActiveRecording>>,
+    /// Sessions en cours de finalisation ou de transcription.
+    busy: Mutex<HashSet<String>>,
+    /// Modèle local en cours de téléchargement.
+    downloading: Mutex<Option<String>>,
+}
+
+impl AppState {
+    fn settings(&self) -> Settings {
+        self.settings.lock().unwrap().clone()
+    }
+    fn root(&self) -> PathBuf {
+        self.settings().recordings_path(&self.default_rec_dir)
+    }
+}
+
+type R<T> = Result<T, String>;
+
+/// Exécute une fonction bloquante (COM/WASAPI, disque) hors du thread principal.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> R<T> + Send + 'static) -> R<T> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
+}
+
+// ------------------------------------------------------------------ réglages
+
+#[tauri::command]
+fn get_settings(state: State<AppState>) -> Settings {
+    state.settings()
+}
+
+#[tauri::command]
+fn save_settings(state: State<AppState>, settings: Settings) -> R<()> {
+    settings.save(&state.settings_path)?;
+    *state.settings.lock().unwrap() = settings;
+    Ok(())
+}
+
+#[tauri::command]
+fn recordings_dir(state: State<AppState>) -> String {
+    state.root().to_string_lossy().into_owned()
+}
+
+// ------------------------------------------------------------------ sources
+
+#[tauri::command]
+async fn list_audio_apps() -> R<Vec<AudioApp>> {
+    blocking(audio::list_apps).await
+}
+
+#[tauri::command]
+async fn list_input_devices() -> R<Vec<InputDevice>> {
+    blocking(audio::list_input_devices).await
+}
+
+// ------------------------------------------------------------------ enregistrement
+
+#[tauri::command]
+async fn start_recording(
+    app: AppHandle,
+    sources: Vec<SourceSpec>,
+    title: String,
+) -> R<StartResult> {
+    let app2 = app.clone();
+    blocking(move || {
+        let state = app2.state::<AppState>();
+        let mut rec = state.recording.lock().unwrap();
+        if rec.is_some() {
+            return Err("Un enregistrement est déjà en cours.".into());
+        }
+        let root = state.root();
+        std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+        let (active, warnings) =
+            ActiveRecording::start(&root, sources, title, &state.settings().user_name)?;
+        let id = active.id.clone();
+        *rec = Some(active);
+        Ok(StartResult { id, warnings })
+    })
+    .await
+    .inspect(|_| {
+        let _ = app.emit("sessions-changed", ());
+    })
+}
+
+#[tauri::command]
+fn record_status(state: State<AppState>) -> Option<RecordStatus> {
+    state.recording.lock().unwrap().as_ref().map(|r| r.status())
+}
+
+#[tauri::command]
+async fn stop_recording(app: AppHandle) -> R<SessionMeta> {
+    let app2 = app.clone();
+    let meta = blocking(move || {
+        let state = app2.state::<AppState>();
+        let active = state.recording.lock().unwrap().take().ok_or("Aucun enregistrement en cours.")?;
+        let dir = active.dir.clone();
+        let mut meta = active.stop();
+        meta.dir = dir.to_string_lossy().into_owned();
+        Ok(meta)
+    })
+    .await?;
+    spawn_finalize(app, meta.clone());
+    Ok(meta)
+}
+
+/// Encodage MP3 en arrière-plan, avec événements de progression.
+fn spawn_finalize(app: AppHandle, meta: SessionMeta) {
+    let state = app.state::<AppState>();
+    if !state.busy.lock().unwrap().insert(meta.id.clone()) {
+        return;
+    }
+    let s = state.settings();
+    std::thread::spawn(move || {
+        let id = meta.id.clone();
+        let dir = PathBuf::from(&meta.dir);
+        let mut last = -1.0f32;
+        let res = finalize::finalize(&dir, meta.clone(), s.mix_bitrate, s.keep_wav, |p| {
+            if p - last >= 0.01 || p >= 1.0 {
+                last = p;
+                let _ = app.emit("finalize-progress", json!({ "id": id, "progress": p }));
+            }
+        });
+        if let Err(e) = res {
+            let mut m = meta;
+            m.status = Status::Failed;
+            m.error = Some(e.clone());
+            let _ = m.save(&dir);
+            let _ = app.emit("app-error", json!({ "id": id, "error": e }));
+        }
+        app.state::<AppState>().busy.lock().unwrap().remove(&id);
+        let _ = app.emit("sessions-changed", ());
+    });
+}
+
+// ------------------------------------------------------------------ sessions
+
+#[tauri::command]
+async fn list_sessions(app: AppHandle) -> R<Vec<SessionMeta>> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let current = state.recording.lock().unwrap().as_ref().map(|r| r.id.clone());
+        let busy = state.busy.lock().unwrap().clone();
+        let mut list = session::list(&state.root());
+        for m in &mut list {
+            m.interrupted = matches!(m.status, Status::Recording | Status::Finalizing)
+                && Some(&m.id) != current.as_ref()
+                && !busy.contains(&m.id);
+        }
+        Ok(list)
+    })
+    .await
+}
+
+#[tauri::command]
+fn recover_session(app: AppHandle, state: State<AppState>, id: String) -> R<()> {
+    let dir = session::dir_of(&state.root(), &id)?;
+    let meta = SessionMeta::load(&dir)?;
+    spawn_finalize(app, meta);
+    Ok(())
+}
+
+#[tauri::command]
+fn rename_session(state: State<AppState>, id: String, title: String) -> R<SessionMeta> {
+    let dir = session::dir_of(&state.root(), &id)?;
+    let mut meta = SessionMeta::load(&dir)?;
+    meta.title = title.trim().to_string();
+    meta.save(&dir)?;
+    if let Some(tr) = transcribe::load(&dir) {
+        transcribe::save(&dir, &meta, &tr)?;
+    }
+    Ok(meta)
+}
+
+#[tauri::command]
+fn delete_session(state: State<AppState>, id: String) -> R<()> {
+    if state.busy.lock().unwrap().contains(&id) {
+        return Err("Session en cours de traitement.".into());
+    }
+    if state.recording.lock().unwrap().as_ref().map(|r| r.id == id).unwrap_or(false) {
+        return Err("Session en cours d'enregistrement.".into());
+    }
+    let dir = session::dir_of(&state.root(), &id)?;
+    std::fs::remove_dir_all(dir).map_err(|e| e.to_string())
+}
+
+// ------------------------------------------------------------------ transcription
+
+#[tauri::command]
+async fn check_engine(state: State<'_, AppState>, engine: String) -> R<String> {
+    let s = state.settings();
+    transcribe::check_engine(Engine::parse(&engine)?, &s).await
+}
+
+#[tauri::command]
+async fn list_models(state: State<'_, AppState>, engine: String) -> R<Vec<String>> {
+    let s = state.settings();
+    transcribe::list_models(Engine::parse(&engine)?, &s).await
+}
+
+#[tauri::command]
+fn estimate_cost(state: State<AppState>, id: String, engine: String) -> R<Option<transcribe::pricing::Estimate>> {
+    let dir = session::dir_of(&state.root(), &id)?;
+    let meta = SessionMeta::load(&dir)?;
+    Ok(transcribe::estimate(Engine::parse(&engine)?, &state.settings(), &meta))
+}
+
+#[tauri::command]
+fn transcribe_session(app: AppHandle, state: State<AppState>, id: String, engine: String) -> R<()> {
+    let engine = Engine::parse(&engine)?;
+    let dir = session::dir_of(&state.root(), &id)?;
+    let mut meta = SessionMeta::load(&dir)?;
+    if meta.status != Status::Ready {
+        return Err("La session n'est pas prête (encodage non terminé).".into());
+    }
+    if !state.busy.lock().unwrap().insert(id.clone()) {
+        return Err("Cette session est déjà en cours de traitement.".into());
+    }
+    let s = state.settings();
+    tauri::async_runtime::spawn(async move {
+        let app2 = app.clone();
+        let id2 = id.clone();
+        let progress = move |p: f32, stage: &str| {
+            let _ = app2.emit("transcribe-progress", json!({ "id": id2, "progress": p, "stage": stage }));
+        };
+        let res = transcribe::transcribe_session(engine, &s, &dir, &mut meta, &progress).await;
+        app.state::<AppState>().busy.lock().unwrap().remove(&id);
+        match res {
+            Ok(_) => {
+                let _ = app.emit("transcribe-done", json!({ "id": id }));
+            }
+            Err(e) => {
+                let _ = app.emit("transcribe-error", json!({ "id": id, "error": e }));
+            }
+        }
+        let _ = app.emit("sessions-changed", ());
+    });
+    Ok(())
+}
+
+// ------------------------------------------------------------------ moteur local
+
+#[derive(serde::Serialize)]
+struct LocalModel {
+    #[serde(flatten)]
+    info: native::models::ModelInfo,
+    installed: bool,
+    recommended: bool,
+}
+
+#[derive(serde::Serialize)]
+struct LocalStatus {
+    hardware: native::hardware::Hardware,
+    recommended: String,
+    reason: String,
+    /// Modèle effectivement utilisé (« auto » résolu).
+    active: String,
+    models: Vec<LocalModel>,
+    downloading: Option<String>,
+    models_dir: String,
+}
+
+#[tauri::command]
+async fn local_status(state: State<'_, AppState>) -> R<LocalStatus> {
+    let s = state.settings();
+    let downloading = state.downloading.lock().unwrap().clone();
+    blocking(move || {
+        let hw = native::hardware();
+        let rec = native::models::recommend(hw);
+        Ok(LocalStatus {
+            hardware: hw.clone(),
+            recommended: rec.id.into(),
+            reason: native::models::reason(hw),
+            active: native::resolve_model(&s).id.into(),
+            models: native::models::MODELS
+                .iter()
+                .map(|m| LocalModel { info: *m, installed: native::models::installed(m), recommended: m.id == rec.id })
+                .collect(),
+            downloading,
+            models_dir: native::models::models_dir().to_string_lossy().into_owned(),
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+fn download_model(app: AppHandle, state: State<AppState>, id: String) -> R<()> {
+    let m = native::models::get(&id).ok_or("Modèle inconnu")?;
+    {
+        let mut d = state.downloading.lock().unwrap();
+        if d.is_some() {
+            return Err("Un téléchargement est déjà en cours.".into());
+        }
+        *d = Some(id.clone());
+    }
+    tauri::async_runtime::spawn(async move {
+        let app2 = app.clone();
+        let id2 = id.clone();
+        let res = native::models::download(m, move |received, total| {
+            let _ = app2.emit("model-download", json!({ "id": id2, "received": received, "total": total }));
+        })
+        .await;
+        *app.state::<AppState>().downloading.lock().unwrap() = None;
+        let payload = match res {
+            Ok(_) => json!({ "id": id, "done": true }),
+            Err(e) => json!({ "id": id, "error": e }),
+        };
+        let _ = app.emit("model-download", payload);
+    });
+    Ok(())
+}
+
+#[tauri::command]
+fn cancel_download() {
+    native::models::cancel_download();
+}
+
+#[tauri::command]
+fn delete_model(id: String) -> R<()> {
+    let m = native::models::get(&id).ok_or("Modèle inconnu")?;
+    native::unload();
+    native::models::delete(m)
+}
+
+#[tauri::command]
+fn get_transcript(state: State<AppState>, id: String) -> R<Option<Transcript>> {
+    let dir = session::dir_of(&state.root(), &id)?;
+    Ok(transcribe::load(&dir))
+}
+
+#[tauri::command]
+fn rename_speaker(state: State<AppState>, id: String, speaker: String, name: String) -> R<Transcript> {
+    let dir = session::dir_of(&state.root(), &id)?;
+    let meta = SessionMeta::load(&dir)?;
+    let mut tr = transcribe::load(&dir).ok_or("Pas de transcript")?;
+    let sp = tr.speakers.iter_mut().find(|s| s.id == speaker).ok_or("Locuteur introuvable")?;
+    sp.name = name.trim().to_string();
+    transcribe::save(&dir, &meta, &tr)?;
+    Ok(tr)
+}
+
+#[tauri::command]
+fn get_markdown(state: State<AppState>, id: String) -> R<String> {
+    let dir = session::dir_of(&state.root(), &id)?;
+    std::fs::read_to_string(dir.join(transcribe::TRANSCRIPT_MD)).map_err(|e| e.to_string())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let config_dir = app.path().app_config_dir()?;
+            let settings_path = config_dir.join("settings.json");
+            let default_rec_dir = app
+                .path()
+                .document_dir()
+                .unwrap_or_else(|_| config_dir.clone())
+                .join("Vocailo");
+            let settings = Settings::load(&settings_path);
+            let models_dir = app.path().app_data_dir()?.join("models");
+            native::models::cleanup_partial(&models_dir);
+            native::models::init_dirs(models_dir, app.path().resource_dir()?);
+            // Détection du matériel en tâche de fond (DXGI) pour un premier affichage instantané.
+            std::thread::spawn(|| {
+                native::hardware();
+            });
+            app.manage(AppState {
+                settings_path,
+                default_rec_dir,
+                settings: Mutex::new(settings),
+                recording: Mutex::new(None),
+                busy: Mutex::new(HashSet::new()),
+                downloading: Mutex::new(None),
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_settings,
+            save_settings,
+            recordings_dir,
+            list_audio_apps,
+            list_input_devices,
+            start_recording,
+            record_status,
+            stop_recording,
+            list_sessions,
+            recover_session,
+            rename_session,
+            delete_session,
+            check_engine,
+            list_models,
+            estimate_cost,
+            transcribe_session,
+            get_transcript,
+            rename_speaker,
+            get_markdown,
+            local_status,
+            download_model,
+            cancel_download,
+            delete_model,
+        ])
+        .run(tauri::generate_context!())
+        .expect("erreur au lancement de Vocailo");
+}

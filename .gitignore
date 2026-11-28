@@ -1,0 +1,6 @@
+transcriber/.venv
+transcriber/.env
+__pycache__
+*.pyc
+*.part
+.claude/settings.local.json

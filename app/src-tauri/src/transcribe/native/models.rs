@@ -1,0 +1,205 @@
+//! Catalogue des modèles Whisper (format ggml de whisper.cpp), recommandation selon le
+//! matériel, et téléchargement au premier usage. Les petits modèles (VAD, diarisation) sont
+//! livrés avec l'application (ressources).
+
+use super::hardware::Hardware;
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
+
+const BASE_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/";
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct ModelInfo {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub description: &'static str,
+    pub file: &'static str,
+    pub size_mb: u64,
+    /// Mémoire vidéo conseillée pour l'exécuter confortablement sur GPU.
+    pub vram_mb: u64,
+}
+
+pub const MODELS: &[ModelInfo] = &[
+    ModelInfo {
+        id: "large-v3",
+        label: "Large v3",
+        description: "Qualité maximale (modèle complet)",
+        file: "ggml-large-v3.bin",
+        size_mb: 2952,
+        vram_mb: 5000,
+    },
+    ModelInfo {
+        id: "large-v3-q5",
+        label: "Large v3 (compressé)",
+        description: "Quasi la même qualité, 3× plus léger",
+        file: "ggml-large-v3-q5_0.bin",
+        size_mb: 1031,
+        vram_mb: 2500,
+    },
+    ModelInfo {
+        id: "large-v3-turbo-q5",
+        label: "Large v3 Turbo",
+        description: "Très rapide, très bonne qualité",
+        file: "ggml-large-v3-turbo-q5_0.bin",
+        size_mb: 547,
+        vram_mb: 1500,
+    },
+    ModelInfo {
+        id: "small-q5",
+        label: "Small",
+        description: "Pour les petites configurations",
+        file: "ggml-small-q5_1.bin",
+        size_mb: 181,
+        vram_mb: 800,
+    },
+];
+
+pub fn get(id: &str) -> Option<&'static ModelInfo> {
+    MODELS.iter().find(|m| m.id == id)
+}
+
+/// Choisit le meilleur modèle exploitable par cette machine.
+pub fn recommend(hw: &Hardware) -> &'static ModelInfo {
+    let id = match (hw.gpu_usable(), hw.best_gpu()) {
+        (true, Some(g)) if !g.integrated && g.vram_mb >= 6000 => "large-v3",
+        (true, Some(g)) if !g.integrated && g.vram_mb >= 3000 => "large-v3-q5",
+        (true, Some(_)) => "large-v3-turbo-q5",
+        // Processeur seul : Turbo reste raisonnable sur un CPU récent, sinon Small.
+        _ if hw.threads >= 8 && hw.ram_mb >= 8000 => "large-v3-turbo-q5",
+        _ => "small-q5",
+    };
+    get(id).unwrap()
+}
+
+/// Explique en une phrase pourquoi ce modèle est recommandé.
+pub fn reason(hw: &Hardware) -> String {
+    match (hw.gpu_usable(), hw.best_gpu()) {
+        (true, Some(g)) if g.integrated => format!("GPU intégré {} : modèle rapide", g.name),
+        (true, Some(g)) => format!("{} ({} Go) : accélération GPU", g.name, (g.vram_mb + 512) / 1024),
+        (false, Some(_)) if !hw.gpu_build => format!("{} cœurs CPU (accélération GPU absente de cette version)", hw.threads),
+        _ => format!("{} cœurs CPU, pas de GPU compatible", hw.threads),
+    }
+}
+
+// ------------------------------------------------------------------ emplacements
+
+static MODELS_DIR: OnceLock<PathBuf> = OnceLock::new();
+static RESOURCES_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+pub fn init_dirs(models: PathBuf, resources: PathBuf) {
+    let _ = MODELS_DIR.set(models);
+    let _ = RESOURCES_DIR.set(resources);
+}
+
+pub fn models_dir() -> PathBuf {
+    MODELS_DIR.get().cloned().unwrap_or_else(|| PathBuf::from("models"))
+}
+
+pub fn path_of(m: &ModelInfo) -> PathBuf {
+    models_dir().join(m.file)
+}
+
+pub fn installed(m: &ModelInfo) -> bool {
+    path_of(m).is_file()
+}
+
+/// Modèle fourni avec l'application (VAD, segmentation, empreintes vocales).
+pub fn bundled(file: &str) -> Result<PathBuf, String> {
+    let candidates = [
+        RESOURCES_DIR.get().map(|d| d.join("resources").join("models").join(file)),
+        RESOURCES_DIR.get().map(|d| d.join("models").join(file)),
+        // Mode développement : fichiers du dépôt.
+        Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources").join("models").join(file)),
+    ];
+    candidates
+        .into_iter()
+        .flatten()
+        .find(|p| p.is_file())
+        .ok_or_else(|| format!("Modèle intégré introuvable : {file}"))
+}
+
+// ------------------------------------------------------------------ téléchargement
+
+static CANCEL: AtomicBool = AtomicBool::new(false);
+
+pub fn cancel_download() {
+    CANCEL.store(true, Ordering::SeqCst);
+}
+
+/// Télécharge un modèle dans un fichier .part puis le renomme (jamais de fichier tronqué).
+pub async fn download(m: &ModelInfo, progress: impl Fn(u64, u64)) -> Result<PathBuf, String> {
+    CANCEL.store(false, Ordering::SeqCst);
+    let dest = path_of(m);
+    let dir = dest.parent().unwrap().to_path_buf();
+    tokio::fs::create_dir_all(&dir).await.map_err(|e| e.to_string())?;
+    let part = dir.join(format!("{}.part", m.file));
+
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(20))
+        .user_agent("Vocailo")
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut resp = client
+        .get(format!("{BASE_URL}{}", m.file))
+        .send()
+        .await
+        .map_err(|e| format!("Téléchargement impossible : {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("Téléchargement impossible : HTTP {}", resp.status()));
+    }
+    let total = resp.content_length().unwrap_or(m.size_mb * 1024 * 1024);
+
+    use tokio::io::AsyncWriteExt;
+    let mut f = tokio::fs::File::create(&part).await.map_err(|e| e.to_string())?;
+    let mut received = 0u64;
+    let mut last = std::time::Instant::now();
+    let res: Result<(), String> = async {
+        while let Some(chunk) = resp.chunk().await.map_err(|e| format!("Connexion interrompue : {e}"))? {
+            if CANCEL.load(Ordering::SeqCst) {
+                return Err("Téléchargement annulé".into());
+            }
+            f.write_all(&chunk).await.map_err(|e| e.to_string())?;
+            received += chunk.len() as u64;
+            if last.elapsed().as_millis() > 200 {
+                last = std::time::Instant::now();
+                progress(received, total);
+            }
+        }
+        f.flush().await.map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    .await;
+    drop(f);
+    if let Err(e) = res {
+        let _ = tokio::fs::remove_file(&part).await;
+        return Err(e);
+    }
+    if received < total {
+        let _ = tokio::fs::remove_file(&part).await;
+        return Err("Téléchargement incomplet, réessayez.".into());
+    }
+    tokio::fs::rename(&part, &dest).await.map_err(|e| e.to_string())?;
+    progress(total, total);
+    Ok(dest)
+}
+
+pub fn delete(m: &ModelInfo) -> Result<(), String> {
+    let p = path_of(m);
+    if p.exists() {
+        std::fs::remove_file(&p).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Supprime les téléchargements interrompus (ex. fermeture de l'appli).
+pub fn cleanup_partial(dir: &Path) {
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for e in rd.flatten() {
+            if e.path().extension().is_some_and(|x| x == "part") {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+}

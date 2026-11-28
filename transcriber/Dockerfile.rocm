@@ -1,0 +1,21 @@
+# Service de transcription pour GPU AMD (ROCm), ex. RX 6900 XT (gfx1030, supportée officiellement).
+# L'hôte doit avoir le driver amdgpu ; ROCm lui-même est fourni par les wheels PyTorch.
+FROM python:3.12-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libsndfile1 && rm -rf /var/lib/apt/lists/*
+
+ARG TORCH_VERSION=2.8.0
+ARG TORCH_INDEX=https://download.pytorch.org/whl/rocm6.4
+RUN pip install --no-cache-dir torch==${TORCH_VERSION} torchaudio==${TORCH_VERSION} --index-url ${TORCH_INDEX}
+
+WORKDIR /app
+COPY requirements.txt .
+# La contrainte empêche pip de remplacer le torch ROCm par un torch CUDA de PyPI.
+RUN pip freeze | grep -E '^(torch|torchaudio)==' > /tmp/constraints.txt \
+ && pip install --no-cache-dir -c /tmp/constraints.txt -r requirements.txt
+
+COPY transcriber ./transcriber
+
+ENV HOST=0.0.0.0 PORT=8765 HF_HOME=/models PYTHONUNBUFFERED=1
+EXPOSE 8765
+CMD ["python", "-m", "transcriber"]
