@@ -15,8 +15,7 @@ CMAKE_CXX_FLAGS_RELEASE = "/MT /O2 /Ob2 /DNDEBUG"
 # (Intel Haswell 2013+, AMD Zen), activés d'office quand GGML_NATIVE est OFF.
 GGML_NATIVE = "OFF"
 GGML_AVX512 = "OFF"
-# CMake fourni avec Visual Studio 2026 (celui du PATH ne connaît pas le générateur VS 18).
-CMAKE = "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe"
+# CMake : variable d'environnement CMAKE, celui de Visual Studio (scripts/vsenv.mjs la définit d'office).
 
 # CRT statique partout : requis par sherpa-onnx statique (onnxruntime compilé en /MT), et
 # l'utilisateur n'a pas besoin du redistribuable Visual C++. On impose le CRT statique *release*

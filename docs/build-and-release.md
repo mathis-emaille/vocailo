@@ -7,7 +7,8 @@
 - GPU : SDK Vulkan (`winget install KhronosGroup.VulkanSDK`).
 - `LIBCLANG_PATH` : `scripts/vsenv.mjs` la pointe sur `%LOCALAPPDATA%\vocailo-build\libclang\clang\native`.
   Pour `cargo` ou `npm run tauri` lancés sans `vsenv.mjs` : `setx LIBCLANG_PATH "%LOCALAPPDATA%\vocailo-build\libclang\clang\native"`.
-- `src-tauri/.cargo/config.toml` contient le chemin du CMake de Visual Studio 2026 : à adapter si besoin.
+- `CMAKE` : `vsenv.mjs` prend celui de Visual Studio (le CMake du PATH peut ignorer le générateur VS 18).
+  Sans `vsenv.mjs` : définir `CMAKE` (variable utilisateur) sur `<VS>\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe`.
 
 ## Builds
 
@@ -32,16 +33,36 @@
 
 ## Release et mises à jour automatiques
 
-`npm run release -- x.y.z [--notes "..."] [--cpu] [--offline]` :
-1. met la version dans `package.json`, `tauri.conf.json`, `Cargo.toml` ;
-2. build GPU signée avec `%USERPROFILE%\.tauri\vocailo.key` et son mot de passe
-   `vocailo.key.password` (**à sauvegarder tous les deux** : sans eux, plus aucune mise à jour ne
-   peut être publiée) ;
-3. commit `Chore: release vx.y.z`, tag, push ;
-4. publie l'installeur, sa signature et `latest.json` dans les releases du dépôt public
-   `mathis-emaille/vocailo`. Avec
-   `--offline`, ajoute `Vocailo_x.y.z_x64-offline-setup.exe`, hors auto-update. Fichiers publiés
-   rassemblés dans `<target>/release-out/` car les deux installeurs sortent sous le même nom.
+Deux temps : la version se prépare en local, la CI compile et publie.
+
+1. `npm run release -- x.y.z [--notes "..."]` (`scripts/release.mjs`, depuis `main`, dépôt propre) :
+   met la version dans `package.json`, `tauri.conf.json`, `Cargo.toml`, `Cargo.lock`, commite
+   `Chore: release vx.y.z`, crée le tag annoté `vx.y.z` (son message = les notes) et pousse.
+2. Le tag déclenche `.github/workflows/release.yml` (runner `windows-latest`). Le job attend
+   l'approbation manuelle de l'environnement `release` (onglet Actions, "Review deployments").
+3. `scripts/ci-release.mjs` : build GPU signée, `latest.json`, installeur hors ligne
+   (`Vocailo_x.y.z_x64-offline-setup.exe`, hors auto-update), puis `gh release create`.
+   Fichiers rassemblés dans `<target>/release-out/` car les deux installeurs sortent sous le même nom.
+
+Runner CI : SDK Vulkan installé depuis LunarG (version dans le workflow, en cache), libclang du LLVM
+préinstallé, CMake de Visual Studio trouvé par `vsenv.mjs`. Loader `vulkan-1.dll` pris dans le SDK
+(pas de pilote graphique sur le runner). Caches : SDK, cargo + `C:\cst`, modèle hors ligne.
+`package-lock.json` n'est pas versionné : la CI fait `npm install`.
+
+Clé de signature : `%USERPROFILE%\.tauri\vocailo.key` et `vocailo.key.password` (**à sauvegarder
+tous les deux** : sans eux, plus aucune mise à jour ne peut être publiée). Copiées dans les secrets
+`TAURI_SIGNING_PRIVATE_KEY` et `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` de l'environnement `release`.
+Après une rotation de clé, mettre à jour ces secrets et `plugins.updater.pubkey`.
+
+Publier sans CI (secours) : définir `TAURI_SIGNING_PRIVATE_KEY(_PASSWORD)`, se placer sur le tag,
+lancer `node scripts/ci-release.mjs` (gh connecté).
+
+Sécurité du dépôt GitHub :
+- ruleset "Protect main" : ni force push ni suppression de `main` ;
+- ruleset "Protect release tags" : seuls les admins créent, déplacent ou suppriment un tag `v*` ;
+- environnement `release` : secrets de signature, approbation obligatoire, tags `v*.*.*` seulement ;
+- Actions : seulement celles de GitHub et des créateurs vérifiés, épinglées par SHA, jeton en
+  lecture par défaut. Le workflow ne tourne jamais sur une pull request.
 
 L'app interroge `latest.json` 5 s après le lancement puis toutes les 6 h (jamais en dev), propose la
 mise à jour dans un bandeau, l'installe en mode passif et redémarre. Clé publique : `plugins.updater`

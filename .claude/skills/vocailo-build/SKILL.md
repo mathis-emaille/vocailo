@@ -41,8 +41,9 @@ ouverte : demander plutôt un retour visuel.
   `node scripts\vsenv.mjs npm run tauri build -- --features gpu --config src-tauri/tauri.gpu.conf.json`.
   L'exe est dans `C:\cst\release\bundle\nsis\`. L'erreur finale `no private key` (signature de mise à
   jour) est sans effet sur l'installeur.
-- Release publique : `npm run release -- x.y.z --notes "..."`. Le dépôt doit être propre. Le script
-  versionne, signe, commite, tague, pousse et publie sur `mathis-emaille/vocailo`.
+- Release publique : `npm run release -- x.y.z --notes "..."` depuis `main`, dépôt propre. Le script
+  versionne, commite, tague et pousse. La CI GitHub compile, signe et publie après approbation
+  (détails : `docs/build-and-release.md`).
   Publier est visible de tous les utilisateurs : demander confirmation avant.
 
 ## En cas d'échec

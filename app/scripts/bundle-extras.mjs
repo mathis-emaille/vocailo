@@ -11,8 +11,13 @@ const ROOT = fileURLToPath(new URL("../src-tauri/", import.meta.url));
 // Loader Vulkan (Khronos, Apache 2.0) placé à côté de l'exe : sans lui, la build GPU ne
 // démarre pas sur une machine sans pilote graphique (VM). Copié depuis System32.
 export function prepareVulkanLoader() {
-  const src = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "vulkan-1.dll");
-  if (!existsSync(src)) throw new Error(`Loader Vulkan introuvable : ${src}`);
+  // Repli sur le SDK Vulkan : un runner CI n'a pas de pilote graphique, donc pas de loader système.
+  const candidates = [
+    join(process.env.SystemRoot ?? "C:\\Windows", "System32", "vulkan-1.dll"),
+    ...(process.env.VULKAN_SDK ? [join(process.env.VULKAN_SDK, "Bin", "vulkan-1.dll"), join(process.env.VULKAN_SDK, "runtime", "x64", "vulkan-1.dll")] : []),
+  ];
+  const src = candidates.find((p) => existsSync(p));
+  if (!src) throw new Error(`Loader Vulkan introuvable : ${candidates.join(", ")}`);
   mkdirSync(join(ROOT, "vulkan"), { recursive: true });
   const dest = join(ROOT, "vulkan", "vulkan-1.dll");
   // La copie garde l'attribut lecture seule de System32 : la remplacer échouerait sans ça.

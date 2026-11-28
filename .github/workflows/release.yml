@@ -1,0 +1,97 @@
+# Compile, signe et publie une release quand un tag vX.Y.Z est poussé (npm run release -- x.y.z).
+# Jamais déclenché par une pull request : le code d'un fork n'atteint pas la clé de signature.
+# La clé vit dans l'environnement "release", qui attend une approbation manuelle.
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    environment: release
+    timeout-minutes: 150
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      VULKAN_SDK_VERSION: "1.4.363.0"
+      VULKAN_SDK: C:\VulkanSDK\1.4.363.0
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Le checkout d'un tag ne ramène pas l'objet du tag annoté, qui porte les notes de version.
+      - name: Fetch tag annotation
+        shell: bash
+        run: git fetch --force --depth=1 origin "refs/tags/$TAG:refs/tags/$TAG"
+
+      - name: Check tag matches version
+        shell: bash
+        run: |
+          v=$(node -p "require('./app/package.json').version")
+          [ "v$v" = "$TAG" ] || { echo "Tag $TAG != package.json $v"; exit 1; }
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Cache Vulkan SDK
+        id: vulkan
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: C:\VulkanSDK
+          key: vulkan-sdk-${{ env.VULKAN_SDK_VERSION }}
+
+      - name: Install Vulkan SDK
+        if: steps.vulkan.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $url = "https://sdk.lunarg.com/sdk/download/$env:VULKAN_SDK_VERSION/windows/vulkansdk-windows-X64-$env:VULKAN_SDK_VERSION.exe"
+          Invoke-WebRequest $url -OutFile vulkan-sdk.exe
+          Start-Process -Wait -FilePath .\vulkan-sdk.exe -ArgumentList "--root", $env:VULKAN_SDK, "--accept-licenses", "--default-answer", "--confirm-command", "install"
+          if (-not (Test-Path "$env:VULKAN_SDK\Bin\glslc.exe")) { throw "Vulkan SDK install failed" }
+
+      - name: Cache cargo and build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~\.cargo\registry
+            ~\.cargo\git
+            C:\cst
+          key: cargo-${{ hashFiles('app/src-tauri/Cargo.lock') }}
+          restore-keys: cargo-
+
+      - name: Cache offline model
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app\src-tauri\offline
+          key: offline-ggml-large-v3-turbo-q5_0
+
+      - name: Install dependencies
+        working-directory: app
+        run: npm install --no-audit --no-fund
+
+      - name: Build, sign and publish
+        working-directory: app
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-release.mjs
+
+      # Le dossier de build contient les installeurs (plus de 500 Mo) : inutile dans le cache.
+      - name: Trim build cache
+        if: always()
+        shell: pwsh
+        run: Remove-Item -Recurse -Force -ErrorAction SilentlyContinue C:\cst\release\bundle, C:\cst\release-out

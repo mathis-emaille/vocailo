@@ -13,8 +13,10 @@ export function vsenvCommand(cmd) {
     if (v) sdk = `C:\\VulkanSDK\\${v}`;
   }
   if (!sdk) throw new Error("SDK Vulkan introuvable : winget install KhronosGroup.VulkanSDK");
+  // CMake livré avec Visual Studio : celui du PATH peut ne pas connaître le générateur de cette version.
+  const cmake = process.env.CMAKE ?? `${vs}\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe`;
   const clang = process.env.LIBCLANG_PATH ?? `${process.env.LOCALAPPDATA}\\vocailo-build\\libclang\\clang\\native`;
-  return `call "${vcvars}" >nul && set "LIBCLANG_PATH=${clang}" && set "VULKAN_SDK=${sdk}" && set "PATH=${sdk}\\Bin;%PATH%" && ${cmd}`;
+  return `call "${vcvars}" >nul && set "LIBCLANG_PATH=${clang}" && set "CMAKE=${cmake}" && set "VULKAN_SDK=${sdk}" && set "PATH=${sdk}\\Bin;%PATH%" && ${cmd}`;
 }
 
 if (process.argv[1]?.endsWith("vsenv.mjs")) {
