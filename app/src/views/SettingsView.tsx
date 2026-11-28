@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Select } from "../components/Select";
 import { Info } from "../components/Tooltip";
+import { setSoundsEnabled, sfx } from "../sfx";
 import { open } from "@tauri-apps/plugin-dialog";
 import { FolderOpen, Server, Cloud, SlidersHorizontal, Loader2, Save, ChevronRight, Users } from "lucide-react";
 import { api, EngineId, errMsg, Settings } from "../api";
@@ -96,6 +97,19 @@ export default function SettingsView({ settings, updateSettings, toast, engine }
             </div>
           </div>
           <Toggle checked={d.pip_on_record} onChange={(v) => set("pip_on_record", v)} />
+        </div>
+        <div className="mt-3 flex items-center justify-between gap-4 rounded-xl border border-line bg-bg px-4 py-3">
+          <div className="flex items-center gap-1.5 text-sm font-medium">
+            Sons <Info>Petits sons au démarrage et à l'arrêt d'un enregistrement, et quand une transcription est prête.</Info>
+          </div>
+          <Toggle
+            checked={d.sounds}
+            onChange={(v) => {
+              set("sounds", v);
+              setSoundsEnabled(v);
+              if (v) sfx.start();
+            }}
+          />
         </div>
         <div className="mt-3 flex items-center justify-between gap-4 rounded-xl border border-line bg-bg px-4 py-3">
           <div>

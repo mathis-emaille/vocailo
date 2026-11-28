@@ -48,6 +48,30 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> R<T> + Send + 'static) 
 
 // ------------------------------------------------------------------ réglages
 
+/// Forme d'onde d'un fichier audio : `bins` pics normalisés (0..1), mis en cache à côté du fichier.
+#[tauri::command(async)]
+fn waveform(path: String, bins: usize) -> R<Vec<f32>> {
+    let path = std::path::PathBuf::from(path);
+    let bins = bins.clamp(16, 4000);
+    let cache = path.with_extension(format!("peaks{bins}.json"));
+    if let Ok(raw) = std::fs::read(&cache) {
+        if let Ok(v) = serde_json::from_slice::<Vec<f32>>(&raw) {
+            return Ok(v);
+        }
+    }
+    let pcm = transcribe::chunks::decode_mono_16k(&path)?;
+    let per = (pcm.len() / bins).max(1);
+    let mut peaks: Vec<f32> = pcm
+        .chunks(per)
+        .take(bins)
+        .map(|c| (c.iter().map(|x| x * x).sum::<f32>() / c.len() as f32).sqrt())
+        .collect();
+    let max = peaks.iter().cloned().fold(1e-6, f32::max);
+    peaks.iter_mut().for_each(|p| *p = (*p / max).sqrt());
+    let _ = std::fs::write(&cache, serde_json::to_vec(&peaks).unwrap_or_default());
+    Ok(peaks)
+}
+
 #[tauri::command(async)]
 fn get_settings(state: State<AppState>) -> Settings {
     state.settings()
@@ -425,6 +449,7 @@ pub fn run() {
             download_model,
             cancel_download,
             delete_model,
+            waveform,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Vocailo");

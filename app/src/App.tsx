@@ -15,6 +15,7 @@ import SettingsView from "./views/SettingsView";
 import { useLocalEngine } from "./localEngine";
 import { LocalSetupPrompt } from "./components/LocalEngine";
 import { hideSplash } from "./splash";
+import { setSoundsEnabled, sfx } from "./sfx";
 import { UpdateBanner, useUpdater, VersionLine } from "./updater";
 
 type View = "record" | "sessions" | "settings";
@@ -48,6 +49,7 @@ export default function App() {
   }, []);
 
   const local = useLocalEngine(toast);
+  useEffect(() => setSoundsEnabled(settings?.sounds ?? true), [settings?.sounds]);
   const updater = useUpdater(toast);
   const refreshLocal = local.refresh;
   useEffect(() => {
@@ -85,6 +87,7 @@ export default function App() {
           return { ...j, transcribe: t };
         });
         setTranscriptRev((r) => r + 1);
+        sfx.done();
         toast("Transcription terminée", "info");
       }),
       listen<{ id: string; error: string }>("transcribe-error", (e) => {
@@ -93,6 +96,7 @@ export default function App() {
           delete t[e.payload.id];
           return { ...j, transcribe: t };
         });
+        sfx.error();
         toast(`Transcription échouée : ${e.payload.error}`);
       }),
       listen<{ id: string; error: string }>("app-error", (e) => toast(e.payload.error)),

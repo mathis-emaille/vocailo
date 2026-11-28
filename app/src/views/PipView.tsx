@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Circle, Loader2, Maximize2, Mic, Monitor, AppWindow, Square, Sparkles } from "lucide-react";
 import { api, errMsg, fmtDuration, RecordStatus, Settings, SourceSpec } from "../api";
+import { afterStartSound, sfx } from "../sfx";
 import { cx } from "../components/ui";
 import type { Jobs } from "../App";
 
@@ -40,6 +41,8 @@ export default function PipView({ settings, status, setStatus, jobs, onExit, onS
   const start = async () => {
     setBusy(true);
     try {
+      sfx.start();
+      await afterStartSound();
       const r = await api.startRecording(sources, "");
       r.warnings.forEach(toast);
       setStatus(await api.recordStatus());
@@ -54,6 +57,7 @@ export default function PipView({ settings, status, setStatus, jobs, onExit, onS
     setBusy(true);
     try {
       const meta = await api.stopRecording();
+      sfx.stop();
       setStatus(null);
       onStopped(meta.id);
     } catch (e) {

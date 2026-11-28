@@ -3,7 +3,7 @@
 //! - pistes d'applis / système : diarisation (« Intervenant 1 », « Intervenant 2 »...).
 //! Les segments sont ensuite fusionnés chronologiquement et rendus en Markdown.
 
-mod chunks;
+pub(crate) mod chunks;
 mod cloud;
 pub mod markdown;
 pub mod native;

@@ -139,3 +139,20 @@ audio {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Curseur de volume du lecteur audio */
+input.volume {
+  appearance: none;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--color-line);
+  cursor: pointer;
+}
+input.volume::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.35);
+}

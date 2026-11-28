@@ -19,6 +19,7 @@ export interface Settings {
   keep_wav: boolean;
   mix_bitrate: number;
   pip_on_record: boolean;
+  sounds: boolean;
   local_model: string;
   local_use_gpu: boolean;
   remote_url: string;
@@ -202,6 +203,7 @@ export const api = {
   renameSpeaker: (id: string, speaker: string, name: string) =>
     invoke<Transcript>("rename_speaker", { id, speaker, name }),
   getMarkdown: (id: string) => invoke<string>("get_markdown", { id }),
+  waveform: (path: string, bins: number) => invoke<number[]>("waveform", { path, bins }),
   localStatus: () => invoke<LocalStatus>("local_status"),
   downloadModel: (id: string) => invoke<void>("download_model", { id }),
   cancelDownload: () => invoke<void>("cancel_download"),

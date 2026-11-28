@@ -17,6 +17,8 @@ pub struct Settings {
     pub mix_bitrate: u32,
     /// Passer automatiquement en mode PIP au démarrage d'un enregistrement.
     pub pip_on_record: bool,
+    /// Petits sons au démarrage et à l'arrêt d'un enregistrement.
+    pub sounds: bool,
 
     /// Modèle Whisper local : « auto » (choisi selon le matériel) ou un identifiant du catalogue.
     pub local_model: String,
@@ -50,6 +52,7 @@ impl Default for Settings {
             keep_wav: false,
             mix_bitrate: 128,
             pip_on_record: false,
+            sounds: true,
             local_model: "auto".into(),
             local_use_gpu: true,
             remote_url: String::new(),

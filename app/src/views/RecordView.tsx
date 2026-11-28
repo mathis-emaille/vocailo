@@ -2,6 +2,7 @@ import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "re
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { Mic, AppWindow, RefreshCw, Star, Monitor, Loader2, TriangleAlert, Check } from "lucide-react";
 import { api, AudioApp, errMsg, fmtDuration, InputDevice, RecordStatus, Settings, SourceSpec, TrackStatus } from "../api";
+import { afterStartSound, sfx } from "../sfx";
 import { Badge, Button, cx, Input, Toggle } from "../components/ui";
 import { Select } from "../components/Select";
 import { Info } from "../components/Tooltip";
@@ -99,6 +100,8 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
   const start = async () => {
     setBusy(true);
     try {
+      sfx.start();
+      await afterStartSound();
       const r = await api.startRecording(sources, title);
       r.warnings.forEach((w) => toast(w));
       setStatus(await api.recordStatus());
@@ -334,6 +337,7 @@ function Recording({ status, setStatus, toast, onStopped, busy, setBusy }: Props
     setBusy(true);
     try {
       const meta = await api.stopRecording();
+      sfx.stop();
       setStatus(null);
       onStopped(meta.id);
     } catch (e) {

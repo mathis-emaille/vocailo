@@ -7,6 +7,7 @@ import { FolderSearch, Play, ChevronLeft, CircleDollarSign, FolderOpen, Trash2, 
 import { api, CloudEngine, EngineId, ENGINES, errMsg, Estimate, fmtDate, fmtDuration, fmtSize, fmtUsd, isCloud, SessionMeta, Settings, Transcript } from "../api";
 import { Badge, Button, Card, cx, Input, ProgressBar } from "../components/ui";
 import { Select } from "../components/Select";
+import AudioPlayer, { PlayerHandle } from "../components/AudioPlayer";
 import { useContextMenu } from "../components/ContextMenu";
 import { LocalSetupPrompt } from "../components/LocalEngine";
 import type { LocalEngine } from "../localEngine";
@@ -169,7 +170,8 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
   const [queued, setQueued] = useState(false);
   const hadProgress = useRef(false);
   const [checking, setChecking] = useState(false);
-  const audio = useRef<HTMLAudioElement>(null);
+  const player = useRef<PlayerHandle>(null);
+  const [playTime, setPlayTime] = useState(-1);
   const [models, setModels] = useState<string[]>([]);
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const modelKey = isCloud(engine) ? (`${engine}_model` as `${CloudEngine}_model`) : null;
@@ -283,12 +285,13 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
     }
   };
 
-  const seek = (t: number) => {
-    if (audio.current) {
-      audio.current.currentTime = t;
-      audio.current.play();
-    }
-  };
+  const seek = (t: number) => player.current?.seek(t);
+  const regions = useMemo(() => {
+    if (!transcript) return [];
+    const idx = Object.fromEntries(transcript.speakers.map((sp, i) => [sp.id, i]));
+    const name = Object.fromEntries(transcript.speakers.map((sp) => [sp.id, sp.name]));
+    return transcript.segments.map((g) => ({ start: g.start, end: g.end, color: PALETTE_HEX[(idx[g.speaker] ?? 0) % PALETTE_HEX.length], label: name[g.speaker] ?? "?" }));
+  }, [transcript]);
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-6 sm:px-8 sm:py-8">
@@ -360,12 +363,14 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
       {s.status === "ready" && s.mix && (
         <>
           <Card className="mt-6">
-            <audio ref={audio} controls preload="metadata" src={convertFileSrc(join(s.dir, s.mix))} />
-            <div className="mt-3 flex gap-2">
-              <Button variant="ghost" onClick={() => openPath(join(s.dir, s.mix!)).catch((e) => toast(errMsg(e)))}>
-                Ouvrir le MP3
-              </Button>
-            </div>
+            <AudioPlayer
+              ref={player}
+              src={convertFileSrc(join(s.dir, s.mix))}
+              path={join(s.dir, s.mix)}
+              regions={regions}
+              onTime={(t) => setPlayTime(Math.floor(t * 4) / 4)}
+              onReveal={() => revealItemInDir(join(s.dir, s.mix!)).catch((e) => toast(errMsg(e)))}
+            />
           </Card>
 
           <Card
@@ -457,7 +462,7 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
               </div>
             )}
 
-            {transcript && <TranscriptView id={s.id} transcript={transcript} setTranscript={setTranscript} onSeek={seek} toast={toast} />}
+            {transcript && <TranscriptView id={s.id} transcript={transcript} setTranscript={setTranscript} onSeek={seek} toast={toast} time={playTime} />}
 
           </Card>
         </>
@@ -466,9 +471,13 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
   );
 }
 
+// Mêmes teintes que PALETTE, en hexadécimal (timeline du lecteur).
+const PALETTE_HEX = ["#c4b5fd", "#f9a8d4", "#7dd3fc", "#6ee7b7", "#fcd34d", "#fdba74", "#5eead4", "#f0abfc"];
 const PALETTE = ["text-violet-300", "text-pink-300", "text-sky-300", "text-emerald-300", "text-amber-300", "text-orange-300", "text-teal-300", "text-fuchsia-300"];
 
-function TranscriptView({ id, transcript, setTranscript, onSeek, toast }: {
+function TranscriptView({ id, transcript, setTranscript, onSeek, toast, time = -1 }: {
+  /** Position de lecture (s) : le tour de parole en cours est mis en avant. */
+  time?: number;
   id: string;
   transcript: Transcript;
   setTranscript: (t: Transcript) => void;
@@ -518,7 +527,13 @@ function TranscriptView({ id, transcript, setTranscript, onSeek, toast }: {
       <div className="selectable space-y-3.5">
         {turns.length === 0 && <p className="text-sm text-muted">Aucune parole détectée.</p>}
         {turns.map((t, i) => (
-          <div key={i} className="grid grid-cols-[52px_1fr] gap-2 text-[14.5px] leading-relaxed sm:grid-cols-[64px_1fr] sm:gap-3">
+          <div
+            key={i}
+            className={cx(
+              "-mx-2 grid grid-cols-[52px_1fr] gap-2 rounded-lg px-2 py-0.5 text-[14.5px] leading-relaxed transition-colors duration-300 sm:grid-cols-[64px_1fr] sm:gap-3",
+              time >= t.start && time < (turns[i + 1]?.start ?? t.end + 1) && "bg-accent/10",
+            )}
+          >
             <button onClick={() => onSeek(t.start)} className="h-fit pt-0.5 text-left font-mono text-xs text-muted hover:text-violet-300" title="Écouter à partir d'ici">
               {fmtDuration(t.start)}
             </button>
