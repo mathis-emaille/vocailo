@@ -40,7 +40,9 @@ writeFileSync(cargo, readFileSync(cargo, "utf8").replace(/^version = ".*"$/m, `v
 const key = join(homedir(), ".tauri", "vocailo.key");
 if (!existsSync(key)) throw new Error(`Clé de signature introuvable : ${key}`);
 process.env.TAURI_SIGNING_PRIVATE_KEY = readFileSync(key, "utf8");
-process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ??= "";
+// Mot de passe de la clé, rangé à côté d'elle (à sauvegarder avec la clé).
+const pwd = `${key}.password`;
+process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ??= existsSync(pwd) ? readFileSync(pwd, "utf8").trim() : "";
 const build = (extra = "") => {
   if (cpu) sh(`npm run tauri build -- ${extra}`);
   else sh(vsenvCommand(`npm run tauri build -- --features gpu --config src-tauri/tauri.gpu.conf.json ${extra}`));

@@ -56,7 +56,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDg0MTc5RUYzNjc2MzE1MEEKUldRS0ZXTm44NTRYaE9Zdk5ycTNhSnN3bmduTlNJVExuWC9EMHFLZWlGTXg2QmZDYmZYSW9Nd08K",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdCN0Q5OEY1N0U4M0Q2MjgKUldRbzFvTis5Wmg5ZXhzQzhDRVcvRTNtMVRIVVg0NndJcFJ6ZVJCOWlXV1F5S1UxaDJtSGJRaXUK",
       "endpoints": [
         "https://github.com/mathis-emaille/vocailo/releases/latest/download/latest.json"
       ],

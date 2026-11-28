@@ -33,8 +33,9 @@
 
 `npm run release -- x.y.z [--notes "..."] [--cpu] [--offline]` :
 1. met la version dans `package.json`, `tauri.conf.json`, `Cargo.toml` ;
-2. build GPU signée avec `%USERPROFILE%\.tauri\vocailo.key` (**à sauvegarder** : sans elle, plus
-   aucune mise à jour ne peut être publiée) ;
+2. build GPU signée avec `%USERPROFILE%\.tauri\vocailo.key` et son mot de passe
+   `vocailo.key.password` (**à sauvegarder tous les deux** : sans eux, plus aucune mise à jour ne
+   peut être publiée) ;
 3. commit `Chore: release vx.y.z`, tag, push ;
 4. publie l'installeur, sa signature et `latest.json` dans les releases du dépôt public
    `mathis-emaille/vocailo`. Avec
