@@ -1,14 +1,30 @@
 import { invoke } from "@tauri-apps/api/core";
+import { getLang, locale, t } from "./i18n";
 
 export type EngineId = "local" | "remote" | "deepgram" | "elevenlabs" | "openai";
 
-export const ENGINES: { id: EngineId; label: string; hint: string }[] = [
-  { id: "local", label: "Sur ce PC", hint: "privé, gratuit, hors ligne" },
-  { id: "remote", label: "Serveur perso", hint: "votre machine GPU" },
-  { id: "deepgram", label: "Deepgram", hint: "cloud" },
-  { id: "elevenlabs", label: "ElevenLabs", hint: "cloud" },
-  { id: "openai", label: "OpenAI", hint: "cloud" },
-];
+const ENGINE_IDS: EngineId[] = ["local", "remote", "deepgram", "elevenlabs", "openai"];
+
+/** Nom affiché d'un moteur, dans la langue courante. */
+export function engineLabel(id: EngineId): string {
+  return id === "local" ? t("engines.local") : id === "remote" ? t("engines.remote") : { deepgram: "Deepgram", elevenlabs: "ElevenLabs", openai: "OpenAI" }[id];
+}
+
+/** Précision courte sous le nom du moteur. */
+export function engineHint(id: EngineId): string {
+  return id === "local" ? t("engines.localHint") : id === "remote" ? t("engines.remoteHint") : t("engines.cloud");
+}
+
+/** `label` et `hint` sont des getters : traduits au moment de la lecture. */
+export const ENGINES: { readonly id: EngineId; readonly label: string; readonly hint: string }[] = ENGINE_IDS.map((id) => ({
+  id,
+  get label() {
+    return engineLabel(id);
+  },
+  get hint() {
+    return engineHint(id);
+  },
+}));
 
 export interface Settings {
   recordings_dir: string;
@@ -20,12 +36,12 @@ export interface Settings {
   mix_bitrate: number;
   pip_on_record: boolean;
   sounds: boolean;
+  theme: string;
+  language: string;
   local_model: string;
   local_use_gpu: boolean;
   remote_url: string;
   remote_token: string;
-  min_speakers: number | null;
-  max_speakers: number | null;
   deepgram_key: string;
   deepgram_model: string;
   elevenlabs_key: string;
@@ -103,7 +119,12 @@ export interface DownloadProgress {
 }
 
 export function fmtSize(mb: number): string {
-  return mb >= 1000 ? `${(mb / 1024).toFixed(1).replace(".", ",")} Go` : `${Math.round(mb)} Mo`;
+  const fr = getLang() === "fr";
+  if (mb >= 1000) {
+    const n = new Intl.NumberFormat(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(mb / 1024);
+    return `${n} ${fr ? "Go" : "GB"}`;
+  }
+  return `${new Intl.NumberFormat(locale()).format(Math.round(mb))} ${fr ? "Mo" : "MB"}`;
 }
 
 export function fmtUsd(v: number): string {
@@ -208,7 +229,7 @@ export const api = {
   checkEngine: (engine: EngineId, draft?: Settings) => invoke<string>("check_engine", { engine, draft }),
   listModels: (engine: EngineId, draft?: Settings) => invoke<string[]>("list_models", { engine, draft }),
   estimateCost: (id: string, engine: EngineId) => invoke<Estimate | null>("estimate_cost", { id, engine }),
-  transcribe: (id: string, engine: EngineId) => invoke<void>("transcribe_session", { id, engine }),
+  transcribe: (id: string, engine: EngineId, speakers: number | null) => invoke<void>("transcribe_session", { id, engine, speakers }),
   getTranscript: (id: string) => invoke<Transcript | null>("get_transcript", { id }),
   renameSpeaker: (id: string, speaker: string, name: string) =>
     invoke<Transcript>("rename_speaker", { id, speaker, name }),
@@ -231,7 +252,7 @@ export function fmtDuration(s: number): string {
 
 export function fmtDate(iso: string): string {
   const d = new Date(iso);
-  return d.toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+  return d.toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
 }
 
 export function errMsg(e: unknown): string {

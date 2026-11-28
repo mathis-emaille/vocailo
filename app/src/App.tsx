@@ -17,6 +17,8 @@ import { LocalSetupPrompt } from "./components/LocalEngine";
 import { hideSplash } from "./splash";
 import { setSoundsEnabled, sfx } from "./sfx";
 import { UpdateBanner, useUpdater, VersionLine } from "./updater";
+import { isLang, setLang, systemLang, t as tr, useT } from "./i18n";
+import { applyTheme, isTheme } from "./theme";
 
 type View = "record" | "sessions" | "settings";
 
@@ -32,6 +34,7 @@ export interface Jobs {
 }
 
 export default function App() {
+  const t = useT();
   const [view, setView] = useState<View>("record");
   const [settings, setSettings] = useState<Settings | null>(null);
   const [sessions, setSessions] = useState<SessionMeta[]>([]);
@@ -48,6 +51,21 @@ export default function App() {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === "error" ? 9000 : 4000);
   }, []);
 
+  // Thème et langue suivent les réglages, appliqués dès leur changement.
+  useEffect(() => {
+    if (!settings) return;
+    const th = isTheme(settings.theme) ? settings.theme : "dark";
+    applyTheme(th);
+    try {
+      localStorage.setItem("theme", th);
+    } catch {
+      // Simple confort au démarrage : sans stockage, le thème sombre s'affiche un instant.
+    }
+  }, [settings?.theme]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (settings && isLang(settings.language)) setLang(settings.language);
+  }, [settings?.language]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const local = useLocalEngine(toast);
   useEffect(() => setSoundsEnabled(settings?.sounds ?? true), [settings?.sounds]);
   const updater = useUpdater(toast);
@@ -63,7 +81,14 @@ export default function App() {
   useEffect(() => {
     api
       .getSettings()
-      .then(setSettings)
+      .then((s) => {
+        // Premier lancement : la langue du système devient le réglage.
+        if (!isLang(s.language)) {
+          s = { ...s, language: systemLang() };
+          api.saveSettings(s).catch(() => {});
+        }
+        setSettings(s);
+      })
       .catch((e) => toast(errMsg(e)))
       .finally(hideSplash);
     api.recordStatus().then(setStatus);
@@ -88,7 +113,7 @@ export default function App() {
         });
         setTranscriptRev((r) => r + 1);
         sfx.done();
-        toast("Transcription terminée", "info");
+        toast(tr("toast.transcribeDone"), "info");
       }),
       listen<{ id: string; error: string }>("transcribe-error", (e) => {
         setJobs((j) => {
@@ -97,7 +122,7 @@ export default function App() {
           return { ...j, transcribe: t };
         });
         sfx.error();
-        toast(`Transcription échouée : ${e.payload.error}`);
+        toast(tr("toast.transcribeFailed", { error: e.payload.error }));
       }),
       listen<{ id: string; error: string }>("app-error", (e) => toast(e.payload.error)),
     ];
@@ -125,7 +150,7 @@ export default function App() {
   // Fermeture : si un enregistrement est en cours, on propose de l'arrêter proprement d'abord.
   const closeApp = async () => {
     if (status) {
-      const ok = await confirm({ title: "Quitter Vocailo ?", message: "L'enregistrement en cours sera arrêté et sauvegardé.", confirm: "Arrêter et quitter" });
+      const ok = await confirm({ title: t("quit.title"), message: t("quit.message"), confirm: t("quit.confirm") });
       if (!ok) return;
       try {
         await api.stopRecording();
@@ -149,9 +174,9 @@ export default function App() {
   const interrupted = sessions.filter((s) => s.interrupted);
 
   const nav: { id: View; label: string; icon: ReactNode }[] = [
-    { id: "record", label: "Enregistrer", icon: <AudioLines size={18} /> },
-    { id: "sessions", label: "Sessions", icon: <Library size={18} /> },
-    { id: "settings", label: "Réglages", icon: <SettingsIcon size={18} /> },
+    { id: "record", label: t("nav.record"), icon: <AudioLines size={18} /> },
+    { id: "sessions", label: t("nav.sessions"), icon: <Library size={18} /> },
+    { id: "settings", label: t("nav.settings"), icon: <SettingsIcon size={18} /> },
   ];
 
   const toastStack = (
@@ -206,7 +231,7 @@ export default function App() {
   return (
     <div className={cx("relative flex h-full flex-col", status && "is-recording")}>
       <div className="ambient pointer-events-none absolute inset-0 -z-0" />
-      <TitleBar status={status} onPip={() => togglePip(true)} onClose={closeApp} />
+      <TitleBar status={status} theme={settings?.theme ?? "dark"} onTheme={(th) => settings && updateSettings({ ...settings, theme: th })} onPip={() => togglePip(true)} onClose={closeApp} />
       <div className="relative flex min-h-0 flex-1">
       <aside className="flex w-16 shrink-0 flex-col border-r border-line bg-panel/40 p-2 backdrop-blur-xl lg:w-56 lg:p-3">
         <nav className="mt-2 flex flex-col gap-1">
@@ -217,7 +242,7 @@ export default function App() {
               title={n.label}
               className={cx(
                 "relative isolate flex items-center justify-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition lg:justify-start",
-                view === n.id ? "text-white" : "text-muted hover:bg-panel-2/60 hover:text-zinc-200",
+                view === n.id ? "text-fg" : "text-muted hover:bg-panel-2/60 hover:text-zinc-200",
               )}
             >
               {view === n.id && (
@@ -248,8 +273,8 @@ export default function App() {
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
           <div className="flex flex-wrap items-center gap-3 border-b border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-200 sm:px-6">
             <LifeBuoy size={18} />
-            <span className="flex-1" title="Fermeture inattendue : l'audio capturé jusque-là est récupérable">
-              {interrupted.length === 1 ? "Enregistrement interrompu" : `${interrupted.length} enregistrements interrompus`}
+            <span className="flex-1" title={t("interrupted.hint")}>
+              {t("interrupted.count", { n: interrupted.length })}
             </span>
             <Button
               variant="subtle"
@@ -260,7 +285,7 @@ export default function App() {
                 setView("sessions");
               }}
             >
-              Récupérer
+              {t("interrupted.recover")}
             </Button>
           </div>
           </motion.div>

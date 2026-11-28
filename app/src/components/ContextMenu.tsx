@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { Clipboard, ClipboardPaste, Copy, Scissors, TextSelect } from "lucide-react";
 import { cx } from "./ui";
+import { t as tr } from "../i18n";
 
 export type MenuItem =
   | { label: string; icon?: ReactNode; shortcut?: string; danger?: boolean; disabled?: boolean; onSelect: () => void }
@@ -45,10 +46,10 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
           x: e.clientX,
           y: e.clientY,
           items: [
-            { label: "Couper", icon: <Scissors size={14} />, shortcut: "Ctrl+X", disabled: ro || !has, onSelect: () => document.execCommand("cut") },
-            { label: "Copier", icon: <Copy size={14} />, shortcut: "Ctrl+C", disabled: !has, onSelect: () => document.execCommand("copy") },
+            { label: tr("sessions.ui.cut"), icon: <Scissors size={14} />, shortcut: "Ctrl+X", disabled: ro || !has, onSelect: () => document.execCommand("cut") },
+            { label: tr("sessions.ui.copy"), icon: <Copy size={14} />, shortcut: "Ctrl+C", disabled: !has, onSelect: () => document.execCommand("copy") },
             {
-              label: "Coller",
+              label: tr("sessions.ui.paste"),
               icon: <ClipboardPaste size={14} />,
               shortcut: "Ctrl+V",
               disabled: ro,
@@ -59,14 +60,14 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
               },
             },
             "separator",
-            { label: "Tout sélectionner", icon: <TextSelect size={14} />, shortcut: "Ctrl+A", onSelect: () => t.select() },
+            { label: tr("sessions.ui.selectAll"), icon: <TextSelect size={14} />, shortcut: "Ctrl+A", onSelect: () => t.select() },
           ],
         });
       } else if (sel.trim()) {
         setMenu({
           x: e.clientX,
           y: e.clientY,
-          items: [{ label: "Copier", icon: <Clipboard size={14} />, shortcut: "Ctrl+C", onSelect: () => navigator.clipboard.writeText(sel) }],
+          items: [{ label: tr("sessions.ui.copy"), icon: <Clipboard size={14} />, shortcut: "Ctrl+C", onSelect: () => navigator.clipboard.writeText(sel) }],
         });
       } else setMenu(null);
     };
@@ -167,7 +168,7 @@ function Menu({ x, y, items, onClose }: { x: number; y: number; items: MenuItem[
             className={cx(
               "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors disabled:opacity-35",
               it.danger ? "text-red-300" : "text-zinc-200",
-              active === i && !it.disabled && (it.danger ? "bg-red-500/15" : "bg-accent/15 text-white"),
+              active === i && !it.disabled && (it.danger ? "bg-red-500/15" : "bg-accent/15 text-fg"),
             )}
           >
             <span className="grid w-4 place-items-center text-muted">{it.icon}</span>

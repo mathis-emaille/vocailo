@@ -1,12 +1,27 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AnimatePresence, motion } from "motion/react";
-import { AudioLines, Minus, Square, Copy, X, PictureInPicture2 } from "lucide-react";
+import { AudioLines, Minus, Square, Copy, X, PictureInPicture2, Moon, Sun, MoonStar, SunDim } from "lucide-react";
 import { fmtDuration, RecordStatus } from "../api";
 import { cx } from "./ui";
+import { useContextMenu } from "./ContextMenu";
+import { isTheme, THEMES, type Theme } from "../theme";
+import { useT } from "../i18n";
 
 /** Barre de titre personnalisée (la fenêtre n'a pas de décorations Windows). */
-export default function TitleBar({ status, onPip, onClose }: { status: RecordStatus | null; onPip: () => void; onClose: () => void }) {
+const THEME_ICON: Record<Theme, typeof Moon> = { dark: Moon, light: Sun, "blur-dark": MoonStar, "blur-light": SunDim };
+
+export default function TitleBar({ status, theme, onTheme, onPip, onClose }: {
+  status: RecordStatus | null;
+  theme: string;
+  onTheme: (t: Theme) => void;
+  onPip: () => void;
+  onClose: () => void;
+}) {
+  const menu = useContextMenu();
+  const current: Theme = isTheme(theme) ? theme : "dark";
+  const ThemeIcon = THEME_ICON[current];
+  const t = useT();
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {
@@ -19,7 +34,7 @@ export default function TitleBar({ status, onPip, onClose }: { status: RecordSta
   }, []);
 
   const w = getCurrentWindow();
-  const btn = "grid h-full w-12 place-items-center text-zinc-400 transition hover:bg-white/10 hover:text-zinc-100";
+  const btn = "grid h-full w-12 place-items-center text-zinc-400 transition hover:bg-fg/10 hover:text-zinc-100";
 
   return (
     <header data-tauri-drag-region className="relative z-30 flex h-10 shrink-0 items-center border-b border-line bg-panel/80 pl-3 backdrop-blur">
@@ -46,17 +61,35 @@ export default function TitleBar({ status, onPip, onClose }: { status: RecordSta
 
       <div data-tauri-drag-region className="h-full flex-1" />
 
-      <button onClick={onPip} title="Mini-fenêtre flottante, toujours au premier plan" className={cx(btn, "w-11")}>
+      <button
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          menu({ clientX: r.left, clientY: r.bottom + 4, preventDefault: () => {} }, THEMES.map((th) => {
+            const Icon = THEME_ICON[th];
+            return {
+              label: t(`theme.${th}`),
+              icon: <Icon size={14} />,
+              shortcut: th === current ? "\u2713" : undefined,
+              onSelect: () => onTheme(th),
+            };
+          }));
+        }}
+        title={t("appearance.theme")}
+        className={cx(btn, "w-11")}
+      >
+        <ThemeIcon size={16} />
+      </button>
+      <button onClick={onPip} title={t("title.pip")} className={cx(btn, "w-11")}>
         <PictureInPicture2 size={16} />
       </button>
       <div className="mx-1 h-4 w-px bg-line" />
-      <button onClick={() => w.minimize()} title="Réduire" className={btn}>
+      <button onClick={() => w.minimize()} title={t("title.minimize")} className={btn}>
         <Minus size={16} />
       </button>
-      <button onClick={() => w.toggleMaximize()} title={maximized ? "Restaurer" : "Agrandir"} className={btn}>
+      <button onClick={() => w.toggleMaximize()} title={maximized ? t("title.restore") : t("title.maximize")} className={btn}>
         {maximized ? <Copy size={13} className="-scale-x-100" /> : <Square size={13} />}
       </button>
-      <button onClick={onClose} title="Fermer" className={cx(btn, "hover:!bg-red-600 hover:!text-white")}>
+      <button onClick={onClose} title={t("title.close")} className={cx(btn, "hover:!bg-red-600 hover:!text-white")}>
         <X size={17} />
       </button>
     </header>

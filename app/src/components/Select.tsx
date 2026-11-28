@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { Check, ChevronDown } from "lucide-react";
 import { cx } from "./ui";
+import { useT } from "../i18n";
 
 export interface Option<T> {
   value: T;
@@ -21,6 +22,7 @@ export function Select<T extends string | number>({ value, options, onChange, di
   placeholder?: string;
   className?: string;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const btn = useRef<HTMLButtonElement>(null);
@@ -112,7 +114,7 @@ export function Select<T extends string | number>({ value, options, onChange, di
         )}
       >
         {current?.icon}
-        <span className={cx("min-w-0 flex-1 truncate", !current && "text-zinc-500")}>{current?.label ?? placeholder ?? "Choisir"}</span>
+        <span className={cx("min-w-0 flex-1 truncate", !current && "text-zinc-500")}>{current?.label ?? placeholder ?? t("sessions.ui.choose")}</span>
         <motion.span animate={{ rotate: open ? 180 : 0 }} className="shrink-0 text-muted">
           <ChevronDown size={15} />
         </motion.span>
@@ -141,7 +143,7 @@ export function Select<T extends string | number>({ value, options, onChange, di
                     aria-selected={sel}
                     onMouseEnter={() => setActive(i)}
                     onClick={() => choose(i)}
-                    className={cx("flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors", i === active ? "bg-accent/15 text-white" : "text-zinc-300")}
+                    className={cx("flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors", i === active ? "bg-accent/15 text-fg" : "text-zinc-300")}
                   >
                     {o.icon}
                     <span className="min-w-0 flex-1">

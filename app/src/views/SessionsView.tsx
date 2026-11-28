@@ -13,6 +13,10 @@ import { LocalSetupPrompt } from "../components/LocalEngine";
 import { EngineLogo, TrackIcon } from "../components/Icons";
 import type { LocalEngine } from "../localEngine";
 import type { Jobs } from "../App";
+import { locale, t, useT } from "../i18n";
+
+/** Moteurs qui acceptent un nombre de locuteurs imposé. */
+const SPEAKER_ENGINES: EngineId[] = ["local", "remote", "elevenlabs"];
 
 interface Props {
   settings: Settings;
@@ -30,13 +34,13 @@ interface Props {
 const join = (dir: string, f: string) => (dir.includes("\\") ? `${dir}\\${f}` : `${dir}/${f}`);
 
 function statusBadge(s: SessionMeta, jobs: Jobs) {
-  if (s.interrupted) return <Badge tone="amber">interrompue</Badge>;
-  if (s.status === "recording") return <Badge tone="red">en cours</Badge>;
-  if (s.status === "finalizing") return <Badge tone="violet">encodage</Badge>;
-  if (s.status === "failed") return <Badge tone="red">erreur</Badge>;
-  if (jobs.transcribe[s.id]) return <Badge tone="violet">transcription...</Badge>;
-  if (s.transcript) return <Badge tone="green">transcrit</Badge>;
-  return <Badge>audio</Badge>;
+  if (s.interrupted) return <Badge tone="amber">{t("sessions.status.interrupted")}</Badge>;
+  if (s.status === "recording") return <Badge tone="red">{t("sessions.status.recording")}</Badge>;
+  if (s.status === "finalizing") return <Badge tone="violet">{t("sessions.status.finalizing")}</Badge>;
+  if (s.status === "failed") return <Badge tone="red">{t("sessions.status.failed")}</Badge>;
+  if (jobs.transcribe[s.id]) return <Badge tone="violet">{t("sessions.status.transcribing")}</Badge>;
+  if (s.transcript) return <Badge tone="green">{t("sessions.status.transcribed")}</Badge>;
+  return <Badge>{t("sessions.status.audio")}</Badge>;
 }
 
 export default function SessionsView(props: Props) {
@@ -47,6 +51,7 @@ export default function SessionsView(props: Props) {
   // Actions demandées depuis le menu contextuel, exécutées par le détail de la session.
   const [request, setRequest] = useState<Request | null>(null);
   const menu = useContextMenu();
+  useT();
   const { refresh, toast } = props;
 
   const openMenu = (e: React.MouseEvent, s: SessionMeta) => {
@@ -57,30 +62,30 @@ export default function SessionsView(props: Props) {
     };
     const busy = s.status !== "ready" || !!jobs.transcribe[s.id];
     menu(e, [
-      { label: "Ouvrir", icon: <Library size={14} />, onSelect: () => go("open") },
-      { label: "Renommer", icon: <Pencil size={14} />, shortcut: "F2", onSelect: () => go("rename") },
+      { label: t("sessions.menu.open"), icon: <Library size={14} />, onSelect: () => go("open") },
+      { label: t("sessions.menu.rename"), icon: <Pencil size={14} />, shortcut: "F2", onSelect: () => go("rename") },
       "separator",
-      { label: s.transcript ? "Retranscrire" : "Transcrire", icon: <Sparkles size={14} />, disabled: busy, onSelect: () => go("transcribe") },
-      { label: "Lire l'audio", icon: <Play size={14} />, disabled: !s.mix, onSelect: () => openPath(join(s.dir, s.mix!)).catch((e) => toast(errMsg(e))) },
-      { label: "Ouvrir la transcription", icon: <FileText size={14} />, disabled: !s.transcript, onSelect: () => openPath(join(s.dir, "transcript.md")).catch((e) => toast(errMsg(e))) },
+      { label: s.transcript ? t("sessions.menu.retranscribe") : t("sessions.menu.transcribe"), icon: <Sparkles size={14} />, disabled: busy, onSelect: () => go("transcribe") },
+      { label: t("sessions.menu.playAudio"), icon: <Play size={14} />, disabled: !s.mix, onSelect: () => openPath(join(s.dir, s.mix!)).catch((e) => toast(errMsg(e))) },
+      { label: t("sessions.menu.openTranscript"), icon: <FileText size={14} />, disabled: !s.transcript, onSelect: () => openPath(join(s.dir, "transcript.md")).catch((e) => toast(errMsg(e))) },
       {
-        label: "Copier la transcription",
+        label: t("sessions.menu.copyTranscript"),
         icon: <Copy size={14} />,
         disabled: !s.transcript,
         onSelect: () =>
-          api.getMarkdown(s.id).then((md) => navigator.clipboard.writeText(md)).then(() => toast("Transcription copiée", "info")).catch((e) => toast(errMsg(e))),
+          api.getMarkdown(s.id).then((md) => navigator.clipboard.writeText(md)).then(() => toast(t("sessions.toast.transcriptCopied"), "info")).catch((e) => toast(errMsg(e))),
       },
-      { label: "Afficher dans l'explorateur", icon: <FolderSearch size={14} />, onSelect: () => revealItemInDir(s.mix ? join(s.dir, s.mix) : join(s.dir, "session.json")).catch((e) => toast(errMsg(e))) },
-      ...(s.interrupted ? [{ label: "Récupérer l'audio", icon: <LifeBuoy size={14} />, onSelect: () => api.recoverSession(s.id).then(refresh).catch((e) => toast(errMsg(e))) }] : []),
+      { label: t("sessions.menu.reveal"), icon: <FolderSearch size={14} />, onSelect: () => revealItemInDir(s.mix ? join(s.dir, s.mix) : s.dir).catch((e) => toast(errMsg(e))) },
+      ...(s.interrupted ? [{ label: t("sessions.menu.recover"), icon: <LifeBuoy size={14} />, onSelect: () => api.recoverSession(s.id).then(refresh).catch((e) => toast(errMsg(e))) }] : []),
       "separator",
       {
-        label: "Supprimer",
+        label: t("sessions.menu.delete"),
         icon: <Trash2 size={14} />,
-        shortcut: "Suppr",
+        shortcut: t("sessions.key.delete"),
         danger: true,
         disabled: s.status === "recording" && !s.interrupted,
         onSelect: async () => {
-          if (!(await confirm({ title: "Supprimer la session ?", message: <>« {s.title} » et ses fichiers seront définitivement supprimés.</>, confirm: "Supprimer", danger: true }))) return;
+          if (!(await confirm({ title: t("sessions.delete.title"), message: t("sessions.delete.message", { title: s.title }), confirm: t("sessions.delete.confirm"), danger: true }))) return;
           try {
             await api.deleteSession(s.id);
             if (current?.id === s.id) setSelected(null);
@@ -96,11 +101,11 @@ export default function SessionsView(props: Props) {
   return (
     <div className="flex h-full">
       <div className={cx("w-full shrink-0 overflow-y-auto border-line p-3 md:block md:w-72 md:border-r lg:w-80", showDetail && current ? "hidden" : "block")}>
-        <div className="px-2 pb-3 pt-2 text-xs font-semibold uppercase tracking-wider text-muted">{sessions.length} session(s)</div>
+        <div className="px-2 pb-3 pt-2 text-xs font-semibold uppercase tracking-wider text-muted">{t("sessions.count", { n: sessions.length })}</div>
         {sessions.length === 0 && (
           <div className="px-4 py-16 text-center text-sm text-muted">
             <Library className="mx-auto mb-3 opacity-40" size={32} />
-            Aucun enregistrement pour l'instant.
+            {t("sessions.empty")}
           </div>
         )}
         <AnimatePresence initial={false}>
@@ -162,11 +167,14 @@ interface Request {
 }
 
 function Detail({ s, settings, refresh, jobs, transcriptRev, toast, setSelected, onBack, local, request }: Props & { s: SessionMeta; onBack: () => void; request: Request | null }) {
+  useT();
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(s.title);
   const [transcript, setTranscript] = useState<Transcript | null>(null);
   // Toujours le moteur local par défaut : les autres restent un choix ponctuel.
   const [engine, setEngine] = useState<EngineId>("local");
+  // Nombre de locuteurs pour cette transcription : 0 = détection automatique.
+  const [speakers, setSpeakers] = useState(0);
   // Transcription demandée pendant le téléchargement du modèle : lancée dès qu'il est prêt.
   const [queued, setQueued] = useState(false);
   const hadProgress = useRef(false);
@@ -205,7 +213,7 @@ function Detail({ s, settings, refresh, jobs, transcriptRev, toast, setSelected,
   };
 
   const remove = async () => {
-    if (!(await confirm({ title: "Supprimer la session ?", message: <>« {s.title} » et ses fichiers seront définitivement supprimés.</>, confirm: "Supprimer", danger: true }))) return;
+    if (!(await confirm({ title: t("sessions.delete.title"), message: t("sessions.delete.message", { title: s.title }), confirm: t("sessions.delete.confirm"), danger: true }))) return;
     try {
       await api.deleteSession(s.id);
       setSelected(null);
@@ -217,7 +225,7 @@ function Detail({ s, settings, refresh, jobs, transcriptRev, toast, setSelected,
 
   const run = async () => {
     try {
-      await api.transcribe(s.id, engine);
+      await api.transcribe(s.id, engine, speakers || null);
       refresh();
     } catch (e) {
       toast(errMsg(e));
@@ -262,24 +270,24 @@ function Detail({ s, settings, refresh, jobs, transcriptRev, toast, setSelected,
   const copyMd = async () => {
     try {
       await navigator.clipboard.writeText(await api.getMarkdown(s.id));
-      toast("Markdown copié dans le presse-papiers", "info");
+      toast(t("sessions.toast.markdownCopied"), "info");
     } catch (e) {
       toast(errMsg(e));
     }
   };
 
-  const seek = (t: number) => player.current?.seek(t);
+  const seek = (at: number) => player.current?.seek(at);
   const regions = useMemo(() => {
     if (!transcript) return [];
     const idx = Object.fromEntries(transcript.speakers.map((sp, i) => [sp.id, i]));
     const name = Object.fromEntries(transcript.speakers.map((sp) => [sp.id, sp.name]));
-    return transcript.segments.map((g) => ({ start: g.start, end: g.end, color: PALETTE_HEX[(idx[g.speaker] ?? 0) % PALETTE_HEX.length], label: name[g.speaker] ?? "?" }));
+    return transcript.segments.map((g) => ({ start: g.start, end: g.end, color: speakerColor(idx[g.speaker] ?? 0), label: name[g.speaker] ?? "?" }));
   }, [transcript]);
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-6 sm:px-8 sm:py-8">
-      <button onClick={onBack} className="mb-4 flex items-center gap-1 text-sm text-muted hover:text-zinc-100 md:hidden">
-        <ChevronLeft size={16} /> Sessions
+      <button onClick={onBack} className="mb-4 flex items-center gap-1 text-sm text-muted hover:text-fg md:hidden">
+        <ChevronLeft size={16} /> {t("sessions.back")}
       </button>
       <div className="flex items-start gap-2 sm:gap-4">
         <div className="min-w-0 flex-1">
@@ -293,7 +301,7 @@ function Detail({ s, settings, refresh, jobs, transcriptRev, toast, setSelected,
           ) : (
             <h1 className="group flex items-center gap-2 text-xl font-bold sm:text-2xl">
               <span className="truncate">{s.title}</span>
-              <button onClick={() => setEditing(true)} className="text-muted opacity-0 transition group-hover:opacity-100 hover:text-zinc-100">
+              <button onClick={() => setEditing(true)} className="text-muted opacity-0 transition group-hover:opacity-100 hover:text-fg">
                 <Pencil size={16} />
               </button>
             </h1>
@@ -301,18 +309,18 @@ function Detail({ s, settings, refresh, jobs, transcriptRev, toast, setSelected,
           <div className="mt-2 flex flex-wrap items-center gap-4 text-sm text-muted">
             <span className="flex items-center gap-1.5"><Clock size={14} /> {fmtDate(s.created_at)} · {fmtDuration(s.duration_s)}</span>
             <span className="flex flex-wrap items-center gap-1.5">
-              {s.tracks.map((t) => (
-                <span key={t.id} className="flex items-center gap-1 rounded-md bg-panel-2 px-2 py-0.5 text-xs text-zinc-300">
-                  <TrackIcon kind={t.kind} exe={t.exe} size={13} /> {t.label}
+              {s.tracks.map((tr) => (
+                <span key={tr.id} className="flex items-center gap-1 rounded-md bg-panel-2 px-2 py-0.5 text-xs text-zinc-300">
+                  <TrackIcon kind={tr.kind} exe={tr.exe} size={13} /> {tr.label}
                 </span>
               ))}
             </span>
           </div>
         </div>
-        <Button variant="ghost" onClick={() => revealItemInDir(s.mix ? join(s.dir, s.mix) : join(s.dir, "session.json")).catch((e) => toast(errMsg(e)))} title="Ouvrir le dossier">
+        <Button variant="ghost" onClick={() => revealItemInDir(s.mix ? join(s.dir, s.mix) : s.dir).catch((e) => toast(errMsg(e)))} title={t("sessions.openFolder")}>
           <FolderOpen size={17} />
         </Button>
-        <Button variant="ghost" onClick={remove} title="Supprimer">
+        <Button variant="ghost" onClick={remove} title={t("sessions.delete")}>
           <Trash2 size={17} />
         </Button>
       </div>
@@ -321,8 +329,8 @@ function Detail({ s, settings, refresh, jobs, transcriptRev, toast, setSelected,
         <Card className="mt-6 border-amber-500/30">
           <div className="flex items-center gap-3 text-sm text-amber-200">
             <LifeBuoy size={18} />
-            <span className="flex-1" title="L'application s'est fermée pendant l'enregistrement : l'audio capturé jusque-là est récupérable">Interrompu</span>
-            <Button onClick={() => api.recoverSession(s.id).then(refresh).catch((e) => toast(errMsg(e)))}>Récupérer</Button>
+            <span className="flex-1" title={t("sessions.interruptedHint")}>{t("sessions.interrupted")}</span>
+            <Button onClick={() => api.recoverSession(s.id).then(refresh).catch((e) => toast(errMsg(e)))}>{t("sessions.recover")}</Button>
           </div>
         </Card>
       )}
@@ -330,7 +338,7 @@ function Detail({ s, settings, refresh, jobs, transcriptRev, toast, setSelected,
       {finalizing && (
         <Card className="mt-6">
           <div className="mb-3 flex items-center gap-2 text-sm">
-            <Loader2 size={16} className="animate-spin text-violet-300" /> Encodage MP3... {Math.round((jobs.finalize[s.id] ?? 0) * 100)} %
+            <Loader2 size={16} className="animate-spin text-violet-300" /> {t("sessions.encoding", { pct: Math.round((jobs.finalize[s.id] ?? 0) * 100) })}
           </div>
           <ProgressBar value={jobs.finalize[s.id] ?? 0} />
         </Card>
@@ -338,8 +346,8 @@ function Detail({ s, settings, refresh, jobs, transcriptRev, toast, setSelected,
 
       {s.status === "failed" && (
         <Card className="mt-6 border-red-500/30">
-          <p className="selectable text-sm text-red-300">{s.error ?? "Erreur inconnue"}</p>
-          <Button className="mt-3" onClick={() => api.recoverSession(s.id).then(refresh).catch((e) => toast(errMsg(e)))}>Réessayer l'encodage</Button>
+          <p className="selectable text-sm text-red-300">{s.error ?? t("sessions.unknownError")}</p>
+          <Button className="mt-3" onClick={() => api.recoverSession(s.id).then(refresh).catch((e) => toast(errMsg(e)))}>{t("sessions.retryEncoding")}</Button>
         </Card>
       )}
 
@@ -358,12 +366,12 @@ function Detail({ s, settings, refresh, jobs, transcriptRev, toast, setSelected,
 
           <Card
             className="mt-5"
-            title="Transcription"
+            title={t("sessions.transcription")}
             icon={<Sparkles size={16} className="text-violet-300" />}
             actions={
               transcript && (
                 <>
-                  <Button variant="ghost" onClick={copyMd}><Copy size={15} /> Copier</Button>
+                  <Button variant="ghost" onClick={copyMd}><Copy size={15} /> {t("sessions.copy")}</Button>
                   <Button variant="ghost" onClick={() => openPath(join(s.dir, "transcript.md")).catch((e) => toast(errMsg(e)))}><FileText size={15} /> .md</Button>
                 </>
               )
@@ -382,24 +390,38 @@ function Detail({ s, settings, refresh, jobs, transcriptRev, toast, setSelected,
               {engine === "local" && local.active && (
                 <span className="text-xs text-muted">
                   {local.active.label}
-                  {local.status && ` · ${local.status.hardware.gpu_build && settings.local_use_gpu && local.status.hardware.gpus.length ? "GPU" : "processeur"}`}
+                  {local.status && ` · ${local.status.hardware.gpu_build && settings.local_use_gpu && local.status.hardware.gpus.length ? "GPU" : t("sessions.cpu")}`}
                 </span>
+              )}
+              {SPEAKER_ENGINES.includes(engine) && (
+                <Select
+                  value={speakers}
+                  onChange={setSpeakers}
+                  disabled={!!tjob}
+                  title={t("sessions.speakersHint")}
+                  className="w-32"
+                  options={[0, 1, 2, 3, 4, 5, 6, 8, 10].map((n) => ({
+                    value: n,
+                    label: n ? t("sessions.speakersCount", { n }) : t("sessions.speakersAuto"),
+                    icon: <Users size={15} className="text-muted" />,
+                  }))}
+                />
               )}
               <Button
                 variant="primary"
                 onClick={transcribe}
                 disabled={!!tjob || queued}
                 className="ml-auto"
-                title={needsModel && local.active ? `Télécharge d'abord le modèle ${local.active.label} (${fmtSize(local.active.size_mb)}, une seule fois)` : "Langue détectée automatiquement, locuteurs séparés"}
+                title={needsModel && local.active ? t("sessions.downloadFirst", { model: local.active.label, size: fmtSize(local.active.size_mb) }) : t("sessions.transcribeHint")}
               >
                 {tjob || queued ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
                 {queued
-                  ? "En attente du modèle..."
+                  ? t("sessions.waitingModel")
                   : needsModel && local.active
-                    ? <>Transcrire <span className="rounded bg-white/15 px-1.5 text-[11px]">+{fmtSize(local.active.size_mb)}</span></>
+                    ? <>{t("sessions.transcribe")} <span className="rounded bg-white/15 px-1.5 text-[11px]">+{fmtSize(local.active.size_mb)}</span></>
                     : transcript
-                      ? "Retranscrire"
-                      : "Transcrire"}
+                      ? t("sessions.retranscribe")
+                      : t("sessions.transcribe")}
               </Button>
             </div>
 
@@ -408,17 +430,17 @@ function Detail({ s, settings, refresh, jobs, transcriptRev, toast, setSelected,
             {estimate && isCloud(engine) && !tjob && (
               <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                 <CircleDollarSign size={14} className="text-amber-300" />
-                <span className="font-semibold text-zinc-200">~{fmtUsd(estimate.usd)}</span>
+                <span className="font-semibold text-fg">~{fmtUsd(estimate.usd)}</span>
                 <span>
-                  ({estimate.tracks} piste{estimate.tracks > 1 ? "s" : ""} × {estimate.minutes / Math.max(1, estimate.tracks) < 1 ? "<1" : Math.round(estimate.minutes / estimate.tracks)} min × {estimate.rate_per_min.toFixed(4)} $/min)
+                  {t("sessions.estimate", { n: estimate.tracks, min: estimate.minutes / Math.max(1, estimate.tracks) < 1 ? "<1" : Math.round(estimate.minutes / estimate.tracks), rate: estimate.rate_per_min.toLocaleString(locale(), { minimumFractionDigits: 4, maximumFractionDigits: 4 }) })}
                 </span>
               </div>
             )}
             {transcript?.cost && (
               <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                 <CircleDollarSign size={14} className="text-emerald-300" />
-                Coût réel : <span className="font-semibold text-emerald-300">{fmtUsd(transcript.cost.usd)}</span>
-                <span>({transcript.cost.billed_minutes.toFixed(1)} min, {transcript.cost.basis}, {transcript.engine})</span>
+                {t("sessions.actualCost")} <span className="font-semibold text-emerald-300">{fmtUsd(transcript.cost.usd)}</span>
+                <span>({transcript.cost.billed_minutes.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} min, {transcript.cost.basis}, {transcript.engine})</span>
               </div>
             )}
 
@@ -426,7 +448,7 @@ function Detail({ s, settings, refresh, jobs, transcriptRev, toast, setSelected,
               <div className="mt-4">
                 <div className="mb-2 flex justify-between text-xs text-muted">
                   <span>{tjob.stage}</span>
-                  <span>{Math.round(tjob.progress * 100)} %</span>
+                  <span>{t("sessions.percent", { pct: Math.round(tjob.progress * 100) })}</span>
                 </div>
                 <ProgressBar value={tjob.progress} />
               </div>
@@ -441,8 +463,9 @@ function Detail({ s, settings, refresh, jobs, transcriptRev, toast, setSelected,
   );
 }
 
-// Mêmes teintes que PALETTE, en hexadécimal (timeline du lecteur).
-const PALETTE_HEX = ["#c4b5fd", "#f9a8d4", "#7dd3fc", "#6ee7b7", "#fcd34d", "#fdba74", "#5eead4", "#f0abfc"];
+// Mêmes teintes que PALETTE pour la timeline du lecteur : variables --spk-0 à --spk-7 de styles.css
+// (plus foncées dans les thèmes clairs).
+const speakerColor = (i: number) => `var(--spk-${i % 8})`;
 const PALETTE = ["text-violet-300", "text-pink-300", "text-sky-300", "text-emerald-300", "text-amber-300", "text-orange-300", "text-teal-300", "text-fuchsia-300"];
 
 function TranscriptView({ id, transcript, setTranscript, onSeek, toast, time = -1 }: {
@@ -454,6 +477,7 @@ function TranscriptView({ id, transcript, setTranscript, onSeek, toast, time = -
   onSeek: (t: number) => void;
   toast: (t: string) => void;
 }) {
+  useT();
   const color = useMemo(() => Object.fromEntries(transcript.speakers.map((sp, i) => [sp.id, PALETTE[i % PALETTE.length]])), [transcript.speakers]);
   const names = useMemo(() => Object.fromEntries(transcript.speakers.map((sp) => [sp.id, sp.name])), [transcript.speakers]);
 
@@ -486,7 +510,7 @@ function TranscriptView({ id, transcript, setTranscript, onSeek, toast, time = -
     <div className="mt-5">
       <div className="mb-4 rounded-xl border border-line bg-bg p-3">
         <div className="mb-2 flex items-center gap-2 text-xs font-medium text-muted">
-          <Users size={14} /> Locuteurs
+          <Users size={14} /> {t("sessions.speakers")}
         </div>
         <div className="flex flex-wrap gap-2">
           {transcript.speakers.map((sp) => (
@@ -495,24 +519,24 @@ function TranscriptView({ id, transcript, setTranscript, onSeek, toast, time = -
         </div>
       </div>
       <div className="selectable space-y-3.5">
-        {turns.length === 0 && <p className="text-sm text-muted">Aucune parole détectée.</p>}
-        {turns.map((t, i) => (
+        {turns.length === 0 && <p className="text-sm text-muted">{t("sessions.noSpeech")}</p>}
+        {turns.map((turn, i) => (
           <div
             key={i}
             className={cx(
               "-mx-2 grid grid-cols-[52px_1fr] gap-2 rounded-lg px-2 py-0.5 text-[14.5px] leading-relaxed transition-colors duration-300 sm:grid-cols-[64px_1fr] sm:gap-3",
-              time >= t.start && time < (turns[i + 1]?.start ?? t.end + 1) && "bg-accent/10",
+              time >= turn.start && time < (turns[i + 1]?.start ?? turn.end + 1) && "bg-accent/10",
             )}
           >
-            <button onClick={() => onSeek(t.start)} className="h-fit pt-0.5 text-left font-mono text-xs text-muted hover:text-violet-300" title="Écouter à partir d'ici">
-              {fmtDuration(t.start)}
+            <button onClick={() => onSeek(turn.start)} className="h-fit pt-0.5 text-left font-mono text-xs text-muted hover:text-violet-300" title={t("sessions.listenFrom")}>
+              {fmtDuration(turn.start)}
             </button>
             <div>
-              <span className={cx("mr-2 font-semibold", color[t.speaker])}>{names[t.speaker] ?? "?"}</span>
-              {[...t.langs].filter((l) => l && l !== "fr").map((l) => (
+              <span className={cx("mr-2 font-semibold", color[turn.speaker])}>{names[turn.speaker] ?? "?"}</span>
+              {[...turn.langs].filter((l) => l && l !== "fr").map((l) => (
                 <span key={l} className="mr-2 rounded bg-zinc-800 px-1 py-px align-middle text-[10px] uppercase text-zinc-400">{l}</span>
               ))}
-              <span className="text-zinc-200">{t.text}</span>
+              <span className="text-fg/90">{turn.text}</span>
             </div>
           </div>
         ))}
@@ -522,6 +546,7 @@ function TranscriptView({ id, transcript, setTranscript, onSeek, toast, time = -
 }
 
 function SpeakerChip({ name, color, onRename }: { name: string; color: string; onRename: (n: string) => void }) {
+  useT();
   const [edit, setEdit] = useState(false);
   const [v, setV] = useState(name);
   useEffect(() => setV(name), [name]);
@@ -545,7 +570,7 @@ function SpeakerChip({ name, color, onRename }: { name: string; color: string; o
       className="w-40 rounded-lg border border-accent bg-panel px-2.5 py-1 text-sm outline-none"
     />
   ) : (
-    <button onClick={() => setEdit(true)} title="Renommer" className={cx("flex items-center gap-1.5 rounded-lg bg-panel-2 px-2.5 py-1 text-sm font-medium hover:ring-1 hover:ring-zinc-600", color)}>
+    <button onClick={() => setEdit(true)} title={t("sessions.renameSpeaker")} className={cx("flex items-center gap-1.5 rounded-lg bg-panel-2 px-2.5 py-1 text-sm font-medium hover:ring-1 hover:ring-zinc-600", color)}>
       {name} <Pencil size={12} className="opacity-50" />
     </button>
   );

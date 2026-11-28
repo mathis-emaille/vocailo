@@ -3,8 +3,11 @@ import { Select } from "../components/Select";
 import { Info } from "../components/Tooltip";
 import { setSoundsEnabled, sfx } from "../sfx";
 import { open } from "@tauri-apps/plugin-dialog";
-import { FolderOpen, SlidersHorizontal, Save, Users } from "lucide-react";
-import { api, Settings } from "../api";
+import { FolderOpen, Palette, SlidersHorizontal, Save } from "lucide-react";
+import { motion } from "motion/react";
+import { LANGS, useT } from "../i18n";
+import { isBlur, THEMES, type Theme } from "../theme";
+import { api, fmtSize, Settings } from "../api";
 import { ExternalEngines } from "../components/ExternalEngines";
 import { Button, Card, Field, Input, Toggle } from "../components/ui";
 import { LocalEngineCard } from "../components/LocalEngine";
@@ -19,6 +22,32 @@ const EXTERNAL_FIELDS = [
 
 const pick = (s: Settings, keys: readonly (keyof Settings)[]): Partial<Settings> => Object.fromEntries(keys.map((k) => [k, s[k]]));
 
+/** Couleurs fixes des aperçus : chaque tuile montre son thème, quel que soit le thème courant. */
+const PREVIEW: Record<Theme, { bg: string; panel: string; line: string; fg: string }> = {
+  dark: { bg: "#0b0b10", panel: "#1a1a24", line: "#262633", fg: "#e8e8f0" },
+  light: { bg: "#f5f5f8", panel: "#ffffff", line: "#dedee7", fg: "#17171f" },
+  "blur-dark": { bg: "rgba(10, 10, 15, 0.55)", panel: "rgba(40, 40, 54, 0.6)", line: "rgba(255, 255, 255, 0.12)", fg: "#e8e8f0" },
+  "blur-light": { bg: "rgba(245, 245, 248, 0.55)", panel: "rgba(255, 255, 255, 0.7)", line: "rgba(0, 0, 0, 0.1)", fg: "#17171f" },
+};
+
+/** Mini maquette d'un thème : fond, panneau, ligne d'accent. Les thèmes flous laissent voir un fond coloré. */
+function ThemePreview({ theme }: { theme: Theme }) {
+  const c = PREVIEW[theme];
+  return (
+    <div className="relative h-14 w-full overflow-hidden rounded-lg" style={{ boxShadow: `inset 0 0 0 1px ${c.line}` }}>
+      {isBlur(theme) && <div className="absolute inset-0" style={{ background: "linear-gradient(135deg, #38bdf8, #a855f7 50%, #f97316)" }} />}
+      <div className="absolute inset-0 flex gap-1 p-1.5" style={{ background: c.bg, backdropFilter: isBlur(theme) ? "blur(6px)" : undefined }}>
+        <div className="w-3 rounded-sm" style={{ background: c.panel }} />
+        <div className="flex flex-1 flex-col gap-1 rounded-sm p-1" style={{ background: c.panel }}>
+          <div className="h-1 w-3/5 rounded-full" style={{ background: c.fg, opacity: 0.7 }} />
+          <div className="h-1 w-2/5 rounded-full bg-gradient-to-r from-accent to-accent-2" />
+          <div className="h-1 w-4/5 rounded-full" style={{ background: c.fg, opacity: 0.25 }} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 interface Props {
   settings: Settings;
   updateSettings: (s: Settings) => Promise<void> | void;
@@ -27,6 +56,7 @@ interface Props {
 }
 
 export default function SettingsView({ settings, updateSettings, toast, engine }: Props) {
+  const t = useT();
   const [d, setD] = useState<Settings>(settings);
   const [recDir, setRecDir] = useState("");
   const dirty = JSON.stringify(d) !== JSON.stringify(settings);
@@ -35,42 +65,91 @@ export default function SettingsView({ settings, updateSettings, toast, engine }
     api.recordingsDir().then(setRecDir);
   }, [settings.recordings_dir]);
 
+  // Le thème peut aussi changer depuis la barre de titre : le brouillon suit.
+  useEffect(() => {
+    setD((x) => ({ ...x, theme: settings.theme, language: settings.language }));
+  }, [settings.theme, settings.language]);
+
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setD((x) => ({ ...x, [k]: v }));
-  const num = (v: string) => (v.trim() === "" ? null : Math.max(1, parseInt(v, 10) || 1));
 
   const save = async () => {
     await updateSettings(d);
-    toast("Réglages enregistrés", "info");
+    toast(t("engines.settings.saved"), "info");
+  };
+
+  // Thème et langue : enregistrés tout de suite (App.tsx les applique), sans passer par la barre.
+  const saveNow = <K extends "theme" | "language">(k: K, v: Settings[K]) => {
+    setD((x) => ({ ...x, [k]: v }));
+    return updateSettings({ ...settings, [k]: v });
   };
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-6 pb-28 sm:px-8 sm:py-8">
-      <h1 className="text-2xl font-bold">Réglages</h1>
+      <h1 className="text-2xl font-bold">{t("engines.settings.title")}</h1>
 
-      <Card className="mt-6" title="Général" icon={<SlidersHorizontal size={16} className="text-violet-300" />}>
+      <Card className="mt-6" title={t("appearance.title")} icon={<Palette size={16} className="text-violet-300" />}>
+        <Field label={t("appearance.theme")}>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {THEMES.map((th) => {
+              const active = settings.theme === th;
+              return (
+                <button
+                  key={th}
+                  onClick={() => saveNow("theme", th)}
+                  title={isBlur(th) ? t("theme.blurHint") : undefined}
+                  aria-pressed={active}
+                  className="group relative rounded-xl p-1.5 text-left"
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="theme-ring"
+                      className="absolute inset-0 rounded-xl ring-2 ring-accent"
+                      transition={{ type: "spring", stiffness: 500, damping: 35 }}
+                    />
+                  )}
+                  <span className="block transition group-hover:scale-[1.03]">
+                    <ThemePreview theme={th} />
+                  </span>
+                  <span className={`mt-1.5 flex items-center justify-center gap-1 text-xs ${active ? "font-medium text-fg" : "text-muted"}`}>
+                    {t(`theme.${th}`)}
+                    {th === "blur-light" && <Info>{t("theme.blurHint")}</Info>}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </Field>
+        <div className="mt-4 sm:max-w-xs">
+          <Field label={t("appearance.language")}>
+            <Select className="w-full" value={settings.language} onChange={(v) => saveNow("language", v)} options={LANGS.map((l) => ({ value: l.id as string, label: l.label }))} />
+          </Field>
+        </div>
+      </Card>
+
+      <Card className="mt-5" title={t("engines.settings.general")} icon={<SlidersHorizontal size={16} className="text-violet-300" />}>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field label="Votre nom" hint="Nom de la piste micro dans les transcriptions">
+          <Field label={t("engines.settings.userName")} hint={t("engines.settings.userNameHint")}>
             <Input value={d.user_name} onChange={(e) => set("user_name", e.target.value)} />
           </Field>
-          <Field label="Qualité du MP3 final">
+          <Field label={t("engines.settings.mp3Quality")}>
             <Select
               className="w-full"
               value={d.mix_bitrate}
               onChange={(v) => set("mix_bitrate", v)}
               options={[
-                { value: 96, label: "96 kb/s", hint: "compact" },
-                { value: 128, label: "128 kb/s", hint: "recommandé" },
-                { value: 192, label: "192 kb/s", hint: "haute qualité" },
+                { value: 96, label: "96 kb/s", hint: t("engines.settings.compact") },
+                { value: 128, label: "128 kb/s", hint: t("engines.settings.recommended") },
+                { value: 192, label: "192 kb/s", hint: t("engines.settings.highQuality") },
               ]}
             />
           </Field>
         </div>
         <div className="mt-4">
-          <Field label="Dossier des enregistrements">
+          <Field label={t("engines.settings.recDir")}>
             <div className="flex gap-2">
               <Input value={d.recordings_dir} placeholder={recDir} onChange={(e) => set("recordings_dir", e.target.value)} />
               <Button
-                title="Parcourir"
+                title={t("engines.settings.browse")}
                 onClick={async () => {
                   const p = await open({ directory: true, defaultPath: recDir });
                   if (typeof p === "string") set("recordings_dir", p);
@@ -84,14 +163,14 @@ export default function SettingsView({ settings, updateSettings, toast, engine }
         <div className="mt-4 flex items-center justify-between gap-4 rounded-xl border border-line bg-bg px-4 py-3">
           <div>
             <div className="flex items-center gap-1.5 text-sm font-medium">
-              Mini-fenêtre pendant l'enregistrement <Info>La fenêtre se réduit en mini-lecteur flottant, toujours au premier plan, au-dessus des autres fenêtres.</Info>
+              {t("engines.settings.pip")} <Info>{t("engines.settings.pipHint")}</Info>
             </div>
           </div>
           <Toggle checked={d.pip_on_record} onChange={(v) => set("pip_on_record", v)} />
         </div>
         <div className="mt-3 flex items-center justify-between gap-4 rounded-xl border border-line bg-bg px-4 py-3">
           <div className="flex items-center gap-1.5 text-sm font-medium">
-            Sons <Info>Petits sons au démarrage et à l'arrêt d'un enregistrement, et quand une transcription est prête.</Info>
+            {t("engines.settings.sounds")} <Info>{t("engines.settings.soundsHint")}</Info>
           </div>
           <Toggle
             checked={d.sounds}
@@ -105,7 +184,7 @@ export default function SettingsView({ settings, updateSettings, toast, engine }
         <div className="mt-3 flex items-center justify-between gap-4 rounded-xl border border-line bg-bg px-4 py-3">
           <div>
             <div className="flex items-center gap-1.5 text-sm font-medium">
-              Conserver les WAV <Info>Audio sans perte, mais volumineux (~350 Mo par heure et par piste). Sinon, seuls les MP3 sont gardés.</Info>
+              {t("engines.settings.keepWav")} <Info>{t("engines.settings.keepWavHint", { size: fmtSize(350) })}</Info>
             </div>
           </div>
           <Toggle checked={d.keep_wav} onChange={(v) => set("keep_wav", v)} />
@@ -121,22 +200,7 @@ export default function SettingsView({ settings, updateSettings, toast, engine }
             setD((x) => ({ ...x, local_model: n.local_model, local_use_gpu: n.local_use_gpu }));
             return updateSettings({ ...settings, local_model: n.local_model, local_use_gpu: n.local_use_gpu });
           }}
-        >
-          <div className="mt-4 rounded-xl border border-line bg-bg px-4 py-3">
-            <div className="flex items-center gap-2 text-sm font-medium">
-              <Users size={15} className="text-muted" /> Interlocuteurs
-              <Info>{"Facultatif : aide à séparer plusieurs voix sur une même application.\nVous n'êtes pas compté (votre micro est une piste à part). Laissez vide si vous ne savez pas."}</Info>
-            </div>
-            <div className="mt-3 grid grid-cols-2 gap-3 sm:max-w-sm">
-              <Field label="Min.">
-                <Input type="number" min={1} placeholder="auto" value={d.min_speakers ?? ""} onChange={(e) => set("min_speakers", num(e.target.value))} />
-              </Field>
-              <Field label="Max.">
-                <Input type="number" min={1} placeholder="auto" value={d.max_speakers ?? ""} onChange={(e) => set("max_speakers", num(e.target.value))} />
-              </Field>
-            </div>
-          </div>
-        </LocalEngineCard>
+        />
       </div>
 
       <div className="mt-5">
@@ -154,10 +218,10 @@ export default function SettingsView({ settings, updateSettings, toast, engine }
 
       {dirty && (
         <div className="fixed bottom-4 left-1/2 z-40 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-3 rounded-2xl border border-line bg-panel-2/95 px-4 py-3 shadow-2xl backdrop-blur">
-          <span className="text-sm text-zinc-300">Modifications non enregistrées</span>
-          <Button variant="ghost" onClick={() => setD(settings)}>Annuler</Button>
+          <span className="text-sm text-zinc-300">{t("engines.settings.unsaved")}</span>
+          <Button variant="ghost" onClick={() => setD(settings)}>{t("engines.settings.cancel")}</Button>
           <Button variant="primary" onClick={save}>
-            <Save size={15} /> Enregistrer
+            <Save size={15} /> {t("engines.settings.save")}
           </Button>
         </div>
       )}

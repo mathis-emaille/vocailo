@@ -8,6 +8,7 @@ import { Badge, Button, cx, Input, Toggle } from "../components/ui";
 import { Select } from "../components/Select";
 import { Info } from "../components/Tooltip";
 import { useContextMenu } from "../components/ContextMenu";
+import { useT } from "../i18n";
 
 interface Props {
   settings: Settings;
@@ -49,6 +50,7 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
   const [title, setTitle] = useState("");
   const [loadingApps, setLoadingApps] = useState(false);
   const menu = useContextMenu();
+  const t = useT();
 
   const refresh = useCallback(async () => {
     setLoadingApps(true);
@@ -65,8 +67,8 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
 
   useEffect(() => {
     refresh();
-    const t = setInterval(() => api.listAudioApps().then(setApps).catch(() => {}), 4000);
-    return () => clearInterval(t);
+    const iv = setInterval(() => api.listAudioApps().then(setApps).catch(() => {}), 4000);
+    return () => clearInterval(iv);
   }, [refresh]);
 
   // Favoris non détectés (app fermée ou sans session audio) affichés en grisé.
@@ -131,7 +133,7 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
       {/* Héros : bouton d'enregistrement et pistes sélectionnées. */}
       <section className="hero-card relative overflow-hidden rounded-3xl border border-line p-6 sm:p-8">
         <div className="relative flex flex-col items-center gap-6 md:flex-row md:gap-10">
-          <div className="relative grid place-items-center" title={busy ? undefined : ready ? "Démarrer (Entrée)" : "Activez le micro ou choisissez une application"}>
+          <div className="relative grid place-items-center" title={busy ? undefined : ready ? t("record.start") : t("record.needSource")}>
             {ready && <span className="idle-halo absolute inset-0 rounded-full" />}
             <motion.button
               layoutId="rec-button"
@@ -147,7 +149,7 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
           </div>
 
           <div className="w-full min-w-0 flex-1">
-            <Input className="py-2.5 text-base" placeholder="Titre de l'appel" title="Optionnel : la date est utilisée par défaut" value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ready && start()} />
+            <Input className="py-2.5 text-base" placeholder={t("record.titlePlaceholder")} title={t("record.titleHint")} value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ready && start()} />
             <div className="mt-3 flex min-h-8 flex-wrap justify-center gap-2 md:justify-start">
               <AnimatePresence initial={false}>
                 {sources.map((s) => {
@@ -160,10 +162,10 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
                       animate={{ opacity: 1, scale: 1 }}
                       exit={{ opacity: 0, scale: 0.6 }}
                       transition={spring}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel-2/80 px-3 py-1 text-xs text-zinc-200"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel-2/80 px-3 py-1 text-xs text-fg"
                     >
                       <TrackIcon kind={s.kind} exe={s.kind === "app" ? s.exe : null} size={13} />
-                      {s.kind === "mic" ? `Micro (${settings.user_name})` : s.kind === "system" ? "Son du système" : s.name}
+                      {s.kind === "mic" ? t("record.micChip", { name: settings.user_name }) : s.kind === "system" ? t("record.systemSound") : s.name}
                     </motion.span>
                   );
                 })}
@@ -183,7 +185,7 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
               </IconTile>
               <div>
                 <div className="flex items-center gap-1.5 text-sm font-semibold">
-                  Micro <Info>{"Votre voix, enregistrée sur sa propre piste.\nUtilisez un casque pour que le micro ne capte pas vos interlocuteurs."}</Info>
+                  {t("record.mic")} <Info>{t("record.micInfo")}</Info>
                 </div>
               </div>
             </div>
@@ -196,13 +198,13 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
               value={settings.mic_device_id ?? ""}
               onChange={(v) => updateSettings({ ...settings, mic_device_id: v || null })}
               options={[
-                { value: "", label: "Micro par défaut de Windows", hint: defaultMic?.name },
+                { value: "", label: t("record.defaultMic"), hint: defaultMic?.name },
                 ...devices.map((d) => ({ value: d.id, label: d.name.replace(/\s*\(.*\)$/, ""), hint: d.name.match(/\((.*)\)$/)?.[1] })),
               ]}
             />
             {settings.mic_device_id && !micDevice && devices.length > 0 && (
               <p className="mt-2 flex items-center gap-1.5 text-xs text-amber-300">
-                <TriangleAlert size={13} /> Débranché
+                <TriangleAlert size={13} /> {t("record.unplugged")}
               </p>
             )}
           </motion.div>
@@ -217,17 +219,17 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
               </IconTile>
               <div>
                 <div className="flex items-center gap-1.5 text-sm font-semibold">
-                  Applications <Info>{"Le son de chaque application cochée (appel, navigateur, lecteur...) est enregistré sur sa propre piste.\n★ : cochée automatiquement à chaque enregistrement.\nClic droit pour plus d'options."}</Info>
+                  {t("record.apps")} <Info>{t("record.appsInfo")}</Info>
                 </div>
               </div>
             </div>
-            <Button variant="ghost" onClick={refresh} title="Rafraîchir">
+            <Button variant="ghost" onClick={refresh} title={t("record.refresh")}>
               <RefreshCw size={15} className={cx(loadingApps && "animate-spin")} />
             </Button>
           </div>
 
           <motion.div animate={{ opacity: system ? 0.35 : 1 }} className={cx("grid grid-cols-1 gap-2 sm:grid-cols-2", system && "pointer-events-none")}>
-            {rows.length === 0 && <p className="col-span-full py-8 text-center text-sm text-muted" title="Seules les applications qui ouvrent une sortie audio apparaissent">Aucune application audio</p>}
+            {rows.length === 0 && <p className="col-span-full py-8 text-center text-sm text-muted" title={t("record.noAppsHint")}>{t("record.noApps")}</p>}
             <AnimatePresence initial={false}>
               {rows.map((a, i) => {
                 const fav = settings.favorite_apps.includes(a.exe);
@@ -245,10 +247,10 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
                     onClick={() => a.running && togglePick(a.exe)}
                     onContextMenu={(e) =>
                       menu(e, [
-                        { label: on ? "Ne pas enregistrer" : "Enregistrer cette application", icon: <Check size={14} />, disabled: !a.running, onSelect: () => togglePick(a.exe) },
-                        { label: fav ? "Retirer des favoris" : "Ajouter aux favoris", icon: <Star size={14} />, onSelect: () => toggleFav(a.exe) },
+                        { label: on ? t("record.dontRecord") : t("record.recordApp"), icon: <Check size={14} />, disabled: !a.running, onSelect: () => togglePick(a.exe) },
+                        { label: fav ? t("record.unfav") : t("record.fav"), icon: <Star size={14} />, onSelect: () => toggleFav(a.exe) },
                         "separator",
-                        { label: "Rafraîchir la liste", icon: <RefreshCw size={14} />, onSelect: refresh },
+                        { label: t("record.refreshList"), icon: <RefreshCw size={14} />, onSelect: refresh },
                       ])
                     }
                     className={cx(
@@ -257,20 +259,20 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
                       !a.running && "cursor-default",
                     )}
                   >
-                    <div className={cx("relative grid h-9 w-9 shrink-0 place-items-center rounded-lg text-sm font-bold transition-colors", on ? "bg-gradient-to-br from-accent/30 to-accent-2/30 text-white ring-1 ring-accent/60" : "bg-panel-2 text-zinc-300")}>
+                    <div className={cx("relative grid h-9 w-9 shrink-0 place-items-center rounded-lg text-sm font-bold transition-colors", on ? "bg-gradient-to-br from-accent/30 to-accent-2/30 text-fg ring-1 ring-accent/60" : "bg-panel-2 text-zinc-300")}>
                       <AppIcon exe={a.exe} size={24} fallback={a.name.charAt(0).toUpperCase()} className={cx(!a.running && "grayscale")} />
-                      {a.active && <span className="live-dot absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-bg bg-emerald-400" title="Son actif" />}
+                      {a.active && <span className="live-dot absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-bg bg-emerald-400" title={t("record.activeSound")} />}
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm font-medium">{a.name}</div>
-                      <div className="truncate text-[11px] text-muted">{a.running ? a.exe : "fermée"}</div>
+                      <div className="truncate text-[11px] text-muted">{a.running ? a.exe : t("record.closed")}</div>
                     </div>
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
                         toggleFav(a.exe);
                       }}
-                      title={fav ? "Retirer des favoris" : "Favori : cochée automatiquement"}
+                      title={fav ? t("record.unfav") : t("record.favHint")}
                       className={cx("rounded-lg p-1.5 transition hover:bg-panel-2", fav ? "text-amber-300" : "text-zinc-600 opacity-0 group-hover:opacity-100")}
                     >
                       <Star size={15} fill={fav ? "currentColor" : "none"} />
@@ -294,7 +296,7 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
             <Monitor size={18} className="text-muted" />
             <div className="flex-1">
               <div className="flex items-center gap-1.5 text-sm font-medium">
-                Tout le son du PC <Info>{"Solution de secours : capture tout ce que vous entendez, sur une seule piste. Remplace la sélection d'applications."}</Info>
+                {t("record.allSound")} <Info>{t("record.allSoundInfo")}</Info>
               </div>
             </div>
             <Toggle checked={system} onChange={setSystem} />
@@ -334,6 +336,7 @@ function IconTile({ on, tone, children }: { on: boolean; tone: "violet" | "pink"
 /* ───────────────────────── Enregistrement ───────────────────────── */
 
 function Recording({ status, setStatus, toast, onStopped, busy, setBusy }: Props & { status: RecordStatus; busy: boolean; setBusy: (b: boolean) => void }) {
+  const t = useT();
   const stop = async () => {
     setBusy(true);
     try {
@@ -348,7 +351,7 @@ function Recording({ status, setStatus, toast, onStopped, busy, setBusy }: Props
     }
   };
 
-  const peak = Math.max(0, ...status.tracks.map((t) => level01(t.level)));
+  const peak = Math.max(0, ...status.tracks.map((tr) => level01(tr.level)));
 
   return (
     <motion.div
@@ -370,24 +373,24 @@ function Recording({ status, setStatus, toast, onStopped, busy, setBusy }: Props
       <Timer seconds={status.elapsed} />
 
       <div className="mt-8 w-full space-y-3 sm:mt-10">
-        {status.tracks.map((t, i) => (
+        {status.tracks.map((tr, i) => (
           <motion.div
-            key={t.id}
+            key={tr.id}
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ ...spring, delay: 0.25 + i * 0.07 }}
             className="rounded-2xl border border-line bg-panel/70 px-5 py-4 backdrop-blur"
           >
             <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
-              <TrackIcon kind={t.kind} exe={t.exe} size={18} />
-              <span className="font-medium">{t.label}</span>
-              {t.error && (
+              <TrackIcon kind={tr.kind} exe={tr.exe} size={18} />
+              <span className="font-medium">{tr.label}</span>
+              {tr.error && (
                 <span className="flex items-center gap-1 text-xs text-amber-300 sm:ml-auto">
-                  <TriangleAlert size={14} /> {t.error}
+                  <TriangleAlert size={14} /> {tr.error}
                 </span>
               )}
             </div>
-            <Waveform track={t} />
+            <Waveform track={tr} />
           </motion.div>
         ))}
       </div>
@@ -408,7 +411,7 @@ function Recording({ status, setStatus, toast, onStopped, busy, setBusy }: Props
           whileHover={{ scale: 1.06 }}
           whileTap={{ scale: 0.92 }}
           className="relative grid h-24 w-24 place-items-center rounded-full bg-gradient-to-br from-red-500 to-pink-600 text-white shadow-2xl shadow-red-500/40 disabled:opacity-50"
-          title={"Arrêter et enregistrer\nL'audio est écrit en continu : rien n'est perdu en cas de plantage."}
+          title={t("record.stopHint")}
         >
           {busy ? <Loader2 className="animate-spin" size={34} /> : <motion.span layoutId="rec-icon" className="h-8 w-8 rounded-[7px] bg-white" />}
         </motion.button>

@@ -20,6 +20,8 @@ React 19, TypeScript, Tailwind 4 (tokens de thème dans `styles.css`), `motion` 
 | `localEngine.ts`, `components/LocalEngine.tsx` | État du moteur local, choix et téléchargement des modèles |
 | `updater.tsx` | Mises à jour automatiques (bandeau, vérification manuelle) |
 | `windowing.ts` | Passage en mode PIP : taille, toujours au premier plan, effet acrylique Windows (fenêtre `transparent`, classe `html.pip` qui retire le fond) |
+| `theme.ts` | Thème (`dark`, `light`, `blur-dark`, `blur-light`) : attribut `html[data-theme]` et effet acrylique Windows pour les thèmes flous |
+| `i18n/` | Langues de l'interface (fr, en, es, de) : `t()`, `useT()`, `locale()`, textes dans `i18n/strings/` |
 | `splash.ts` + `index.html` | Écran de chargement HTML pur, retiré quand les réglages sont chargés |
 | `windowing.ts` | Passage en mode PIP (taille, toujours au premier plan) |
 
@@ -44,3 +46,31 @@ React 19, TypeScript, Tailwind 4 (tokens de thème dans `styles.css`), `motion` 
   arrondir la valeur avant `setState` ou isoler le rendu avec `memo` (voir `AudioPlayer`).
 - Pas de `localStorage` pour des données importantes : tout réglage persistant va dans `Settings`
   (Rust `settings.rs` + `api.ts`, avec `#[serde(default)]`).
+
+## Thèmes
+
+- Réglage `theme` (`dark` par défaut), modifiable dans Réglages > Apparence ou par le bouton de
+  thème de la barre de titre (menu des 4 thèmes). `App.tsx` appelle `applyTheme` à chaque changement et
+  copie la valeur dans `localStorage`, relue par un script d'`index.html` avant le premier rendu.
+- `styles.css` définit les variables `--c-*` par thème ; les tokens Tailwind (`bg`, `panel`,
+  `panel-2`, `line`, `muted`, `fg`, `accent`, `accent-2`) pointent vers elles.
+- Thèmes clairs : l'échelle `zinc` est inversée et les teintes 100 à 400 des couleurs d'état sont
+  assombries. Les classes `text-zinc-200`, `text-red-300`... restent donc lisibles sans variante.
+- Texte principal : `text-fg`, jamais `text-white`. Voile de survol : `bg-fg/10`, pas `bg-white/10`.
+  `text-white` reste réservé au texte posé sur un aplat saturé (dégradé d'accent, bouton rouge).
+- Thèmes flous : fenêtre `transparent`, fond semi-opaque, `Effect.Acrylic` posé par `theme.ts`.
+  `exitPip` réapplique l'effet du thème au lieu de l'effacer.
+- Verre des thèmes flous (`styles.css`, bloc « Verre ») : les classes `bg-panel*` reçoivent flou,
+  saturation, liseré lumineux et reflet. `.ambient` y ajoute des taches de couleur sous le verre.
+
+## Langues
+
+- Réglage `language` (`fr`, `en`, `es`, `de`). Vide au premier lancement : `App.tsx` y écrit la
+  langue du système (`systemLang()`, anglais par défaut). Le backend lit le même réglage.
+- Un groupe de textes par fichier dans `i18n/strings/`, déclaré avec `defineStrings(fr, { en, es, de })`
+  et ajouté à `groups` dans `i18n/index.ts`. TypeScript refuse une langue à qui il manque une clé.
+- Dans un composant : `const t = useT()` (le composant se redessine au changement de langue).
+  Hors React : `t` importé directement. Variables : `t("cle", { nom })` pour `{nom}`.
+  Pluriel : clé `x` et `x_one`, avec `{ n }`.
+- Dates et nombres : `locale()` pour `Intl` et `toLocaleString`.
+- Aucun texte affiché en dur dans les composants.

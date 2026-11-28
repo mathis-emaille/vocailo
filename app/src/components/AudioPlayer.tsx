@@ -4,6 +4,7 @@ import { FolderOpen, Gauge, Pause, Play, RotateCcw, RotateCw, Volume1, Volume2, 
 import { api, fmtDuration } from "../api";
 import { useContextMenu } from "./ContextMenu";
 import { cx } from "./ui";
+import { useT } from "../i18n";
 
 export interface PlayerHandle {
   /** Se place à `t` secondes et lance la lecture. */
@@ -31,6 +32,7 @@ export default function AudioPlayer({ src, path, regions = [], onTime, onReveal,
   onReveal?: () => void;
   ref?: Ref<PlayerHandle>;
 }) {
+  const t = useT();
   const el = useRef<HTMLAudioElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const [playing, setPlaying] = useState(false);
@@ -143,12 +145,12 @@ export default function AudioPlayer({ src, path, regions = [], onTime, onReveal,
       className="rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
       onContextMenu={(e) =>
         menu(e, [
-          { label: playing ? "Pause" : "Lecture", icon: playing ? <Pause size={14} /> : <Play size={14} />, shortcut: "Espace", onSelect: toggle },
-          { label: "Reculer de 10 s", icon: <RotateCcw size={14} />, shortcut: "Gauche", onSelect: () => jump(-10) },
-          { label: "Avancer de 10 s", icon: <RotateCw size={14} />, shortcut: "Droite", onSelect: () => jump(10) },
+          { label: playing ? t("sessions.ui.pause") : t("sessions.ui.play"), icon: playing ? <Pause size={14} /> : <Play size={14} />, shortcut: t("sessions.ui.key.space"), onSelect: toggle },
+          { label: t("sessions.ui.back10"), icon: <RotateCcw size={14} />, shortcut: t("sessions.ui.key.left"), onSelect: () => jump(-10) },
+          { label: t("sessions.ui.forward10"), icon: <RotateCw size={14} />, shortcut: t("sessions.ui.key.right"), onSelect: () => jump(10) },
           "separator",
-          ...SPEEDS.map((s) => ({ label: `Vitesse ×${s}`, icon: s === speed ? <Gauge size={14} /> : undefined, onSelect: () => setSpeed(s) })),
-          ...(onReveal ? ["separator" as const, { label: "Afficher dans l'explorateur", icon: <FolderOpen size={14} />, onSelect: onReveal }] : []),
+          ...SPEEDS.map((s) => ({ label: t("sessions.ui.speed", { s }), icon: s === speed ? <Gauge size={14} /> : undefined, onSelect: () => setSpeed(s) })),
+          ...(onReveal ? ["separator" as const, { label: t("sessions.ui.reveal"), icon: <FolderOpen size={14} />, onSelect: onReveal }] : []),
         ])
       }
     >
@@ -190,7 +192,7 @@ export default function AudioPlayer({ src, path, regions = [], onTime, onReveal,
             ))}
         </div>
         {/* Tête de lecture */}
-        <span className="pointer-events-none absolute -top-1 bottom-0 w-0.5 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.6)]" style={{ left: `${progress * 100}%` }} />
+        <span className="pointer-events-none absolute -top-1 bottom-0 w-0.5 rounded-full bg-fg shadow-[0_0_8px_var(--color-fg)]" style={{ left: `${progress * 100}%` }} />
         {/* Survol : temps et locuteur */}
         <AnimatePresence>
           {hover !== null && duration > 0 && (
@@ -215,13 +217,13 @@ export default function AudioPlayer({ src, path, regions = [], onTime, onReveal,
 
       {/* Commandes */}
       <div className="mt-3 flex items-center gap-1.5">
-        <button onClick={() => jump(-10)} title="Reculer de 10 s (flèche gauche)" className="grid h-9 w-9 place-items-center rounded-lg text-muted transition hover:bg-panel-2 hover:text-zinc-100">
+        <button onClick={() => jump(-10)} title={t("sessions.ui.back10Title")} className="grid h-9 w-9 place-items-center rounded-lg text-muted transition hover:bg-panel-2 hover:text-zinc-100">
           <RotateCcw size={16} />
         </button>
         <motion.button
           onClick={toggle}
           whileTap={{ scale: 0.9 }}
-          title={playing ? "Pause (Espace)" : "Lecture (Espace)"}
+          title={playing ? t("sessions.ui.pauseTitle") : t("sessions.ui.playTitle")}
           className="grid h-11 w-11 place-items-center rounded-full bg-gradient-to-br from-accent to-accent-2 text-white shadow-lg shadow-accent/25 transition hover:brightness-110"
         >
           <AnimatePresence mode="popLayout" initial={false}>
@@ -230,7 +232,7 @@ export default function AudioPlayer({ src, path, regions = [], onTime, onReveal,
             </motion.span>
           </AnimatePresence>
         </motion.button>
-        <button onClick={() => jump(10)} title="Avancer de 10 s (flèche droite)" className="grid h-9 w-9 place-items-center rounded-lg text-muted transition hover:bg-panel-2 hover:text-zinc-100">
+        <button onClick={() => jump(10)} title={t("sessions.ui.forward10Title")} className="grid h-9 w-9 place-items-center rounded-lg text-muted transition hover:bg-panel-2 hover:text-zinc-100">
           <RotateCw size={16} />
         </button>
 
@@ -241,13 +243,13 @@ export default function AudioPlayer({ src, path, regions = [], onTime, onReveal,
         <div className="ml-auto flex items-center gap-1">
           <button
             onClick={() => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length])}
-            title="Vitesse de lecture"
+            title={t("sessions.ui.speedTitle")}
             className={cx("h-8 min-w-12 rounded-lg px-2 font-mono text-xs transition hover:bg-panel-2", speed === 1 ? "text-muted" : "bg-accent/15 text-violet-200")}
           >
             ×{speed}
           </button>
           <div className="group/vol flex items-center">
-            <button onClick={() => setMuted((m) => !m)} title={muted ? "Rétablir le son (M)" : "Couper le son (M)"} className="grid h-8 w-8 place-items-center rounded-lg text-muted transition hover:bg-panel-2 hover:text-zinc-100">
+            <button onClick={() => setMuted((m) => !m)} title={muted ? t("sessions.ui.unmute") : t("sessions.ui.mute")} className="grid h-8 w-8 place-items-center rounded-lg text-muted transition hover:bg-panel-2 hover:text-zinc-100">
               <VolIcon size={16} />
             </button>
             <input
@@ -260,12 +262,12 @@ export default function AudioPlayer({ src, path, regions = [], onTime, onReveal,
                 setVolume(+e.target.value);
                 setMuted(false);
               }}
-              title="Volume"
+              title={t("sessions.ui.volume")}
               className="volume w-0 opacity-0 transition-all duration-200 group-hover/vol:w-20 group-hover/vol:opacity-100"
             />
           </div>
           {onReveal && (
-            <button onClick={onReveal} title="Afficher le MP3 dans l'explorateur" className="grid h-8 w-8 place-items-center rounded-lg text-muted transition hover:bg-panel-2 hover:text-zinc-100">
+            <button onClick={onReveal} title={t("sessions.ui.revealMp3")} className="grid h-8 w-8 place-items-center rounded-lg text-muted transition hover:bg-panel-2 hover:text-zinc-100">
               <FolderOpen size={16} />
             </button>
           )}

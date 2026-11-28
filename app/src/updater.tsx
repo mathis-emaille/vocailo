@@ -5,6 +5,7 @@ import { relaunch } from "@tauri-apps/plugin-process";
 import { ArrowUpCircle, Loader2, RefreshCw, X } from "lucide-react";
 import { errMsg } from "./api";
 import { Button, ProgressBar } from "./components/ui";
+import { t, useT } from "./i18n";
 
 const EVERY = 6 * 3600 * 1000;
 
@@ -33,9 +34,9 @@ export function useUpdater(toast: (t: string, kind?: "error" | "info") => void):
       try {
         const u = await check();
         if (u && (manual || u.version !== dismissed.current)) setUpdate(u);
-        else if (manual) toast("Vocailo est à jour", "info");
+        else if (manual) toast(t("engines.update.upToDate"), "info");
       } catch (e) {
-        if (manual) toast(`Vérification des mises à jour impossible : ${errMsg(e)}`);
+        if (manual) toast(t("engines.update.checkFailed", { error: errMsg(e) }));
         else console.warn("updater", e);
       } finally {
         setChecking(false);
@@ -48,10 +49,10 @@ export function useUpdater(toast: (t: string, kind?: "error" | "info") => void):
     getVersion().then(setVersion);
     if (import.meta.env.DEV) return;
     const first = setTimeout(() => run(), 5000);
-    const t = setInterval(() => run(), EVERY);
+    const timer = setInterval(() => run(), EVERY);
     return () => {
       clearTimeout(first);
-      clearInterval(t);
+      clearInterval(timer);
     };
   }, [run]);
 
@@ -71,7 +72,7 @@ export function useUpdater(toast: (t: string, kind?: "error" | "info") => void):
       await relaunch();
     } catch (e) {
       setProgress(null);
-      toast(`Mise à jour échouée : ${errMsg(e)}`);
+      toast(t("engines.update.failed", { error: errMsg(e) }));
     }
   };
 
@@ -91,12 +92,13 @@ export function useUpdater(toast: (t: string, kind?: "error" | "info") => void):
 
 /** Bandeau affiché quand une nouvelle version est disponible. */
 export function UpdateBanner({ u, recording }: { u: Updater; recording: boolean }) {
+  const t = useT();
   if (!u.update) return null;
   return (
     <div className="flex flex-wrap items-center gap-3 border-b border-violet-500/20 bg-violet-500/10 px-4 py-3 text-sm text-violet-100 sm:px-6">
       <ArrowUpCircle size={18} className="shrink-0" />
       <span className="flex-1">
-        <span title={u.version ? `Version actuelle : ${u.version}` : undefined}>Version {u.update.version} disponible</span>
+        <span title={u.version ? t("engines.update.current", { v: u.version }) : undefined}>{t("engines.update.available", { v: u.update.version })}</span>
       </span>
       {u.progress !== null ? (
         <div className="w-40">
@@ -104,12 +106,12 @@ export function UpdateBanner({ u, recording }: { u: Updater; recording: boolean 
         </div>
       ) : (
         <>
-          <span title={recording ? "Disponible après l'enregistrement" : "L'application redémarre"}>
+          <span title={recording ? t("engines.update.afterRecording") : t("engines.update.restarts")}>
             <Button variant="primary" onClick={u.install} disabled={recording}>
-              Mettre à jour
+              {t("engines.update.install")}
             </Button>
           </span>
-          <button onClick={u.dismiss} title="Plus tard" className="opacity-60 hover:opacity-100">
+          <button onClick={u.dismiss} title={t("engines.update.later")} className="opacity-60 hover:opacity-100">
             <X size={16} />
           </button>
         </>
@@ -120,15 +122,16 @@ export function UpdateBanner({ u, recording }: { u: Updater; recording: boolean 
 
 /** Version et bouton de vérification manuelle (barre latérale). */
 export function VersionLine({ u }: { u: Updater }) {
+  const t = useT();
   return (
     <button
       onClick={() => u.check(true)}
       disabled={u.checking}
-      title="Rechercher les mises à jour"
-      className="flex items-center gap-1.5 text-[11px] text-muted hover:text-zinc-200"
+      title={t("engines.update.check")}
+      className="flex items-center gap-1.5 text-[11px] text-muted hover:text-fg"
     >
       {u.checking ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />}
-      Version {u.version}
+      {t("engines.update.version", { v: u.version })}
     </button>
   );
 }

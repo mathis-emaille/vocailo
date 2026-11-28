@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, DownloadProgress, errMsg, LocalModel, LocalStatus } from "./api";
+import { t } from "./i18n";
 
 export interface LocalEngine {
   status: LocalStatus | null;
@@ -30,8 +31,10 @@ export function useLocalEngine(toast: (t: string, kind?: "error" | "info") => vo
       if (p.done || p.error) {
         setProgress(null);
         refresh();
-        if (p.error) toast(p.error === "Téléchargement annulé" ? p.error : `Téléchargement échoué : ${p.error}`, p.error === "Téléchargement annulé" ? "info" : "error");
-        else toast("Modèle prêt : la transcription locale est disponible", "info");
+        // Le backend signale l'annulation par le code stable "cancelled".
+        const cancelled = p.error === "cancelled";
+        if (p.error) toast(cancelled ? t("engines.downloadCancelled") : t("engines.downloadFailed", { error: p.error }), cancelled ? "info" : "error");
+        else toast(t("engines.modelReady"), "info");
       } else {
         setProgress({ id: p.id, received: p.received, total: p.total });
       }

@@ -6,6 +6,7 @@ import { api, errMsg, fmtDuration, RecordStatus, Settings, SourceSpec } from "..
 import { afterStartSound, sfx } from "../sfx";
 import { cx } from "../components/ui";
 import type { Jobs } from "../App";
+import { locale, useT } from "../i18n";
 
 interface Props {
   settings: Settings;
@@ -19,6 +20,7 @@ interface Props {
 
 /** Mini-lecteur flottant : chrono, niveaux, démarrer / arrêter. Toute la surface déplace la fenêtre. */
 export default function PipView({ settings, status, setStatus, jobs, onExit, onStopped, toast }: Props) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const [sources, setSources] = useState<SourceSpec[]>([]);
 
@@ -36,8 +38,8 @@ export default function PipView({ settings, status, setStatus, jobs, onExit, onS
         })
         .catch(() => {});
     load();
-    const t = setInterval(load, 4000);
-    return () => clearInterval(t);
+    const iv = setInterval(load, 4000);
+    return () => clearInterval(iv);
   }, [status === null, settings.mic_enabled, settings.mic_device_id, settings.favorite_apps]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const start = async () => {
@@ -72,12 +74,12 @@ export default function PipView({ settings, status, setStatus, jobs, onExit, onS
   const tjob = Object.values(jobs.transcribe)[0];
   const fjob = Object.values(jobs.finalize).find((p) => p < 1);
 
-  const peak = status ? Math.max(0, ...status.tracks.map((t) => Math.min(1, t.level * 3))) : 0;
+  const peak = status ? Math.max(0, ...status.tracks.map((tr) => Math.min(1, tr.level * 3))) : 0;
   const ready = !busy && sources.length > 0;
 
   return (
-    <div data-tauri-drag-region className="pip-card relative flex h-full items-center gap-2.5 overflow-hidden border border-white/10 pl-2 pr-1.5">
-      <div className="relative grid h-9 w-9 shrink-0 place-items-center" title={status ? "Arrêter et enregistrer" : ready ? "Démarrer (micro + favoris)" : "Aucune source : ajoutez une appli en favori"}>
+    <div data-tauri-drag-region className="pip-card relative flex h-full items-center gap-2.5 overflow-hidden border border-fg/10 pl-2 pr-1.5">
+      <div className="relative grid h-9 w-9 shrink-0 place-items-center" title={status ? t("record.stop") : ready ? t("record.pipStart") : t("record.pipNoSourceHint")}>
         {status && (
           <motion.span
             className="absolute inset-0.5 rounded-full bg-red-500/40 blur-[5px]"
@@ -111,14 +113,14 @@ export default function PipView({ settings, status, setStatus, jobs, onExit, onS
             <span className="font-mono text-sm tabular-nums leading-none">{fmtDuration(status.elapsed)}</span>
           </div>
           <div data-tauri-drag-region className="pointer-events-none flex min-w-0 flex-1 items-center justify-end gap-2">
-            {status.tracks.slice(0, 4).map((t) => {
-              const db = t.level > 0 ? 20 * Math.log10(t.level) : -60;
+            {status.tracks.slice(0, 4).map((tr) => {
+              const db = tr.level > 0 ? 20 * Math.log10(tr.level) : -60;
               const pct = Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
               return (
-                <div key={t.id} title={t.label} className="flex min-w-0 items-center gap-1 text-muted">
-                  <TrackIcon kind={t.kind} exe={t.exe} size={11} className="text-current" />
-                  <div className="h-1 w-8 overflow-hidden rounded-full bg-white/10">
-                    <div className={cx("h-full rounded-full transition-[width] duration-75", t.error ? "bg-amber-400" : "bg-gradient-to-r from-accent to-accent-2")} style={{ width: `${pct}%` }} />
+                <div key={tr.id} title={tr.label} className="flex min-w-0 items-center gap-1 text-muted">
+                  <TrackIcon kind={tr.kind} exe={tr.exe} size={11} className="text-current" />
+                  <div className="h-1 w-8 overflow-hidden rounded-full bg-fg/10">
+                    <div className={cx("h-full rounded-full transition-[width] duration-75", tr.error ? "bg-amber-400" : "bg-gradient-to-r from-accent to-accent-2")} style={{ width: `${pct}%` }} />
                   </div>
                 </div>
               );
@@ -130,19 +132,19 @@ export default function PipView({ settings, status, setStatus, jobs, onExit, onS
           {tjob ? (
             <>
               <Sparkles size={11} className="shrink-0 text-violet-300" />
-              <span className="truncate">{Math.round(tjob.progress * 100)} % · {tjob.stage}</span>
+              <span className="truncate">{new Intl.NumberFormat(locale(), { style: "percent" }).format(tjob.progress)} · {tjob.stage}</span>
             </>
           ) : fjob !== undefined ? (
-            <span className="truncate text-muted">Encodage...</span>
+            <span className="truncate text-muted">{t("record.encoding")}</span>
           ) : (
             <span className="truncate text-muted">
-              {sources.length ? sources.map((s) => (s.kind === "mic" ? settings.user_name : s.kind === "app" ? s.name : "Système")).join(" + ") : "Aucune source"}
+              {sources.length ? sources.map((s) => (s.kind === "mic" ? settings.user_name : s.kind === "app" ? s.name : t("record.system"))).join(" + ") : t("record.noSource")}
             </span>
           )}
         </div>
       )}
 
-      <button onClick={onExit} title="Revenir à la fenêtre complète" className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted transition hover:bg-white/10 hover:text-zinc-100">
+      <button onClick={onExit} title={t("record.backToFull")} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted transition hover:bg-fg/10 hover:text-fg">
         <Maximize2 size={13} />
       </button>
     </div>

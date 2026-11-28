@@ -3,13 +3,175 @@
 @theme {
   --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-mono: "Cascadia Code", "Consolas", ui-monospace, monospace;
-  --color-bg: #0b0b10;
-  --color-panel: #13131b;
-  --color-panel-2: #1a1a24;
-  --color-line: #262633;
-  --color-muted: #8b8b9e;
-  --color-accent: #8b5cf6;
-  --color-accent-2: #ec4899;
+  --color-bg: var(--c-bg);
+  --color-panel: var(--c-panel);
+  --color-panel-2: var(--c-panel-2);
+  --color-line: var(--c-line);
+  --color-muted: var(--c-muted);
+  --color-fg: var(--c-fg);
+  --color-accent: var(--c-accent);
+  --color-accent-2: var(--c-accent-2);
+}
+
+/* ── Thèmes ─────────────────────────────────────────────────
+   `html[data-theme]` : dark, light, blur-dark, blur-light (posé par theme.ts).
+   Les tokens ci-dessus pointent vers ces variables. Les thèmes clairs inversent aussi l'échelle
+   `zinc` et assombrissent les teintes claires (100 à 400) des couleurs d'état, pour que les
+   classes existantes (text-zinc-200, text-red-300...) restent lisibles sur fond clair. */
+:root {
+  color-scheme: dark;
+  --c-bg: #0b0b10;
+  --c-panel: #13131b;
+  --c-panel-2: #1a1a24;
+  --c-line: #262633;
+  --c-muted: #8b8b9e;
+  --c-fg: #e8e8f0;
+  --c-accent: #8b5cf6;
+  --c-accent-2: #ec4899;
+  --c-scroll: #2a2a38;
+  /* Fond des cartes à dégradé (hero, PIP). */
+  --c-card-a: rgba(26, 26, 36, 0.85);
+  --c-card-b: rgba(19, 19, 27, 0.85);
+  --c-glow: 1;
+}
+
+html[data-theme="blur-dark"] {
+  --c-bg: rgba(8, 8, 14, 0.3);
+  --c-panel: rgba(255, 255, 255, 0.06);
+  --c-panel-2: rgba(255, 255, 255, 0.1);
+  --c-line: rgba(255, 255, 255, 0.12);
+  --c-muted: #a6a6ba;
+  --c-scroll: rgba(255, 255, 255, 0.18);
+  --c-card-a: rgba(255, 255, 255, 0.1);
+  --c-card-b: rgba(255, 255, 255, 0.04);
+  --glass-hi: rgba(255, 255, 255, 0.16);
+  --glass-edge: rgba(255, 255, 255, 0.07);
+  --glass-shadow: rgba(0, 0, 0, 0.4);
+  --glass-chrome: rgba(255, 255, 255, 0.025);
+  --glass-float: rgba(30, 30, 42, 0.9);
+  --glass-divider: rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme="light"],
+html[data-theme="blur-light"] {
+  color-scheme: light;
+  --c-bg: #f5f5f8;
+  --c-panel: #ffffff;
+  --c-panel-2: #efeff4;
+  --c-line: #dedee7;
+  --c-muted: #6a6a7e;
+  --c-fg: #17171f;
+  --c-accent: #7c3aed;
+  --c-accent-2: #db2777;
+  --c-scroll: #cdcdd8;
+  --c-card-a: rgba(255, 255, 255, 0.9);
+  --c-card-b: rgba(246, 246, 250, 0.9);
+  --c-glow: 0.6;
+
+  --color-zinc-50: #09090b;
+  --color-zinc-100: #18181b;
+  --color-zinc-200: #27272a;
+  --color-zinc-300: #3f3f46;
+  --color-zinc-400: #52525b;
+  --color-zinc-500: #71717a;
+  --color-zinc-600: #a1a1aa;
+  --color-zinc-700: #d4d4d8;
+  --color-zinc-800: #e4e4e7;
+  --color-zinc-900: #f4f4f5;
+  --color-zinc-950: #fafafa;
+
+  --color-red-100: #7f1d1d;
+  --color-red-200: #991b1b;
+  --color-red-300: #b91c1c;
+  --color-red-400: #dc2626;
+  --color-red-950: #fef2f2;
+  --color-amber-200: #92400e;
+  --color-amber-300: #b45309;
+  --color-amber-400: #d97706;
+  --color-emerald-100: #064e3b;
+  --color-emerald-300: #047857;
+  --color-emerald-400: #059669;
+  --color-emerald-950: #ecfdf5;
+  --color-violet-100: #4c1d95;
+  --color-violet-200: #5b21b6;
+  --color-violet-300: #6d28d9;
+  --color-violet-400: #7c3aed;
+  --color-pink-300: #be185d;
+  --color-pink-400: #db2777;
+  --color-sky-300: #0369a1;
+  --color-teal-300: #0f766e;
+  --color-orange-300: #c2410c;
+  --color-fuchsia-300: #a21caf;
+}
+
+html[data-theme="blur-light"] {
+  --c-bg: rgba(255, 255, 255, 0.5);
+  --c-panel: rgba(255, 255, 255, 0.55);
+  --c-panel-2: rgba(255, 255, 255, 0.6);
+  --c-line: rgba(0, 0, 0, 0.07);
+  --c-card-a: rgba(255, 255, 255, 0.6);
+  --c-card-b: rgba(255, 255, 255, 0.45);
+  --glass-hi: rgba(255, 255, 255, 0.9);
+  --glass-edge: rgba(0, 0, 0, 0.05);
+  --glass-shadow: rgba(30, 30, 60, 0.12);
+  --glass-chrome: rgba(255, 255, 255, 0.2);
+  --glass-float: rgba(252, 252, 255, 0.92);
+  --glass-divider: rgba(0, 0, 0, 0.06);
+}
+
+/* ── Verre (thèmes flous) ─────────────────────────────────────
+   Façon « liquid glass » : aplats translucides floutés, liseré fin, ombre douce, chrome discret.
+   Les classes de fond existantes portent l'effet, aucun
+   composant n'a besoin de variante. Les taches de couleur de .ambient donnent de la matière
+   à réfracter sous le verre. */
+/* Surfaces : aplat translucide, liseré fin, ombre douce. Pas de dégradé vertical (rendu daté). */
+html[data-theme^="blur"] :is(.bg-panel, .bg-panel\/95, .bg-panel-2\/95) {
+  backdrop-filter: blur(24px) saturate(160%);
+  box-shadow:
+    inset 0 0.5px 0 0 var(--glass-hi),
+    inset 0 0 0 1px var(--glass-edge),
+    0 8px 28px -12px var(--glass-shadow);
+}
+html[data-theme^="blur"] :is(.hero-card, .pip-card) {
+  backdrop-filter: blur(24px) saturate(160%);
+  box-shadow: inset 0 0.5px 0 0 var(--glass-hi), inset 0 0 0 1px var(--glass-edge);
+}
+/* Éléments flottants (listes, menus, confirmations, barre d'enregistrement) : presque opaques,
+   sinon le contenu dessous reste lisible au travers et les options deviennent illisibles. */
+html[data-theme^="blur"] :is(.bg-panel\/95, .bg-panel-2\/95) {
+  background-color: var(--glass-float);
+  backdrop-filter: blur(40px) saturate(180%);
+}
+/* Chrome (barre de titre, barre latérale) : se fond dans la fenêtre, un simple trait la sépare. */
+html[data-theme^="blur"] :is(header.bg-panel\/80, aside.bg-panel\/40) {
+  background-color: var(--glass-chrome);
+  backdrop-filter: none;
+  border-color: var(--glass-divider);
+}
+html[data-theme^="blur"] .border-line {
+  border-color: var(--glass-divider);
+}
+html[data-theme^="blur"] .ambient {
+  opacity: 1;
+  background:
+    radial-gradient(38rem 26rem at 88% -8%, rgba(139, 92, 246, 0.32), transparent 62%),
+    radial-gradient(34rem 24rem at -8% 105%, rgba(236, 72, 153, 0.24), transparent 62%),
+    radial-gradient(30rem 22rem at 45% 55%, rgba(56, 189, 248, 0.12), transparent 65%);
+}
+html[data-theme="blur-light"] .ambient {
+  background:
+    radial-gradient(38rem 26rem at 88% -8%, rgba(139, 92, 246, 0.22), transparent 62%),
+    radial-gradient(34rem 24rem at -8% 105%, rgba(236, 72, 153, 0.16), transparent 62%),
+    radial-gradient(30rem 22rem at 45% 55%, rgba(56, 189, 248, 0.14), transparent 65%);
+}
+
+/* Thèmes flous : la fenêtre est transparente, l'effet acrylique de Windows est derrière. */
+html[data-theme^="blur"],
+html[data-theme^="blur"] body {
+  background: transparent;
+}
+html[data-theme^="blur"] #root {
+  background: var(--c-bg);
 }
 
 html,
@@ -21,7 +183,7 @@ body,
 body {
   margin: 0;
   background: var(--color-bg);
-  color: #e8e8f0;
+  color: var(--color-fg);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   user-select: none;
@@ -35,7 +197,7 @@ html.pip body {
 .pip-card {
   background:
     radial-gradient(10rem 4rem at 0% 50%, rgba(239, 68, 68, 0.18), transparent 70%),
-    linear-gradient(135deg, rgba(26, 26, 36, 0.55), rgba(19, 19, 27, 0.65));
+    linear-gradient(135deg, color-mix(in srgb, var(--c-card-a) 65%, transparent), color-mix(in srgb, var(--c-card-b) 75%, transparent));
 }
 
 input,
@@ -49,7 +211,7 @@ textarea,
   height: 10px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #2a2a38;
+  background: var(--c-scroll);
   border-radius: 10px;
   border: 3px solid transparent;
   background-clip: content-box;
@@ -80,11 +242,11 @@ textarea,
 audio {
   width: 100%;
   height: 40px;
-  color-scheme: dark;
 }
 
 /* ── Ambiance ─────────────────────────────────────────────── */
 .ambient {
+  opacity: var(--c-glow);
   background:
     radial-gradient(60rem 30rem at 85% -10%, rgba(139, 92, 246, 0.13), transparent 60%),
     radial-gradient(50rem 30rem at -10% 110%, rgba(236, 72, 153, 0.08), transparent 60%);
@@ -113,7 +275,7 @@ audio {
 .hero-card {
   background:
     radial-gradient(30rem 16rem at 15% 50%, rgba(239, 68, 68, 0.12), transparent 70%),
-    linear-gradient(135deg, rgba(26, 26, 36, 0.85), rgba(19, 19, 27, 0.85));
+    linear-gradient(135deg, var(--c-card-a), var(--c-card-b));
   backdrop-filter: blur(16px);
 }
 
@@ -164,5 +326,17 @@ input.volume::-webkit-slider-thumb {
   height: 12px;
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.35);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15), 0 0 0 3px rgba(139, 92, 246, 0.35);
+}
+
+/* ---- Couleurs des locuteurs (timeline du lecteur, SessionsView) ----
+   Mêmes teintes que les classes *-300 de PALETTE, plus foncées (-600) dans les thèmes clairs. */
+:root {
+  --spk-0: #c4b5fd; --spk-1: #f9a8d4; --spk-2: #7dd3fc; --spk-3: #6ee7b7;
+  --spk-4: #fcd34d; --spk-5: #fdba74; --spk-6: #5eead4; --spk-7: #f0abfc;
+}
+html[data-theme="light"],
+html[data-theme="blur-light"] {
+  --spk-0: #7c3aed; --spk-1: #db2777; --spk-2: #0284c7; --spk-3: #059669;
+  --spk-4: #d97706; --spk-5: #ea580c; --spk-6: #0d9488; --spk-7: #c026d3;
 }

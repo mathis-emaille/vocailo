@@ -1,3 +1,4 @@
+import { applyWindowEffect } from "./theme";
 import { currentMonitor, Effect, getCurrentWindow, LogicalSize, PhysicalPosition, PhysicalSize } from "@tauri-apps/api/window";
 
 export const MIN_SIZE = { w: 480, h: 400 };
@@ -36,7 +37,7 @@ export async function enterPip() {
 export async function exitPip() {
   const w = getCurrentWindow();
   await w.setAlwaysOnTop(false);
-  await w.clearEffects().catch(() => {});
+  await applyWindowEffect();
   document.documentElement.classList.remove("pip");
   await w.setResizable(true);
   await w.setMinSize(new LogicalSize(MIN_SIZE.w, MIN_SIZE.h));

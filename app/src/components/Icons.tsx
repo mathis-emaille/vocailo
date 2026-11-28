@@ -49,11 +49,11 @@ export function TrackIcon({ kind, exe, size, className }: { kind: string; exe?: 
 
 const BRANDS: Partial<Record<EngineId, SimpleIcon>> = { deepgram: siDeepgram, elevenlabs: siElevenlabs, openai: siOpenai };
 
-/** Couleur de marque, éclaircie si elle disparaîtrait sur le fond sombre (logos noirs). */
+/** Couleur de marque, ou couleur du texte du thème si elle disparaîtrait sur le fond (logos noirs). */
 function brandColor(hex: string) {
   const n = parseInt(hex, 16);
   const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
-  return lum < 0.35 ? "#e8e8f0" : `#${hex}`;
+  return lum < 0.35 ? "var(--color-fg)" : `#${hex}`;
 }
 
 /** Logo officiel du fournisseur (simple-icons), ou icône serveur pour le moteur perso. */

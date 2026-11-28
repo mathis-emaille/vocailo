@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { TriangleAlert } from "lucide-react";
 import { Button } from "./ui";
+import { useT } from "../i18n";
 
 interface Request {
   title: string;
@@ -28,6 +29,7 @@ export function confirm(opts: Omit<Request, "resolve">): Promise<boolean> {
 
 /** À monter une fois à la racine. */
 export function ConfirmHost() {
+  const t = useT();
   const [req, setReq] = useState<Request | null>(null);
 
   useEffect(() => {
@@ -84,16 +86,16 @@ export function ConfirmHost() {
                 </span>
               )}
               <div className="min-w-0">
-                <h2 className="text-sm font-semibold text-zinc-100">{req.title}</h2>
+                <h2 className="text-sm font-semibold text-fg">{req.title}</h2>
                 <div className="mt-1 text-sm text-muted">{req.message}</div>
               </div>
             </div>
             <div className="mt-5 flex justify-end gap-2">
               <Button variant="ghost" onClick={() => close(false)}>
-                Annuler
+                {t("sessions.ui.cancel")}
               </Button>
               <Button variant={req.danger ? "danger" : "primary"} onClick={() => close(true)} autoFocus>
-                {req.confirm ?? "Confirmer"}
+                {req.confirm ?? t("sessions.ui.confirm")}
               </Button>
             </div>
           </motion.div>

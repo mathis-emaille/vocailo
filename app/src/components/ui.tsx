@@ -61,10 +61,10 @@ export function Toggle({ checked, onChange, disabled }: { checked: boolean; onCh
       onClick={() => onChange(!checked)}
       className={cx(
         "relative h-6 w-11 shrink-0 rounded-full transition disabled:opacity-40",
-        checked ? "bg-gradient-to-r from-accent to-accent-2" : "bg-zinc-700",
+        checked ? "bg-gradient-to-r from-accent to-accent-2" : "bg-zinc-700 ring-1 ring-inset ring-black/5",
       )}
     >
-      <span className={cx("absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all", checked ? "left-[22px]" : "left-0.5")} />
+      <span className={cx("absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm shadow-black/40 ring-1 ring-black/10 transition-all", checked ? "left-[22px]" : "left-0.5")} />
     </button>
   );
 }

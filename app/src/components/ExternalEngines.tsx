@@ -3,7 +3,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Check, ChevronDown, ExternalLink, Loader2, Plug, PlugZap, Unplug } from "lucide-react";
 import { EngineLogo } from "./Icons";
-import { api, CloudEngine, EngineId, errMsg, isConnected, Settings } from "../api";
+import { api, CloudEngine, EngineId, engineLabel, errMsg, isConnected, Settings } from "../api";
+import { t, useT } from "../i18n";
 import { useContextMenu } from "./ContextMenu";
 import { Select } from "./Select";
 import { Info } from "./Tooltip";
@@ -13,19 +14,18 @@ type External = Exclude<EngineId, "local">;
 
 interface Provider {
   id: External;
-  label: string;
-  /** Point fort, affiché tant que le moteur n'est pas connecté. */
-  pitch: string;
+  /** Point fort, affiché tant que le moteur n'est pas connecté (traduit à la lecture). */
+  readonly pitch: string;
   /** Page où créer une clé API. */
   keyUrl?: string;
   defaultPrice?: string;
 }
 
 const PROVIDERS: Provider[] = [
-  { id: "remote", label: "Serveur perso", pitch: "Votre machine GPU, service transcriber/" },
-  { id: "deepgram", label: "Deepgram", pitch: "Rapide, très bon en franglais", keyUrl: "https://console.deepgram.com/", defaultPrice: "0.0052" },
-  { id: "elevenlabs", label: "ElevenLabs", pitch: "Scribe, très précis", keyUrl: "https://elevenlabs.io/app/settings/api-keys", defaultPrice: "0.0037" },
-  { id: "openai", label: "OpenAI", pitch: "gpt-4o-transcribe", keyUrl: "https://platform.openai.com/api-keys", defaultPrice: "auto" },
+  { id: "remote", get pitch() { return t("engines.api.pitchRemote"); } },
+  { id: "deepgram", get pitch() { return t("engines.api.pitchDeepgram"); }, keyUrl: "https://console.deepgram.com/", defaultPrice: "0.0052" },
+  { id: "elevenlabs", get pitch() { return t("engines.api.pitchElevenlabs"); }, keyUrl: "https://elevenlabs.io/app/settings/api-keys", defaultPrice: "0.0037" },
+  { id: "openai", pitch: "gpt-4o-transcribe", keyUrl: "https://platform.openai.com/api-keys", defaultPrice: "auto" },
 ];
 
 /** Champs à vider pour déconnecter un moteur. */
@@ -43,13 +43,14 @@ export function ExternalEngines({ settings, updateSettings, toast }: {
   updateSettings: (s: Settings) => Promise<void> | void;
   toast: (t: string, kind?: "error" | "info") => void;
 }) {
+  const t = useT();
   const [open, setOpen] = useState<External | null>(null);
   const menu = useContextMenu();
   const connectedCount = PROVIDERS.filter((p) => isConnected(settings, p.id)).length;
 
   const test = async (id: External) => {
     try {
-      toast(`${PROVIDERS.find((p) => p.id === id)!.label} : ${await api.checkEngine(id)}`, "info");
+      toast(t("engines.api.testResult", { name: engineLabel(id), msg: await api.checkEngine(id) }), "info");
     } catch (e) {
       toast(errMsg(e));
     }
@@ -63,12 +64,12 @@ export function ExternalEngines({ settings, updateSettings, toast }: {
     <Card
       title={
         <>
-          Moteurs externes
-          <Info>{"Facultatif : l'audio est envoyé hors de ce PC.\nLe moteur local reste proposé par défaut à chaque transcription."}</Info>
+          {t("engines.api.title")}
+          <Info>{t("engines.api.info")}</Info>
         </>
       }
       icon={<Plug size={16} className="text-muted" />}
-      actions={connectedCount > 0 ? <Badge tone="green">{connectedCount} connecté{connectedCount > 1 ? "s" : ""}</Badge> : <Badge>optionnel</Badge>}
+      actions={connectedCount > 0 ? <Badge tone="green">{t("engines.api.connectedCount", { n: connectedCount })}</Badge> : <Badge>{t("engines.api.optional")}</Badge>}
     >
       <div className="space-y-2">
         {PROVIDERS.map((p) => {
@@ -80,26 +81,26 @@ export function ExternalEngines({ settings, updateSettings, toast }: {
               className={cx("overflow-hidden rounded-xl border transition", expanded ? "border-accent/50 bg-bg" : "border-line bg-bg hover:border-zinc-600")}
               onContextMenu={(e) =>
                 menu(e, [
-                  { label: on ? "Réglages" : "Connecter", icon: <PlugZap size={14} />, onSelect: () => setOpen(p.id) },
-                  { label: "Tester", icon: <Check size={14} />, disabled: !on, onSelect: () => test(p.id) },
-                  ...(p.keyUrl ? [{ label: "Obtenir une clé", icon: <ExternalLink size={14} />, onSelect: () => openUrl(p.keyUrl!) }] : []),
+                  { label: on ? t("engines.api.settings") : t("engines.api.connect"), icon: <PlugZap size={14} />, onSelect: () => setOpen(p.id) },
+                  { label: t("engines.api.test"), icon: <Check size={14} />, disabled: !on, onSelect: () => test(p.id) },
+                  ...(p.keyUrl ? [{ label: t("engines.api.getKey"), icon: <ExternalLink size={14} />, onSelect: () => openUrl(p.keyUrl!) }] : []),
                   "separator",
-                  { label: "Déconnecter", icon: <Unplug size={14} />, danger: true, disabled: !on, onSelect: () => disconnect(p.id) },
+                  { label: t("engines.api.disconnect"), icon: <Unplug size={14} />, danger: true, disabled: !on, onSelect: () => disconnect(p.id) },
                 ])
               }
             >
               <button onClick={() => setOpen(expanded ? null : p.id)} className="flex w-full items-center gap-3 px-3 py-2.5 text-left">
                 <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-panel-2"><EngineLogo engine={p.id} size={18} /></span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium">{p.label}</span>
+                  <span className="block text-sm font-medium">{engineLabel(p.id)}</span>
                   <span className="block truncate text-xs text-muted">{on ? summary(settings, p) : p.pitch}</span>
                 </span>
                 {on ? (
                   <Badge tone="green">
-                    <Check size={11} /> connecté
+                    <Check size={11} /> {t("engines.api.connected")}
                   </Badge>
                 ) : (
-                  !expanded && <span className="text-xs font-medium text-violet-300">Connecter</span>
+                  !expanded && <span className="text-xs font-medium text-violet-300">{t("engines.api.connect")}</span>
                 )}
                 <ChevronDown size={16} className={cx("shrink-0 text-muted transition", expanded && "rotate-180")} />
               </button>
@@ -120,7 +121,7 @@ export function ExternalEngines({ settings, updateSettings, toast }: {
                           settings={settings}
                           onConnected={async (s, msg) => {
                             await updateSettings(s);
-                            toast(`${p.label} connecté · ${msg}`, "info");
+                            toast(t("engines.api.connectedToast", { name: engineLabel(p.id), msg }), "info");
                             setOpen(null);
                           }}
                         />
@@ -145,6 +146,7 @@ function summary(s: Settings, p: Provider) {
 
 /** Formulaire de connexion : identifiants vérifiés avant d'être enregistrés. */
 function Connect({ p, settings, onConnected }: { p: Provider; settings: Settings; onConnected: (s: Settings, msg: string) => Promise<void> }) {
+  const t = useT();
   const [url, setUrl] = useState(settings.remote_url);
   const [token, setToken] = useState(settings.remote_token);
   const [key, setKey] = useState("");
@@ -176,27 +178,27 @@ function Connect({ p, settings, onConnected }: { p: Provider; settings: Settings
     >
       {p.id === "remote" ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="Adresse" hint="URL du service transcriber/, port 8765 par défaut">
+          <Field label={t("engines.api.address")} hint={t("engines.api.addressHint")}>
             <Input autoFocus value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://192.168.1.20:8765" />
           </Field>
-          <Field label="Jeton" hint="Valeur de TRANSCRIBER_TOKEN dans le .env du serveur">
+          <Field label={t("engines.api.token")} hint={t("engines.api.tokenHint")}>
             <Input type="password" value={token} onChange={(e) => setToken(e.target.value)} />
           </Field>
         </div>
       ) : (
-        <Field label="Clé API" hint="Chiffrée et stockée sur ce PC uniquement">
-          <Input autoFocus type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Collez votre clé" />
+        <Field label={t("engines.api.apiKey")} hint={t("engines.api.apiKeyHint")}>
+          <Input autoFocus type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={t("engines.api.keyPlaceholder")} />
         </Field>
       )}
       {error && <div className="mt-2 text-xs text-red-300">{error}</div>}
       <div className="mt-3 flex items-center gap-2">
         {p.keyUrl && (
           <Button type="button" variant="ghost" onClick={() => openUrl(p.keyUrl!)}>
-            <ExternalLink size={14} /> Obtenir une clé
+            <ExternalLink size={14} /> {t("engines.api.getKey")}
           </Button>
         )}
         <Button type="submit" variant="primary" disabled={!ready || busy} className="ml-auto">
-          {busy ? <Loader2 size={15} className="animate-spin" /> : <PlugZap size={15} />} Connecter
+          {busy ? <Loader2 size={15} className="animate-spin" /> : <PlugZap size={15} />} {t("engines.api.connect")}
         </Button>
       </div>
     </form>
@@ -211,6 +213,7 @@ function Connected({ p, settings, updateSettings, onTest, onDisconnect }: {
   onTest: () => Promise<void>;
   onDisconnect: () => void;
 }) {
+  const t = useT();
   const [testing, setTesting] = useState(false);
   const [models, setModels] = useState<string[]>([]);
   const cloud = p.id !== "remote" ? (p.id as CloudEngine) : null;
@@ -237,7 +240,7 @@ function Connected({ p, settings, updateSettings, onTest, onDisconnect }: {
     <div className="flex flex-wrap items-end gap-3">
       {cloud && (
         <>
-          <Field label="Modèle">
+          <Field label={t("engines.api.model")}>
             <Select
               className="w-56"
               value={model}
@@ -245,7 +248,7 @@ function Connected({ p, settings, updateSettings, onTest, onDisconnect }: {
               options={[...new Set([model, ...models])].filter(Boolean).map((m) => ({ value: m, label: m }))}
             />
           </Field>
-          <Field label="Tarif $/min" hint={"Vide = tarif public par défaut.\nChaque piste est facturée : 30 min sur 2 pistes = 60 min."}>
+          <Field label={t("engines.api.price")} hint={t("engines.api.priceHint")}>
             <Input className="w-28" inputMode="decimal" value={priceText} placeholder={p.defaultPrice} onChange={(e) => setPriceText(e.target.value)} onBlur={savePrice} />
           </Field>
         </>
@@ -260,10 +263,10 @@ function Connected({ p, settings, updateSettings, onTest, onDisconnect }: {
             setTesting(false);
           }}
         >
-          {testing ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} Tester
+          {testing ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} {t("engines.api.test")}
         </Button>
         <Button variant="ghost" onClick={onDisconnect} className="hover:text-red-300">
-          <Unplug size={15} /> Déconnecter
+          <Unplug size={15} /> {t("engines.api.disconnect")}
         </Button>
       </div>
     </div>
