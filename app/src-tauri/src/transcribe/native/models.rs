@@ -163,6 +163,20 @@ pub fn cancel_download() {
 }
 
 /// Télécharge un modèle dans un fichier .part puis le renomme (jamais de fichier tronqué).
+/// Message d'erreur avec ses causes (« error sending request » seul ne dit rien), sans l'URL.
+fn error_chain(e: &reqwest::Error) -> String {
+    let mut out = e.to_string();
+    if let Some(u) = e.url() {
+        out = out.replace(&format!(" ({u})"), "").replace(&format!(" for url ({u})"), "");
+    }
+    let mut src = std::error::Error::source(e);
+    while let Some(s) = src {
+        out.push_str(&format!(" : {s}"));
+        src = s.source();
+    }
+    out
+}
+
 pub async fn download(m: &ModelInfo, progress: impl Fn(u64, u64)) -> Result<PathBuf, String> {
     CANCEL.store(false, Ordering::SeqCst);
     let dest = download_path(m);
@@ -175,16 +189,24 @@ pub async fn download(m: &ModelInfo, progress: impl Fn(u64, u64)) -> Result<Path
         .user_agent("Vocailo")
         .build()
         .map_err(|e| e.to_string())?;
-    let mut resp = client
-        .get(format!("{BASE_URL}{}", m.file))
-        .send()
-        .await
-        .map_err(|e| tr!("Téléchargement impossible : {e}", "Download failed: {e}", "Error en la descarga: {e}", "Download fehlgeschlagen: {e}"))?;
+    // La première requête échoue parfois (connexion TLS, redirection vers le CDN) alors que la
+    // suivante passe : quelques essais avant d'abandonner.
+    let url = format!("{BASE_URL}{}", m.file);
+    let mut attempt = 0;
+    let mut resp = loop {
+        attempt += 1;
+        match client.get(&url).send().await {
+            Ok(r) => break r,
+            Err(e) if attempt < 4 && !CANCEL.load(Ordering::SeqCst) => {
+                eprintln!("téléchargement, essai {attempt} : {}", error_chain(&e));
+                tokio::time::sleep(std::time::Duration::from_millis(800 * attempt)).await;
+            }
+            // Le préfixe « Téléchargement impossible » est ajouté par l'interface.
+            Err(e) => return Err(error_chain(&e)),
+        }
+    };
     if !resp.status().is_success() {
-        return Err({
-            let st = resp.status();
-            tr!("Téléchargement impossible : HTTP {st}", "Download failed: HTTP {st}", "Error en la descarga: HTTP {st}", "Download fehlgeschlagen: HTTP {st}")
-        });
+        return Err(format!("HTTP {}", resp.status()));
     }
     let total = resp.content_length().unwrap_or(m.size_mb * 1024 * 1024);
 
@@ -193,7 +215,10 @@ pub async fn download(m: &ModelInfo, progress: impl Fn(u64, u64)) -> Result<Path
     let mut received = 0u64;
     let mut last = std::time::Instant::now();
     let res: Result<(), String> = async {
-        while let Some(chunk) = resp.chunk().await.map_err(|e| tr!("Connexion interrompue : {e}", "Connection lost: {e}", "Conexión interrumpida: {e}", "Verbindung unterbrochen: {e}"))? {
+        while let Some(chunk) = resp.chunk().await.map_err(|e| {
+            let e = error_chain(&e);
+            tr!("connexion interrompue : {e}", "connection lost: {e}", "conexión interrumpida: {e}", "Verbindung unterbrochen: {e}")
+        })? {
             if CANCEL.load(Ordering::SeqCst) {
                 // Code stable, traduit par l'interface.
                 return Err("cancelled".into());
