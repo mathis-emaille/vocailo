@@ -84,7 +84,8 @@ if (offline) {
 }
 
 // 4. Commit, tag, release.
-sh(`git commit -s -am "Chore: release v${version}"`);
+// Rien à commiter si la version était déjà la bonne (première release).
+if (execSync("git status --porcelain").toString().trim()) sh(`git commit -s -am "Chore: release v${version}"`);
 sh(`git tag v${version}`);
 sh("git push --follow-tags");
 sh(`gh release create v${version} --repo ${REPO} --title "Vocailo ${version}" --notes "${notes.replace(/"/g, '\\"')}" ${assets.map((a) => `"${a}"`).join(" ")}`);
