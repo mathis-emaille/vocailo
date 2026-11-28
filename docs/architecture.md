@@ -15,7 +15,7 @@ React (app/src)  --invoke-->  commandes Tauri (lib.rs)  -->  recorder / finalize
 
 | Champ | Rôle |
 |---|---|
-| `settings` | Réglages en mémoire, sauvegardés dans `%APPDATA%\com.vocailo.app\settings.json` |
+| `settings` | Réglages en mémoire, sauvegardés dans `%APPDATA%\com.vocailo.app\settings.json`. Clés API et jeton serveur chiffrés par DPAPI (`dpapi:<hex>`, lisibles seulement par le même compte Windows) ; une ancienne valeur en clair est relue puis chiffrée au prochain enregistrement |
 | `recording` | Enregistrement actif (`ActiveRecording`), un seul à la fois |
 | `busy` | Sessions en cours de finalisation ou de transcription (évite les doublons) |
 | `downloading` | Modèle Whisper en cours de téléchargement |

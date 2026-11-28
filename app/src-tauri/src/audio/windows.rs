@@ -170,8 +170,9 @@ pub fn list_input_devices() -> Result<Vec<InputDevice>, String> {
     Ok(out)
 }
 
-/// Crée un client audio (non initialisé) pour une source.
-fn make_client(spec: &SourceSpec) -> Result<AudioClient, String> {
+/// Crée un client audio (non initialisé) pour une source. `pid` : processus déjà résolu
+/// pour une application.
+fn make_client(spec: &SourceSpec, pid: Option<u32>) -> Result<AudioClient, String> {
     let e = |err: wasapi::WasapiError| err.to_string();
     match spec {
         SourceSpec::Mic { device_id } => {
@@ -189,7 +190,8 @@ fn make_client(spec: &SourceSpec) -> Result<AudioClient, String> {
             dev.get_iaudioclient().map_err(e)
         }
         SourceSpec::App { exe, name } => {
-            let pid = resolve_root_pid(exe)
+            let pid = pid
+                .or_else(|| resolve_root_pid(exe))
                 .ok_or_else(|| format!("{name} n'est pas lancé : impossible de capturer son audio."))?;
             AudioClient::new_application_loopback_client(pid, true)
                 .map_err(|err| format!("Capture de {name} impossible (Windows 10 2004+ requis) : {err}"))
@@ -199,10 +201,10 @@ fn make_client(spec: &SourceSpec) -> Result<AudioClient, String> {
 
 /// Ouvre et initialise le client. On essaie d'abord un buffer de 200 ms (robuste aux
 /// ralentissements), puis la valeur par défaut du moteur audio.
-fn open_client(spec: &SourceSpec, fmt: &WaveFormat) -> Result<AudioClient, String> {
+fn open_client(spec: &SourceSpec, pid: Option<u32>, fmt: &WaveFormat) -> Result<AudioClient, String> {
     let mut last_err = String::new();
     for buf in [2_000_000i64, 0] {
-        let mut client = make_client(spec)?;
+        let mut client = make_client(spec, pid)?;
         let mode = StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: buf };
         match client.initialize_client(fmt, Direction::Capture, mode, None) {
             Ok(()) => return Ok(client),
@@ -212,45 +214,101 @@ fn open_client(spec: &SourceSpec, fmt: &WaveFormat) -> Result<AudioClient, Strin
     Err(format!("Initialisation audio impossible : {last_err}"))
 }
 
+struct Stream {
+    client: AudioClient,
+    event: wasapi::Handle,
+    capture: wasapi::AudioCaptureClient,
+}
+
+impl Stream {
+    fn open(spec: &SourceSpec, pid: Option<u32>) -> Result<Self, String> {
+        // Float 32 bits stéréo 48 kHz ; WASAPI convertit au besoin (autoconvert).
+        let fmt = WaveFormat::new(32, 32, SampleType::Float, SAMPLE_RATE as usize, 2, None);
+        let client = open_client(spec, pid, &fmt)?;
+        let event = client.set_get_eventhandle().map_err(|e| e.to_string())?;
+        let capture = client.get_audiocaptureclient().map_err(|e| e.to_string())?;
+        client.start_stream().map_err(|e| e.to_string())?;
+        Ok(Self { client, event, capture })
+    }
+}
+
+impl Drop for Stream {
+    fn drop(&mut self) {
+        let _ = self.client.stop_stream();
+    }
+}
+
+/// Le processus `pid` existe toujours et porte bien ce nom d'exécutable.
+fn alive(pid: u32, exe: &str) -> bool {
+    process_snapshot().get(&pid).is_some_and(|p| p.exe == exe)
+}
+
+/// Intervalle de surveillance du processus capturé.
+const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// Boucle de capture bloquante. Envoie `Ok(())` sur `ready` une fois le flux démarré.
+///
+/// Pour une application, le process loopback est lié à un pid : si l'application est
+/// fermée puis relancée, l'ancien flux reste muet. On surveille donc le pid et on rouvre
+/// le flux sur la nouvelle instance dès qu'elle apparaît (silence entre les deux).
 pub fn capture_loop(
     spec: &SourceSpec,
     ctx: CaptureCtx,
     ready: Sender<Result<(), String>>,
 ) -> Result<(), String> {
     let _ = initialize_mta();
-    // On demande du float 32 bits stéréo 48 kHz ; WASAPI convertit au besoin (autoconvert).
-    let fmt = WaveFormat::new(32, 32, SampleType::Float, SAMPLE_RATE as usize, 2, None);
-    let setup = (|| -> Result<_, String> {
-        let client = open_client(spec, &fmt)?;
-        let event = client.set_get_eventhandle().map_err(|e| e.to_string())?;
-        let capture = client.get_audiocaptureclient().map_err(|e| e.to_string())?;
-        client.start_stream().map_err(|e| e.to_string())?;
-        Ok((client, event, capture))
-    })();
-    let (client, event, capture) = match setup {
+    let app_exe = match spec {
+        SourceSpec::App { exe, .. } => Some(exe.clone()),
+        _ => None,
+    };
+    let mut pid = app_exe.as_deref().and_then(resolve_root_pid);
+    let mut stream = match Stream::open(spec, pid) {
         Ok(v) => {
             let _ = ready.send(Ok(()));
-            v
+            Some(v)
         }
         Err(err) => {
             let _ = ready.send(Err(err.clone()));
             return Err(err);
         }
     };
+    let mut last_watch = std::time::Instant::now();
 
     let mut queue: VecDeque<u8> = VecDeque::with_capacity(SAMPLE_RATE as usize * 8);
-    let result = loop {
+    loop {
         if ctx.stop.load(Ordering::Relaxed) {
-            break Ok(());
+            return Ok(());
         }
+
+        if let Some(exe) = &app_exe {
+            if last_watch.elapsed() >= WATCH_EVERY {
+                last_watch = std::time::Instant::now();
+                if stream.is_some() && !pid.is_some_and(|p| alive(p, exe)) {
+                    stream = None; // application fermée : on attend son retour
+                    pid = None;
+                }
+                if stream.is_none() {
+                    if let Some(p) = resolve_root_pid(exe) {
+                        if let Ok(s) = Stream::open(spec, Some(p)) {
+                            stream = Some(s);
+                            pid = Some(p);
+                        }
+                    }
+                }
+            }
+        }
+
+        let Some(st) = &stream else {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            continue;
+        };
         // Timeout = pas de son (normal en loopback quand l'app est silencieuse).
-        let _ = event.wait_for_event(100);
+        let _ = st.event.wait_for_event(100);
         let mut err = None;
         loop {
-            match capture.get_next_packet_size() {
+            match st.capture.get_next_packet_size() {
                 Ok(Some(n)) if n > 0 => {
-                    if let Err(e) = capture.read_from_device_to_deque(&mut queue) {
+                    if let Err(e) = st.capture.read_from_device_to_deque(&mut queue) {
                         err = Some(e.to_string());
                         break;
                     }
@@ -275,13 +333,18 @@ pub fn capture_loop(
             queue.clear();
             let at = ctx.started.elapsed().as_secs_f64();
             if ctx.tx.send(Chunk { at, samples }).is_err() {
-                break Ok(());
+                return Ok(());
             }
         }
         if let Some(e) = err {
-            break Err(format!("Flux audio interrompu : {e}"));
+            if app_exe.is_some() {
+                // Flux d'application perdu : on retentera à la prochaine surveillance.
+                queue.clear();
+                stream = None;
+                pid = None;
+                continue;
+            }
+            return Err(format!("Flux audio interrompu : {e}"));
         }
-    };
-    let _ = client.stop_stream();
-    result
+    }
 }

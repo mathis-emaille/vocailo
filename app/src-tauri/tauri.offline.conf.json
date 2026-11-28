@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "resources": {
+      "resources/models/*": "resources/models/",
+      "offline/*": "resources/models/"
+    }
+  }
+}

@@ -5,8 +5,8 @@
 //! - `list_input_devices()` : micros disponibles
 //! - `capture_loop()` : boucle bloquante qui livre de l'audio mono f32 @ 48 kHz
 //!
-//! Seul Windows (WASAPI process loopback) est implémenté pour l'instant ;
-//! macOS (ScreenCaptureKit / Core Audio Taps) et Linux (PipeWire) viendront ensuite.
+//! Windows : WASAPI (process loopback). Linux : PulseAudio / PipeWire via `pactl` et `parec`.
+//! macOS (ScreenCaptureKit / Core Audio Taps) reste à faire.
 
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::AtomicBool;
@@ -18,9 +18,14 @@ mod windows;
 #[cfg(windows)]
 pub use self::windows::{capture_loop, list_apps, list_input_devices};
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use self::linux::{capture_loop, list_apps, list_input_devices};
+
+#[cfg(not(any(windows, target_os = "linux")))]
 mod unsupported;
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub use self::unsupported::{capture_loop, list_apps, list_input_devices};
 
 /// Fréquence d'échantillonnage interne de toutes les pistes.

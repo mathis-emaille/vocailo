@@ -97,8 +97,18 @@ pub fn models_dir() -> PathBuf {
     MODELS_DIR.get().cloned().unwrap_or_else(|| PathBuf::from("models"))
 }
 
-pub fn path_of(m: &ModelInfo) -> PathBuf {
+/// Emplacement du modèle téléchargé (dossier de données de l'utilisateur).
+fn download_path(m: &ModelInfo) -> PathBuf {
     models_dir().join(m.file)
+}
+
+/// Fichier à charger : le modèle téléchargé, sinon celui livré par l'installeur hors ligne.
+pub fn path_of(m: &ModelInfo) -> PathBuf {
+    let p = download_path(m);
+    if p.is_file() {
+        return p;
+    }
+    bundled(m.file).unwrap_or(p)
 }
 
 pub fn installed(m: &ModelInfo) -> bool {
@@ -131,7 +141,7 @@ pub fn cancel_download() {
 /// Télécharge un modèle dans un fichier .part puis le renomme (jamais de fichier tronqué).
 pub async fn download(m: &ModelInfo, progress: impl Fn(u64, u64)) -> Result<PathBuf, String> {
     CANCEL.store(false, Ordering::SeqCst);
-    let dest = path_of(m);
+    let dest = download_path(m);
     let dir = dest.parent().unwrap().to_path_buf();
     tokio::fs::create_dir_all(&dir).await.map_err(|e| e.to_string())?;
     let part = dir.join(format!("{}.part", m.file));
@@ -185,8 +195,9 @@ pub async fn download(m: &ModelInfo, progress: impl Fn(u64, u64)) -> Result<Path
     Ok(dest)
 }
 
+/// Supprime le modèle téléchargé. Celui de l'installeur hors ligne reste en place.
 pub fn delete(m: &ModelInfo) -> Result<(), String> {
-    let p = path_of(m);
+    let p = download_path(m);
     if p.exists() {
         std::fs::remove_file(&p).map_err(|e| e.to_string())?;
     }

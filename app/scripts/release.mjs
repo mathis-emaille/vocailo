@@ -1,19 +1,21 @@
 // Publie une nouvelle version : build signée, release GitHub publique, latest.json pour l'auto-update.
-// Usage (depuis app/, sous Windows) : npm run release -- 0.2.0 [--cpu] [--notes "Texte"]
+// Usage (depuis app/, sous Windows) : npm run release -- 0.2.0 [--cpu] [--offline] [--notes "Texte"]
 import { execSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { vsenvCommand } from "./vsenv.mjs";
+import { prepareOfflineModel, prepareVulkanLoader } from "./bundle-extras.mjs";
 
 const REPO = "mathis-emaille/vocailo-releases";
 const args = process.argv.slice(2);
 const version = args.find((a) => /^\d+\.\d+\.\d+$/.test(a));
 const cpu = args.includes("--cpu");
+const offline = args.includes("--offline");
 const ni = args.indexOf("--notes");
 const notes = ni >= 0 ? args[ni + 1] : `Vocailo ${version}`;
 if (!version) {
-  console.error("Usage : npm run release -- <x.y.z> [--cpu] [--notes \"...\"]");
+  console.error("Usage : npm run release -- <x.y.z> [--cpu] [--offline] [--notes \"...\"]");
   process.exit(1);
 }
 const sh = (c) => execSync(c, { stdio: "inherit", shell: "cmd.exe" });
@@ -39,14 +41,24 @@ const key = join(homedir(), ".tauri", "vocailo.key");
 if (!existsSync(key)) throw new Error(`Clé de signature introuvable : ${key}`);
 process.env.TAURI_SIGNING_PRIVATE_KEY = readFileSync(key, "utf8");
 process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ??= "";
-sh(cpu ? "npm run tauri build" : vsenvCommand("npm run tauri build -- --features gpu"));
+const build = (extra = "") => {
+  if (cpu) sh(`npm run tauri build -- ${extra}`);
+  else sh(vsenvCommand(`npm run tauri build -- --features gpu --config src-tauri/tauri.gpu.conf.json ${extra}`));
+};
+if (!cpu) prepareVulkanLoader();
+build();
 
-// 3. Manifeste de mise à jour.
+// 3. Manifeste de mise à jour. Les fichiers publiés sont copiés dans release-out/ car
+// l'installeur hors ligne est produit sous le même nom.
 const target = JSON.parse(execSync("cargo metadata --format-version 1 --no-deps", { cwd: "src-tauri" })).target_directory;
 const dir = join(target, "release", "bundle", "nsis");
+const out = join(target, "release-out");
+mkdirSync(out, { recursive: true });
 const exe = `Vocailo_${version}_x64-setup.exe`;
-const sig = readFileSync(join(dir, `${exe}.sig`), "utf8");
-const latest = join(dir, "latest.json");
+copyFileSync(join(dir, exe), join(out, exe));
+copyFileSync(join(dir, `${exe}.sig`), join(out, `${exe}.sig`));
+const sig = readFileSync(join(out, `${exe}.sig`), "utf8");
+const latest = join(out, "latest.json");
 writeFileSync(
   latest,
   JSON.stringify(
@@ -60,10 +72,20 @@ writeFileSync(
     2,
   ),
 );
+const assets = [join(out, exe), join(out, `${exe}.sig`), latest];
+
+// Installeur hors ligne (optionnel) : même app, modèle Turbo inclus. Hors auto-update.
+if (offline) {
+  await prepareOfflineModel();
+  build("--config src-tauri/tauri.offline.conf.json");
+  const offExe = `Vocailo_${version}_x64-offline-setup.exe`;
+  copyFileSync(join(dir, exe), join(out, offExe));
+  assets.push(join(out, offExe));
+}
 
 // 4. Commit, tag, release.
 sh(`git commit -s -am "Chore: release v${version}"`);
 sh(`git tag v${version}`);
 sh("git push --follow-tags");
-sh(`gh release create v${version} --repo ${REPO} --title "Vocailo ${version}" --notes "${notes.replace(/"/g, '\\"')}" "${join(dir, exe)}" "${join(dir, exe)}.sig" "${latest}"`);
+sh(`gh release create v${version} --repo ${REPO} --title "Vocailo ${version}" --notes "${notes.replace(/"/g, '\\"')}" ${assets.map((a) => `"${a}"`).join(" ")}`);
 console.log(`\nv${version} publiée : https://github.com/${REPO}/releases/tag/v${version}`);

@@ -18,20 +18,28 @@
 
 - Dossier de build : `C:\cst` (`[build] target-dir`), car les shaders Vulkan de whisper.cpp dépassent
   la limite de 260 caractères des chemins Windows.
-- Feature cargo `gpu` = `whisper-rs/vulkan`. Le loader `vulkan-1.dll` est fourni par les pilotes
-  graphiques : rien à livrer.
+- Feature cargo `gpu` = `whisper-rs/vulkan`. L'exe lie `vulkan-1.dll` : sans lui il ne démarre pas
+  (VM, machine sans pilote GPU). La release GPU copie donc `System32\vulkan-1.dll` dans
+  `src-tauri/vulkan/` (`scripts/bundle-extras.mjs`) et l'installe à côté de l'exe via
+  `tauri.gpu.conf.json`. Sans GPU, le loader ne trouve aucun périphérique et l'app passe en CPU.
 - L'exe ne dépend que de DLL système : CRT statique partout (voir `docs/gotchas.md`).
 - Installeur NSIS d'environ 36 Mo (modèles ONNX inclus, modèles Whisper téléchargés à l'usage).
+- Installeur hors ligne (`--offline`) : `ggml-large-v3-turbo-q5_0.bin` (547 Mo) téléchargé une fois
+  dans `src-tauri/offline/`, ajouté aux ressources via `tauri.offline.conf.json`. `models::path_of`
+  prend le modèle téléchargé en priorité, sinon celui des ressources. Supprimer le modèle dans
+  l'app ne touche pas celui de l'installeur.
 
 ## Release et mises à jour automatiques
 
-`npm run release -- x.y.z [--notes "..."] [--cpu]` :
+`npm run release -- x.y.z [--notes "..."] [--cpu] [--offline]` :
 1. met la version dans `package.json`, `tauri.conf.json`, `Cargo.toml` ;
 2. build GPU signée avec `%USERPROFILE%\.tauri\vocailo.key` (**à sauvegarder** : sans elle, plus
    aucune mise à jour ne peut être publiée) ;
 3. commit `Chore: release vx.y.z`, tag, push ;
 4. publie l'installeur, sa signature et `latest.json` sur le dépôt **public**
-   `mathis-emaille/vocailo-releases` (le code reste dans le dépôt privé `vocailo`).
+   `mathis-emaille/vocailo-releases` (le code reste dans le dépôt privé `vocailo`). Avec
+   `--offline`, ajoute `Vocailo_x.y.z_x64-offline-setup.exe`, hors auto-update. Fichiers publiés
+   rassemblés dans `<target>/release-out/` car les deux installeurs sortent sous le même nom.
 
 L'app interroge `latest.json` 5 s après le lancement puis toutes les 6 h (jamais en dev), propose la
 mise à jour dans un bandeau, l'installe en mode passif et redémarre. Clé publique : `plugins.updater`

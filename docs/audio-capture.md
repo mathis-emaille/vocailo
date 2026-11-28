@@ -2,8 +2,8 @@
 
 ## Capture (`src-tauri/src/audio/`)
 
-`audio/mod.rs` définit l'interface commune, `windows.rs` l'implémente, `unsupported.rs` sert de
-bouche-trou pour les autres OS.
+`audio/mod.rs` définit l'interface commune. `windows.rs` (WASAPI) et `linux.rs` (PulseAudio /
+PipeWire) l'implémentent, `unsupported.rs` sert de bouche-trou pour macOS.
 
 | Source | Technique WASAPI |
 |---|---|
@@ -14,6 +14,26 @@ bouche-trou pour les autres OS.
 - Sortie de `capture_loop()` : blocs mono f32 à 48 kHz, horodatés.
 - `list_apps()` ne liste que les processus ayant une session audio. Une application silencieuse peut
   donc ne pas apparaître : l'interface affiche les favoris absents en grisé.
+- Relance de l'application : le process loopback est lié à un pid. `capture_loop()` vérifie toutes
+  les 2 s (`WATCH_EVERY`) que le pid existe encore, sinon rouvre le flux sur la nouvelle instance.
+  La piste contient du silence pendant l'absence. Une erreur de flux d'application déclenche aussi
+  une reconnexion au lieu d'arrêter la piste.
+
+### Linux (`linux.rs`)
+
+Passe par `pactl` et `parec` (paquet `pulseaudio-utils`, fonctionne aussi avec `pipewire-pulse`) :
+aucune dépendance de compilation. `parec` sort directement du float mono 48 kHz.
+
+| Source | Commande |
+|---|---|
+| Micro | `parec -d <source>` (`@DEFAULT_SOURCE@` par défaut) |
+| Tout le système | `parec -d @DEFAULT_MONITOR@` |
+| Une application | `parec --monitor-stream=<index du sink-input>` |
+
+- Clé d'application : `application.process.binary` (sans `.exe`), lue dans `pactl -f json list sink-inputs`.
+- Une application avec plusieurs flux (navigateur) : seul le premier flux actif est capturé.
+- Même surveillance toutes les 2 s : si le flux disparaît, on suit le nouveau.
+- Non testé sur une vraie machine Linux (seulement compilé). L'app entière n'a pas encore de build Linux.
 
 ## Enregistrement (`recorder.rs`)
 

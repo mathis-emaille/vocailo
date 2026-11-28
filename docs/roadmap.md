@@ -42,4 +42,7 @@ Voir `ideas.md` pour les pistes futures (bot Discord).
 - [x] UI : « Sur ce PC » par défaut, bouton « Télécharger le modèle et transcrire », carte Réglages (modèles, GPU), autres moteurs repliés.
 - [x] Installeur NSIS ~36 Mo, aucune DLL hors Windows (CRT statique).
 - [ ] Build GPU (`--features gpu`) : nécessite le SDK Vulkan sur la machine de build, à valider sur RTX 3080.
-- [ ] Livrer le loader Vulkan avec l'exe (machines sans pilote GPU).
+- [x] Livrer le loader Vulkan avec l'exe (machines sans pilote GPU).
+- [x] Reconnexion quand l'appli capturée est relancée, clés API chiffrées (DPAPI), installeur hors ligne.
+- [x] Backend de capture Linux (`pactl`/`parec`) : compilé, non testé.
+- [ ] Backend macOS (ScreenCaptureKit / Core Audio Taps).
