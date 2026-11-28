@@ -1,6 +1,6 @@
 // Prépare les fichiers ajoutés à l'installeur par les configurations tauri.gpu.conf.json et
 // tauri.offline.conf.json (non versionnés, copiés dans src-tauri/vulkan et src-tauri/offline).
-import { copyFileSync, createWriteStream, existsSync, mkdirSync, renameSync } from "node:fs";
+import { copyFileSync, createWriteStream, existsSync, mkdirSync, renameSync, chmodSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Readable } from "node:stream";
@@ -14,7 +14,11 @@ export function prepareVulkanLoader() {
   const src = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "vulkan-1.dll");
   if (!existsSync(src)) throw new Error(`Loader Vulkan introuvable : ${src}`);
   mkdirSync(join(ROOT, "vulkan"), { recursive: true });
-  copyFileSync(src, join(ROOT, "vulkan", "vulkan-1.dll"));
+  const dest = join(ROOT, "vulkan", "vulkan-1.dll");
+  // La copie garde l'attribut lecture seule de System32 : la remplacer échouerait sans ça.
+  if (existsSync(dest)) chmodSync(dest, 0o666);
+  copyFileSync(src, dest);
+  chmodSync(dest, 0o666);
 }
 
 // Modèle Whisper embarqué dans l'installeur hors ligne (téléchargé une fois, gardé en cache).
