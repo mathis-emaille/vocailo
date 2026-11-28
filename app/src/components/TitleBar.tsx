@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { AnimatePresence, motion } from "motion/react";
 import { AudioLines, Minus, Square, Copy, X, PictureInPicture2 } from "lucide-react";
 import { fmtDuration, RecordStatus } from "../api";
 import { cx } from "./ui";
@@ -29,12 +30,19 @@ export default function TitleBar({ status, onPip, onClose }: { status: RecordSta
         <span className="text-[13px] font-semibold tracking-tight">Vocailo</span>
       </div>
 
+      <AnimatePresence>
       {status && (
-        <div data-tauri-drag-region className="pointer-events-none ml-4 flex items-center gap-2 rounded-full bg-red-500/15 px-2.5 py-0.5 text-xs font-medium text-red-300">
+        <motion.div
+          initial={{ opacity: 0, scale: 0.7, x: -10 }}
+          animate={{ opacity: 1, scale: 1, x: 0 }}
+          exit={{ opacity: 0, scale: 0.7 }}
+          transition={{ type: "spring", stiffness: 400, damping: 28 }}
+          data-tauri-drag-region className="pointer-events-none ml-4 flex items-center gap-2 rounded-full bg-red-500/15 px-2.5 py-0.5 text-xs font-medium text-red-300">
           <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-400" />
           <span className="font-mono tabular-nums">{fmtDuration(status.elapsed)}</span>
-        </div>
+        </motion.div>
       )}
+      </AnimatePresence>
 
       <div data-tauri-drag-region className="h-full flex-1" />
 

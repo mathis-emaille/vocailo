@@ -72,3 +72,70 @@ audio {
   height: 40px;
   color-scheme: dark;
 }
+
+/* ── Ambiance ─────────────────────────────────────────────── */
+.ambient {
+  background:
+    radial-gradient(60rem 30rem at 85% -10%, rgba(139, 92, 246, 0.13), transparent 60%),
+    radial-gradient(50rem 30rem at -10% 110%, rgba(236, 72, 153, 0.08), transparent 60%);
+  transition: opacity 0.8s ease;
+}
+.ambient::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background:
+    radial-gradient(50rem 28rem at 50% 0%, rgba(239, 68, 68, 0.2), transparent 65%),
+    radial-gradient(40rem 25rem at 50% 110%, rgba(236, 72, 153, 0.12), transparent 60%);
+  transition: opacity 0.8s ease;
+}
+.is-recording .ambient::after {
+  opacity: 1;
+  animation: ambient-breathe 3.2s ease-in-out infinite;
+}
+@keyframes ambient-breathe {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.hero-card {
+  background:
+    radial-gradient(30rem 16rem at 15% 50%, rgba(239, 68, 68, 0.12), transparent 70%),
+    linear-gradient(135deg, rgba(26, 26, 36, 0.85), rgba(19, 19, 27, 0.85));
+  backdrop-filter: blur(16px);
+}
+
+/* Halo au repos autour du bouton d'enregistrement. */
+.idle-halo {
+  animation: idle-halo 2.6s ease-out infinite;
+}
+@keyframes idle-halo {
+  0% {
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.4);
+  }
+  100% {
+    box-shadow: 0 0 0 26px rgba(239, 68, 68, 0);
+  }
+}
+
+.live-dot {
+  animation: live-dot 1.4s ease-in-out infinite;
+}
+@keyframes live-dot {
+  50% {
+    transform: scale(0.7);
+    opacity: 0.6;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

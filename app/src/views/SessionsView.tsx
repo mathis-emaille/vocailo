@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
+import { AnimatePresence, motion } from "motion/react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ChevronLeft, CircleDollarSign, FolderOpen, Trash2, FileText, Copy, Sparkles, Loader2, Pencil, Check, LifeBuoy, Clock, Users, Mic, AppWindow, Monitor, Library } from "lucide-react";
@@ -50,18 +51,26 @@ export default function SessionsView(props: Props) {
             Aucun enregistrement pour l'instant.
           </div>
         )}
-        {sessions.map((s) => (
-          <button
+        <AnimatePresence initial={false}>
+        {sessions.map((s, i) => (
+          <motion.button
             key={s.id}
+            layout
+            initial={{ opacity: 0, x: -12 }}
+            animate={{ opacity: 1, x: 0, transition: { delay: Math.min(i, 10) * 0.03 } }}
+            exit={{ opacity: 0, height: 0, marginBottom: 0 }}
             onClick={() => {
               setSelected(s.id);
               setShowDetail(true);
             }}
             className={cx(
-              "mb-1 w-full rounded-xl px-3 py-3 text-left transition",
-              current?.id === s.id ? "bg-panel-2 ring-1 ring-accent/40" : "hover:bg-panel-2/60",
+              "relative isolate mb-1 w-full rounded-xl px-3 py-3 text-left transition-colors",
+              current?.id !== s.id && "hover:bg-panel-2/60",
             )}
           >
+            {current?.id === s.id && (
+              <motion.span layoutId="session-active" transition={{ type: "spring", stiffness: 500, damping: 40 }} className="absolute inset-0 -z-10 rounded-xl bg-panel-2 ring-1 ring-accent/40" />
+            )}
             <div className="truncate text-sm font-medium">{s.title}</div>
             <div className="mt-1.5 flex items-center gap-2 text-[11px] text-muted">
               <span>{fmtDate(s.created_at)}</span>
@@ -69,11 +78,18 @@ export default function SessionsView(props: Props) {
               <span>{fmtDuration(s.duration_s)}</span>
               <span className="ml-auto">{statusBadge(s, jobs)}</span>
             </div>
-          </button>
+          </motion.button>
         ))}
+        </AnimatePresence>
       </div>
       <div className={cx("min-w-0 flex-1 overflow-y-auto md:block", showDetail ? "block" : "hidden")}>
-        {current ? <Detail key={current.id} s={current} {...props} onBack={() => setShowDetail(false)} /> : null}
+        <AnimatePresence mode="wait" initial={false}>
+          {current ? (
+            <motion.div key={current.id} initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -8 }} transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}>
+              <Detail s={current} {...props} onBack={() => setShowDetail(false)} />
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
       </div>
     </div>
   );

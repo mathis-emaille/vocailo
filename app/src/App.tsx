@@ -1,5 +1,6 @@
 import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { AnimatePresence, motion } from "motion/react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
 import TitleBar from "./components/TitleBar";
@@ -151,9 +152,15 @@ export default function App() {
 
   const toastStack = (
     <div className={cx("pointer-events-none fixed z-50 flex flex-col gap-2", pip ? "inset-x-2 top-2" : "bottom-4 right-4 w-[min(24rem,calc(100vw-2rem))]")}>
+      <AnimatePresence initial={false}>
       {toasts.map((t) => (
-        <div
+        <motion.div
           key={t.id}
+          layout
+          initial={{ opacity: 0, y: 24, scale: 0.95 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, x: 60, transition: { duration: 0.2 } }}
+          transition={{ type: "spring", stiffness: 420, damping: 32 }}
           className={cx(
             "pointer-events-auto flex items-start gap-3 rounded-xl border px-4 py-3 text-sm shadow-2xl backdrop-blur",
             pip && "px-3 py-1.5 text-xs",
@@ -165,8 +172,9 @@ export default function App() {
           <button onClick={() => setToasts((x) => x.filter((y) => y.id !== t.id))} className="opacity-60 hover:opacity-100">
             <X size={pip ? 13 : 16} />
           </button>
-        </div>
+        </motion.div>
       ))}
+      </AnimatePresence>
     </div>
   );
 
@@ -192,10 +200,11 @@ export default function App() {
   }
 
   return (
-    <div className="flex h-full flex-col">
+    <div className={cx("relative flex h-full flex-col", status && "is-recording")}>
+      <div className="ambient pointer-events-none absolute inset-0 -z-0" />
       <TitleBar status={status} onPip={() => togglePip(true)} onClose={closeApp} />
-      <div className="flex min-h-0 flex-1">
-      <aside className="flex w-16 shrink-0 flex-col border-r border-line bg-panel/60 p-2 lg:w-56 lg:p-3">
+      <div className="relative flex min-h-0 flex-1">
+      <aside className="flex w-16 shrink-0 flex-col border-r border-line bg-panel/40 p-2 backdrop-blur-xl lg:w-56 lg:p-3">
         <nav className="mt-2 flex flex-col gap-1">
           {nav.map((n) => (
             <button
@@ -203,10 +212,19 @@ export default function App() {
               onClick={() => setView(n.id)}
               title={n.label}
               className={cx(
-                "relative flex items-center justify-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition lg:justify-start",
-                view === n.id ? "bg-panel-2 text-white shadow-inner" : "text-muted hover:bg-panel-2/60 hover:text-zinc-200",
+                "relative isolate flex items-center justify-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition lg:justify-start",
+                view === n.id ? "text-white" : "text-muted hover:bg-panel-2/60 hover:text-zinc-200",
               )}
             >
+              {view === n.id && (
+                <motion.span
+                  layoutId="nav-active"
+                  transition={{ type: "spring", stiffness: 500, damping: 38 }}
+                  className="absolute inset-0 -z-10 rounded-xl border border-line bg-panel-2"
+                >
+                  <span className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-full bg-gradient-to-b from-accent to-accent-2" />
+                </motion.span>
+              )}
               {n.icon}
               <span className="hidden lg:inline">{n.label}</span>
               {n.id === "record" && status && <span className="absolute right-2 top-2 h-2 w-2 animate-pulse rounded-full bg-red-500 lg:static lg:ml-auto" />}
@@ -222,7 +240,9 @@ export default function App() {
 
       <main className="flex min-w-0 flex-1 flex-col">
         <UpdateBanner u={updater} recording={!!status} />
+        <AnimatePresence>
         {interrupted.length > 0 && (
+          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
           <div className="flex flex-wrap items-center gap-3 border-b border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-200 sm:px-6">
             <LifeBuoy size={18} />
             <span className="flex-1">
@@ -241,8 +261,18 @@ export default function App() {
               Récupérer
             </Button>
           </div>
+          </motion.div>
         )}
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        </AnimatePresence>
+        <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={view}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+          className="min-h-0 flex-1 overflow-y-auto"
+        >
           {settings && view === "record" && (
             <RecordView
               settings={settings}
@@ -274,7 +304,8 @@ export default function App() {
             />
           )}
           {settings && view === "settings" && <SettingsView settings={settings} updateSettings={updateSettings} toast={toast} engine={local} />}
-        </div>
+        </motion.div>
+        </AnimatePresence>
       </main>
 
       </div>
