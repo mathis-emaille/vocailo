@@ -3,6 +3,7 @@ name = "vocailo"
 version = "0.1.0"
 description = "Enregistreur d'appels (micro + applications) avec transcription diarisée"
 edition = "2021"
+license = "AGPL-3.0-only"
 
 [lib]
 name = "vocailo_lib"

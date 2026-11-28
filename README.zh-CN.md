@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/header.svg" alt="Vocailo：多轨录音与转录" width="100%">
+  <img src="docs/assets/header.zh-CN.svg" alt="Vocailo：多轨录音与转录" width="100%">
 </p>
 
 <h1 align="center">Vocailo</h1>
@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mathis-emaille/vocailo-releases/releases/latest">下载</a> ·
+  <a href="https://github.com/mathis-emaille/vocailo/releases/latest">下载</a> ·
   <a href="#功能">功能</a> ·
   <a href="#从源码构建">构建</a> ·
   <a href="docs/">文档</a> ·
@@ -45,7 +45,7 @@
 
 ## 安装
 
-从[最新版本](https://github.com/mathis-emaille/vocailo-releases/releases/latest)下载安装程序。
+从[最新版本](https://github.com/mathis-emaille/vocailo/releases/latest)下载安装程序。
 
 | 文件 | 大小 | 适用 |
 |---|---|---|
@@ -180,3 +180,10 @@ Vocailo 免费且开源。如果它为你节省了时间，欢迎通过 [PayPal]
 [pyannote](https://github.com/pyannote/pyannote-audio) ·
 [Tauri](https://tauri.app) ·
 [LAME](https://lame.sourceforge.io)
+
+## 许可证
+
+Vocailo 采用 [GNU AGPL-3.0](LICENSE) 许可证。你可以使用、修改和分享它。任何分发的修改版本，
+或作为网络服务运行的修改版本，都必须以相同许可证发布并公开源代码。
+
+Vocailo 的名称和标志不在此许可证范围内。

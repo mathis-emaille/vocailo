@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/header.svg" alt="Vocailo: gravação multipista e transcrição" width="100%">
+  <img src="docs/assets/header.pt-BR.svg" alt="Vocailo: gravação multipista e transcrição" width="100%">
 </p>
 
 <h1 align="center">Vocailo</h1>
@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mathis-emaille/vocailo-releases/releases/latest">Baixar</a> ·
+  <a href="https://github.com/mathis-emaille/vocailo/releases/latest">Baixar</a> ·
   <a href="#recursos">Recursos</a> ·
   <a href="#compilar-a-partir-do-código-fonte">Compilar</a> ·
   <a href="docs/">Documentação</a> ·
@@ -53,7 +53,7 @@
 
 ## Instalação
 
-Baixe o instalador na [versão mais recente](https://github.com/mathis-emaille/vocailo-releases/releases/latest).
+Baixe o instalador na [versão mais recente](https://github.com/mathis-emaille/vocailo/releases/latest).
 
 | Arquivo | Tamanho | Para quem |
 |---|---|---|
@@ -203,3 +203,11 @@ desenvolvimento no [PayPal](https://paypal.me/MathisEma). Obrigado!
 [pyannote](https://github.com/pyannote/pyannote-audio) ·
 [Tauri](https://tauri.app) ·
 [LAME](https://lame.sourceforge.io)
+
+## Licença
+
+O Vocailo é licenciado sob a [GNU AGPL-3.0](LICENSE). Você pode usá-lo, modificá-lo e
+compartilhá-lo. Qualquer versão modificada que você distribuir, ou executar como serviço de rede,
+deve ser publicada sob a mesma licença com seu código-fonte.
+
+O nome e o logotipo do Vocailo não são cobertos por esta licença.

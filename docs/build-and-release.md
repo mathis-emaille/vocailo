@@ -36,8 +36,8 @@
 2. build GPU signée avec `%USERPROFILE%\.tauri\vocailo.key` (**à sauvegarder** : sans elle, plus
    aucune mise à jour ne peut être publiée) ;
 3. commit `Chore: release vx.y.z`, tag, push ;
-4. publie l'installeur, sa signature et `latest.json` sur le dépôt **public**
-   `mathis-emaille/vocailo-releases` (le code reste dans le dépôt privé `vocailo`). Avec
+4. publie l'installeur, sa signature et `latest.json` dans les releases du dépôt public
+   `mathis-emaille/vocailo`. Avec
    `--offline`, ajoute `Vocailo_x.y.z_x64-offline-setup.exe`, hors auto-update. Fichiers publiés
    rassemblés dans `<target>/release-out/` car les deux installeurs sortent sous le même nom.
 

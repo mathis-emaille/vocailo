@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mathis-emaille/vocailo-releases/releases/latest">Download</a> ·
+  <a href="https://github.com/mathis-emaille/vocailo/releases/latest">Download</a> ·
   <a href="#features">Features</a> ·
   <a href="#build-from-source">Build</a> ·
   <a href="docs/">Documentation</a> ·
@@ -52,7 +52,7 @@
 
 ## Installation
 
-Download the installer from the [latest release](https://github.com/mathis-emaille/vocailo-releases/releases/latest).
+Download the installer from the [latest release](https://github.com/mathis-emaille/vocailo/releases/latest).
 
 | File | Size | For whom |
 |---|---|---|
@@ -202,3 +202,11 @@ Vocailo is free and open source. If it saves you time, you can support its devel
 [pyannote](https://github.com/pyannote/pyannote-audio) ·
 [Tauri](https://tauri.app) ·
 [LAME](https://lame.sourceforge.io)
+
+## License
+
+Vocailo is licensed under the [GNU AGPL-3.0](LICENSE). You can use, modify and share it. Any
+modified version you distribute, or run as a network service, must be published under the same
+license with its source code.
+
+The Vocailo name and logo are not covered by this license.

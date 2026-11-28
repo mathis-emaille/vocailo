@@ -39,7 +39,7 @@ ouverte : demander plutôt un retour visuel.
 - Installeur local : `node scripts\vsenv.mjs npm run tauri build -- --features gpu`, puis l'exe est dans
   `C:\cst\release\bundle\nsis\`.
 - Release publique : `npm run release -- x.y.z --notes "..."`. Le dépôt doit être propre. Le script
-  versionne, signe, commite, tague, pousse et publie sur `mathis-emaille/vocailo-releases`.
+  versionne, signe, commite, tague, pousse et publie sur `mathis-emaille/vocailo`.
   Publier est visible de tous les utilisateurs : demander confirmation avant.
 
 ## En cas d'échec

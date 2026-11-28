@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/header.svg" alt="Vocailo: Mehrspuraufnahme und Transkription" width="100%">
+  <img src="docs/assets/header.de.svg" alt="Vocailo: Mehrspuraufnahme und Transkription" width="100%">
 </p>
 
 <h1 align="center">Vocailo</h1>
@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mathis-emaille/vocailo-releases/releases/latest">Download</a> ·
+  <a href="https://github.com/mathis-emaille/vocailo/releases/latest">Download</a> ·
   <a href="#funktionen">Funktionen</a> ·
   <a href="#aus-dem-quellcode-bauen">Bauen</a> ·
   <a href="docs/">Dokumentation</a> ·
@@ -54,7 +54,7 @@
 
 ## Installation
 
-Lade das Installationsprogramm aus dem [neuesten Release](https://github.com/mathis-emaille/vocailo-releases/releases/latest) herunter.
+Lade das Installationsprogramm aus dem [neuesten Release](https://github.com/mathis-emaille/vocailo/releases/latest) herunter.
 
 | Datei | Größe | Für wen |
 |---|---|---|
@@ -205,3 +205,11 @@ Vocailo ist kostenlos und Open Source. Wenn es dir Zeit spart, kannst du die Ent
 [pyannote](https://github.com/pyannote/pyannote-audio) ·
 [Tauri](https://tauri.app) ·
 [LAME](https://lame.sourceforge.io)
+
+## Lizenz
+
+Vocailo steht unter der [GNU AGPL-3.0](LICENSE). Du darfst es nutzen, verändern und weitergeben.
+Jede veränderte Version, die du verbreitest oder als Netzwerkdienst betreibst, muss unter derselben
+Lizenz mit ihrem Quellcode veröffentlicht werden.
+
+Der Name und das Logo von Vocailo sind nicht von dieser Lizenz abgedeckt.

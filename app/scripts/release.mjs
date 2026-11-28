@@ -1,4 +1,4 @@
-// Publie une nouvelle version : build signée, release GitHub publique, latest.json pour l'auto-update.
+// Publie une nouvelle version : build signée, release GitHub, latest.json pour l'auto-update.
 // Usage (depuis app/, sous Windows) : npm run release -- 0.2.0 [--cpu] [--offline] [--notes "Texte"]
 import { execSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { vsenvCommand } from "./vsenv.mjs";
 import { prepareOfflineModel, prepareVulkanLoader } from "./bundle-extras.mjs";
 
-const REPO = "mathis-emaille/vocailo-releases";
+const REPO = "mathis-emaille/vocailo";
 const args = process.argv.slice(2);
 const version = args.find((a) => /^\d+\.\d+\.\d+$/.test(a));
 const cpu = args.includes("--cpu");
