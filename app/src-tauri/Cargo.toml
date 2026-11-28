@@ -31,6 +31,7 @@ whisper-rs = "0.16"
 sherpa-rs = { version = "0.6.8", default-features = false, features = ["download-binaries", "static"] }
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+tauri-plugin-global-shortcut = "2"
 
 [target.'cfg(windows)'.dependencies]
 wasapi = "0.27"
@@ -44,6 +45,9 @@ windows = { version = "0.62", features = [
     "Win32_UI_WindowsAndMessaging",
     "Win32_System_Threading",
     "Win32_System_SystemInformation",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_UI_Input_KeyboardAndMouse",
 ] }
 
 [features]

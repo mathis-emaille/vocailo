@@ -53,10 +53,14 @@ fn bitrate(kbps: u32) -> Bitrate {
 }
 
 fn mono_encoder(kbps: u32) -> Result<Encoder, String> {
+    mono_encoder_at(kbps, SAMPLE_RATE)
+}
+
+fn mono_encoder_at(kbps: u32, rate: u32) -> Result<Encoder, String> {
     let e = |err: mp3lame_encoder::BuildError| tr!("Encodeur MP3 : {err}", "MP3 encoder: {err}", "Codificador MP3: {err}", "MP3-Encoder: {err}");
     let mut b = Builder::new().ok_or_else(|| tr!("Impossible de créer l'encodeur MP3", "Could not create the MP3 encoder", "No se pudo crear el codificador MP3", "MP3-Encoder konnte nicht erstellt werden"))?;
     b.set_num_channels(1).map_err(e)?;
-    b.set_sample_rate(SAMPLE_RATE).map_err(e)?;
+    b.set_sample_rate(rate).map_err(e)?;
     b.set_brate(bitrate(kbps)).map_err(e)?;
     b.set_mode(Mode::Mono).map_err(e)?;
     b.set_quality(Quality::Good).map_err(e)?;
@@ -90,6 +94,15 @@ impl Mp3Out {
         self.out.write_all(&self.buf).map_err(|e| e.to_string())?;
         self.out.flush().map_err(|e| e.to_string())
     }
+}
+
+/// Encode de l'audio mono en mémoire dans un MP3 (dictée envoyée à un moteur externe).
+pub fn write_mp3(path: &Path, samples: &[f32], rate: u32, kbps: u32) -> Result<(), String> {
+    let mut out = Mp3Out { enc: mono_encoder_at(kbps, rate)?, out: BufWriter::new(File::create(path).map_err(|e| e.to_string())?), buf: Vec::new() };
+    for c in samples.chunks(rate as usize) {
+        out.write(c)?;
+    }
+    out.finish()
 }
 
 /// Limiteur doux : linéaire jusqu'à 0.8, compression au-delà, jamais > 1.

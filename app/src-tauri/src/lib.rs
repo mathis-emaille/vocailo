@@ -1,6 +1,7 @@
 #[macro_use]
 pub mod l10n;
 pub mod audio;
+pub mod dictation;
 pub mod finalize;
 pub mod icons;
 pub mod recorder;
@@ -31,7 +32,7 @@ pub struct AppState {
 }
 
 impl AppState {
-    fn settings(&self) -> Settings {
+    pub fn settings(&self) -> Settings {
         self.settings.lock().unwrap().clone()
     }
     fn root(&self) -> PathBuf {
@@ -92,10 +93,12 @@ fn get_settings(state: State<AppState>) -> Settings {
 }
 
 #[tauri::command(async)]
-fn save_settings(state: State<AppState>, settings: Settings) -> R<()> {
+fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> R<()> {
     settings.save(&state.settings_path)?;
     l10n::set(l10n::Lang::parse(&settings.language));
     *state.settings.lock().unwrap() = settings;
+    dictation::purge(&app);
+    dictation::register_shortcuts(&app);
     Ok(())
 }
 
@@ -411,6 +414,65 @@ fn get_markdown(state: State<AppState>, id: String) -> R<String> {
     std::fs::read_to_string(dir.join(transcribe::TRANSCRIPT_MD)).map_err(|e| e.to_string())
 }
 
+
+// ------------------------------------------------------------------ dictée
+
+#[tauri::command(async)]
+fn dictation_list(d: State<dictation::Dictation>) -> Vec<dictation::history::Entry> {
+    dictation::history::list(&d.root, &d.current())
+}
+
+#[tauri::command(async)]
+fn dictation_delete(app: AppHandle, d: State<dictation::Dictation>, id: String) -> R<()> {
+    if d.current().contains(&id) {
+        return Err(tr!("Dictée en cours", "Dictation in progress", "Dictado en curso", "Diktat läuft"));
+    }
+    let dir = dictation::history::dir_of(&d.root, &id)?;
+    std::fs::remove_dir_all(dir).map_err(|e| e.to_string())?;
+    let _ = app.emit("dictation-history", ());
+    Ok(())
+}
+
+/// Supprime tout l'historique (sauf la dictée en cours).
+#[tauri::command(async)]
+fn dictation_clear(app: AppHandle, d: State<dictation::Dictation>) -> R<()> {
+    let keep = d.current();
+    for e in dictation::history::list(&d.root, &keep) {
+        if !keep.contains(&e.id) {
+            let _ = std::fs::remove_dir_all(d.root.join(&e.id));
+        }
+    }
+    let _ = app.emit("dictation-history", ());
+    Ok(())
+}
+
+#[tauri::command]
+async fn dictation_retry(app: AppHandle, id: String) -> R<dictation::history::Entry> {
+    blocking(move || dictation::retry(&app, &id)).await
+}
+
+/// Démarre ou termine une dictée depuis l'interface (comme le raccourci bascule).
+#[tauri::command(async)]
+fn dictation_toggle(app: AppHandle) {
+    dictation::toggle(&app);
+}
+
+#[tauri::command(async)]
+fn dictation_cancel(app: AppHandle) {
+    dictation::cancel(&app);
+}
+
+/// Raccourcis refusés par le système ("hold", "toggle").
+#[tauri::command]
+fn dictation_shortcut_conflicts(d: State<dictation::Dictation>) -> Vec<String> {
+    d.conflicts.lock().unwrap().clone()
+}
+
+#[tauri::command(async)]
+fn copy_text(text: String) -> R<()> {
+    dictation::os::set_text(&text)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -418,6 +480,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
             let settings_path = config_dir.join("settings.json");
@@ -444,6 +507,8 @@ pub fn run() {
                 busy: Mutex::new(HashSet::new()),
                 downloading: Mutex::new(None),
             });
+            dictation::init(app.handle(), app.path().app_data_dir()?.join("dictation"));
+            dictation::register_shortcuts(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -472,6 +537,14 @@ pub fn run() {
             delete_model,
             waveform,
             app_icon,
+            dictation_list,
+            dictation_delete,
+            dictation_clear,
+            dictation_retry,
+            dictation_toggle,
+            dictation_shortcut_conflicts,
+            dictation_cancel,
+            copy_text,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Vocailo");

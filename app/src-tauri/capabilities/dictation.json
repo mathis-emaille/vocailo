@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "dictation",
+  "description": "Overlay de dictée : écoute des événements uniquement",
+  "windows": ["dictation"],
+  "permissions": ["core:default"]
+}

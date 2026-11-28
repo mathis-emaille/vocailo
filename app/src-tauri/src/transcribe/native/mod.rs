@@ -93,20 +93,32 @@ pub fn transcribe(s: &Settings, file: &Path, diarize: bool, speakers: Option<u32
     }
     progress(0.02, &tr!("décodage audio", "decoding audio", "decodificando audio", "Audio dekodieren"));
     let audio = chunks::decode_mono_16k(file)?;
+    transcribe_pcm(s, &audio, diarize, speakers, progress)
+}
+
+/// Transcrit de l'audio mono 16 kHz déjà en mémoire (dictée, fichiers décodés).
+pub fn transcribe_pcm(s: &Settings, audio: &[f32], diarize: bool, speakers: Option<u32>, progress: Progress) -> Result<Vec<RawSeg>, String> {
+    let m = resolve_model(s);
+    if !models::installed(m) {
+        return Err({
+            let l = m.label();
+            tr!("Le modèle « {l} » n'est pas téléchargé (Réglages, Transcription locale).", "The \"{l}\" model is not downloaded (Settings, Local transcription).", "El modelo \"{l}\" no está descargado (Ajustes, Transcripción local).", "Das Modell \"{l}\" ist nicht heruntergeladen (Einstellungen, Lokale Transkription).")
+        });
+    }
     let duration = audio.len() as f64 / SR;
 
     let regions = if diarize {
         progress(0.05, &tr!("séparation des voix", "separating voices", "separando voces", "Stimmen trennen"));
-        match diarize_regions(&audio, speakers, &|f| progress(0.05 + 0.3 * f, &tr!("séparation des voix", "separating voices", "separando voces", "Stimmen trennen"))) {
+        match diarize_regions(audio, speakers, &|f| progress(0.05 + 0.3 * f, &tr!("séparation des voix", "separating voices", "separando voces", "Stimmen trennen"))) {
             Ok(r) => r,
             Err(e) => {
                 eprintln!("diarisation indisponible ({e}), repli sur la détection de parole");
-                vad_regions(&audio)?
+                vad_regions(audio)?
             }
         }
     } else {
         progress(0.05, &tr!("détection de la parole", "detecting speech", "detectando voz", "Sprache erkennen"));
-        vad_regions(&audio)?
+        vad_regions(audio)?
     };
     let regions = merge(regions, duration);
     if regions.is_empty() {
@@ -125,7 +137,7 @@ pub fn transcribe(s: &Settings, file: &Path, diarize: bool, speakers: Option<u32
     let mut state = loaded.ctx.create_state().map_err(|e| format!("Whisper : {e}"))?;
     let threads = hardware().threads.clamp(1, 8) as i32;
 
-    let blocks = pack(&regions, &audio);
+    let blocks = pack(&regions, audio);
     let eot = loaded.ctx.token_eot();
     let mut out = Vec::new();
     let mut lang_votes: Vec<(String, f64)> = Vec::new();

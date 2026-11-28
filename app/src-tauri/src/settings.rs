@@ -25,6 +25,25 @@ pub struct Settings {
     /// résolue par l'interface au premier lancement.
     pub language: String,
 
+    /// Dictée : raccourcis globaux actifs.
+    pub dictation_enabled: bool,
+    /// Raccourci à maintenir : écoute tant qu'il est enfoncé, colle au relâchement.
+    pub dictation_hold: String,
+    /// Raccourci bascule : un appui démarre, le suivant transcrit et colle.
+    pub dictation_toggle: String,
+    /// Raccourci à maintenir actif (garde la combinaison même désactivé).
+    pub dictation_hold_on: bool,
+    /// Raccourci bascule actif.
+    pub dictation_toggle_on: bool,
+    /// Durée de conservation de l'historique de dictée, en minutes (0 = toujours).
+    pub dictation_retention_min: u32,
+    /// Remettre le contenu précédent du presse-papiers après le collage.
+    pub dictation_restore_clipboard: bool,
+    /// Moteur de transcription de la dictée (local, remote, deepgram, elevenlabs, openai).
+    pub dictation_engine: String,
+    /// Modèle Whisper local propre à la dictée (vide = celui des appels).
+    pub dictation_local_model: String,
+
     /// Modèle Whisper local : « auto » (choisi selon le matériel) ou un identifiant du catalogue.
     pub local_model: String,
     /// Utiliser le GPU quand il est disponible.
@@ -58,6 +77,15 @@ impl Default for Settings {
             sounds: true,
             theme: "dark".into(),
             language: String::new(),
+            dictation_enabled: true,
+            dictation_hold: "Ctrl+Shift+Space".into(),
+            dictation_toggle: "Ctrl+Alt+Space".into(),
+            dictation_hold_on: true,
+            dictation_toggle_on: true,
+            dictation_retention_min: 3 * 24 * 60,
+            dictation_restore_clipboard: true,
+            dictation_engine: "local".into(),
+            dictation_local_model: String::new(),
             local_model: "auto".into(),
             local_use_gpu: true,
             remote_url: String::new(),

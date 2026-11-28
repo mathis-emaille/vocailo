@@ -115,6 +115,11 @@ async fn transcribe_file(
     }
 }
 
+/// Transcrit une dictée (MP3 mono, une seule voix) avec un moteur externe.
+pub async fn transcribe_dictation(engine: Engine, s: &Settings, file: &Path, seconds: f64) -> Result<Vec<RawSeg>, String> {
+    transcribe_file(engine, s, file, false, None, seconds, &|_, _| {}).await.map(|(r, _)| r)
+}
+
 pub async fn list_models(engine: Engine, s: &Settings) -> Result<Vec<String>, String> {
     cloud::list_models(engine, s).await
 }
