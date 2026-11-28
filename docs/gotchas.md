@@ -1,0 +1,46 @@
+# Pièges connus
+
+Chaque entrée : symptôme, cause, solution. Ajouter ici tout problème qui a coûté du temps.
+
+## Build Windows
+
+**Liens en échec, symboles CRT en double (`/MD` contre `/MT`).** whisper-rs-sys compile en `/MD`,
+sherpa-rs en `/MT`. Solution : CRT statique partout : `+crt-static`, `CMAKE_MSVC_RUNTIME_LIBRARY`,
+`CMAKE_C_FLAGS_RELEASE=/MT` (whisper-rs-sys compile toujours en Release), `/NODEFAULTLIB` des CRT
+dynamiques, `staticVCRuntime: false` dans `tauri.conf.json`. Après un changement : `cargo clean -p whisper-rs-sys`.
+
+**« Debug Assertion Failed » (`debug_heap.cpp`) au lancement en dev.** `sherpa-rs-sys/build.rs` lie
+`msvcrtd` quand `debug_assertions` est actif. Solution : `[profile.dev.build-override] debug-assertions = false`.
+
+**`__imp_EventWriteTransfer` non résolu.** Ajouter `advapi32.lib` aux `rustflags`.
+
+**CMake : générateur « Visual Studio 18 2026 » inconnu.** Utiliser le CMake livré avec VS (variable
+`CMAKE` dans `.cargo/config.toml`).
+
+**Build GPU : « No CMAKE_C_COMPILER could be found » dans `vulkan-shaders-gen`.** Deux causes :
+environnement MSVC absent (lancer via `scripts/vsenv.mjs`) et chemin trop long (d'où `target-dir = C:\cst`).
+
+**`cargo` lancé avec `--manifest-path` depuis `app/` ignore `.cargo/config.toml`.** Lancer cargo
+depuis `src-tauri`.
+
+## Environnement
+
+**`npm install` depuis WSL casse les dépendances natives.** Toujours passer par `cmd.exe`.
+
+**Push SSH impossible depuis WSL.** Utiliser le git Windows : `cmd.exe /c "git push"`.
+
+## Interface
+
+**Fenêtre blanche au démarrage.** Fond natif `backgroundColor` dans `tauri.conf.json` et écran de
+chargement inline dans `index.html`. Les commandes doivent être `(async)` pour ne pas figer la fenêtre.
+
+**Un bouton `disabled` n'affiche pas d'infobulle.** Mettre le `title` sur un élément parent.
+
+## Transcription
+
+**Texte haché et sans ponctuation avec Large v3.** Fusion des segments par locuteur (`MERGE_PAUSE`)
+et `initial_prompt` ponctué. L'amorce étant en français, le comportement sur un appel 100 % anglais
+reste à vérifier.
+
+**Mots coupés entre deux locuteurs.** Rattacher chaque jeton à sa région via `t_dtw`, avec un léger
+biais vers la région précédente (`piece_at`).

@@ -1,0 +1,69 @@
+# Transcription
+
+## Principe (`transcribe/mod.rs`)
+
+Chaque piste est transcrite séparément, puis tout est fusionné par ordre chronologique :
+- **piste micro** : pas de diarisation, le locuteur est l'utilisateur (`user_name`) ;
+- **pistes d'applications ou système** : diarisation (« Intervenant 1 », « Intervenant 2 »...).
+
+Résultat : `transcript.json` (segments, locuteurs renommables) et `transcript.md` (`markdown.rs`).
+
+## Moteurs
+
+| Moteur | Fichier | Remarque |
+|---|---|---|
+| `local` (par défaut) | `native/` | Embarqué dans l'exe, hors ligne, rien à installer |
+| `remote` | `server.rs` | Client du service Python `transcriber/` (serveur GPU) |
+| `deepgram`, `elevenlabs`, `openai` | `cloud.rs` | Clé API de l'utilisateur, coût estimé par `pricing.rs` |
+
+`chunks.rs` découpe une piste en tours de parole pour les modèles cloud sans horodatage, et fournit
+`decode_mono_16k()` (décodage MP3 vers PCM 16 kHz), réutilisé par le moteur local et la forme d'onde.
+
+## Moteur local (`native/`)
+
+Pipeline de `native::transcribe()` :
+1. décodage en mono 16 kHz ;
+2. régions de parole : diarisation sherpa-onnx (segmentation pyannote 3.0 + empreintes WeSpeaker
+   ResNet34), ou Silero VAD si la diarisation est désactivée ou échoue ;
+3. fusion des régions proches d'un même locuteur (`PAD` 0,2 s, écart max 1 s, région max 30 s) ;
+4. **mise en blocs** : les régions sont collées dans des blocs de 28 s au plus, séparées par 1 s de
+   silence. Whisper encode toujours une fenêtre de 30 s : une passe par bloc au lieu d'une par tour,
+   environ 4 fois plus rapide ;
+5. chaque mot est rendu à sa région d'origine grâce aux horodatages DTW (`t_dtw`). Le texte n'est
+   coupé que si le locuteur change ou après une pause de plus de 1,5 s (`MERGE_PAUSE`).
+
+Réglages Whisper (whisper-rs, whisper.cpp) :
+- GPU : beam search 5 ; CPU : greedy `best_of` 5.
+- `initial_prompt` ponctué (`PROMPT`) : sans lui, Large v3 omet ponctuation et majuscules.
+- Pas de flash attention : incompatible avec DTW.
+- Langue : détection automatique par bloc ; un bloc de moins de 4 s reprend la langue dominante.
+- Filtre d'hallucinations (« Sous-titres réalisés par... ») dans `is_hallucination`.
+
+### Modèles (`native/models.rs`)
+
+| Modèle | Taille | Choisi quand |
+|---|---|---|
+| Large v3 | 2,9 Go | GPU dédié avec 6 Go de VRAM ou plus |
+| Large v3 (compressé) | 1,0 Go | GPU dédié avec 3 Go ou plus |
+| Large v3 Turbo | 547 Mo | Autre GPU, ou CPU d'au moins 8 threads avec 8 Go de RAM |
+| Small | 181 Mo | Petites configurations |
+
+- Téléchargés au premier usage depuis `huggingface.co/ggerganov/whisper.cpp` vers
+  `%APPDATA%\com.vocailo.app\models` (fichier `.part` puis renommage, annulable).
+- Les modèles ONNX (VAD, segmentation, empreintes, 33 Mo) sont livrés dans `src-tauri/resources/models`.
+- Détection du matériel (`hardware.rs`) : DXGI (nom, VRAM dédiée ; moins de 1 Go = GPU intégré),
+  threads, RAM. `gpu_build` indique si l'exe a été compilé avec Vulkan.
+
+### Tester sans interface
+
+```
+cargo run --release --features gpu --example native_smoke -- %APPDATA%\com.vocailo.app\models <piste.mp3> [diarize]
+```
+
+Repère de performance (piste de 23 s) : environ 37 s sur CPU (Turbo), 8 s sur RTX 3080 (Large v3).
+
+## Service distant (`transcriber/`)
+
+FastAPI + transformers (Whisper) + pyannote, conteneurs CUDA et ROCm. Facultatif : sert à déporter la
+transcription sur un serveur. Le pipeline transformers exige `num_beams=1` et pas de `chunk_length_s`
+(sinon blocage). Jeton partagé : `TRANSCRIBER_TOKEN`.
