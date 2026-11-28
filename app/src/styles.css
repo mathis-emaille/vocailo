@@ -28,6 +28,16 @@ body {
   overflow: hidden;
 }
 
+/* Mode PIP : fenêtre transparente sur l'effet acrylique de Windows. */
+html.pip body {
+  background: transparent;
+}
+.pip-card {
+  background:
+    radial-gradient(10rem 4rem at 0% 50%, rgba(239, 68, 68, 0.18), transparent 70%),
+    linear-gradient(135deg, rgba(26, 26, 36, 0.55), rgba(19, 19, 27, 0.65));
+}
+
 input,
 textarea,
 .selectable {

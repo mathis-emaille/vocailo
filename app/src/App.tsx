@@ -155,7 +155,7 @@ export default function App() {
   ];
 
   const toastStack = (
-    <div className={cx("pointer-events-none fixed z-50 flex flex-col gap-2", pip ? "inset-x-2 top-2" : "bottom-4 right-4 w-[min(24rem,calc(100vw-2rem))]")}>
+    <div className={cx("pointer-events-none fixed z-50 flex flex-col gap-2", pip ? "inset-x-1.5 top-1.5" : "bottom-4 right-4 w-[min(24rem,calc(100vw-2rem))]")}>
       <AnimatePresence initial={false}>
       {toasts.map((t) => (
         <motion.div
@@ -172,7 +172,7 @@ export default function App() {
           )}
         >
           {!pip && (t.kind === "error" ? <CircleAlert size={18} className="mt-0.5 shrink-0" /> : <CircleCheck size={18} className="mt-0.5 shrink-0" />)}
-          <span className={cx("selectable flex-1 whitespace-pre-wrap", pip && "line-clamp-2")}>{t.text}</span>
+          <span className={cx("selectable flex-1 whitespace-pre-wrap", pip && "line-clamp-1")}>{t.text}</span>
           <button onClick={() => setToasts((x) => x.filter((y) => y.id !== t.id))} className="opacity-60 hover:opacity-100">
             <X size={pip ? 13 : 16} />
           </button>

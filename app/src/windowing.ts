@@ -1,7 +1,7 @@
-import { currentMonitor, getCurrentWindow, LogicalSize, PhysicalPosition, PhysicalSize } from "@tauri-apps/api/window";
+import { currentMonitor, Effect, getCurrentWindow, LogicalSize, PhysicalPosition, PhysicalSize } from "@tauri-apps/api/window";
 
 export const MIN_SIZE = { w: 480, h: 400 };
-export const PIP_SIZE = { w: 380, h: 92 };
+export const PIP_SIZE = { w: 300, h: 48 };
 const MARGIN = 20;
 
 interface Saved {
@@ -28,12 +28,16 @@ export async function enterPip() {
     await w.setPosition(new PhysicalPosition(x, y));
   }
   await w.setAlwaysOnTop(true);
+  document.documentElement.classList.add("pip");
+  await w.setEffects({ effects: [Effect.Acrylic] });
 }
 
 /** Restaure la fenêtre telle qu'elle était avant le mode PIP. */
 export async function exitPip() {
   const w = getCurrentWindow();
   await w.setAlwaysOnTop(false);
+  await w.clearEffects().catch(() => {});
+  document.documentElement.classList.remove("pip");
   await w.setResizable(true);
   await w.setMinSize(new LogicalSize(MIN_SIZE.w, MIN_SIZE.h));
   if (saved) {

@@ -20,6 +20,7 @@
     "core:window:allow-set-resizable",
     "core:window:allow-set-focus",
     "core:window:allow-set-skip-taskbar",
+    "core:window:allow-set-effects",
     "dialog:default",
     "opener:default",
     {

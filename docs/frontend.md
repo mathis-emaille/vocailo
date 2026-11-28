@@ -13,7 +13,7 @@ React 19, TypeScript, Tailwind 4 (tokens de thème dans `styles.css`), `motion` 
 | `views/RecordView.tsx` | Préparation (sources, micro, applications) et écran d'enregistrement |
 | `views/SessionsView.tsx` | Liste des sessions, détail, lecteur, transcription, renommage des locuteurs |
 | `views/SettingsView.tsx` | Réglages (brouillon local, barre « Enregistrer ») |
-| `views/PipView.tsx` | Mini-fenêtre flottante pendant l'enregistrement |
+| `views/PipView.tsx` | Mini-fenêtre flottante (300 x 48) : bouton, chrono, une jauge courte par piste, retour |
 | `components/Confirm.tsx` | `confirm()` : boîte de confirmation au thème (Entrée valide, Échap annule), montée une fois par `<ConfirmHost />` dans `main.tsx`. Remplace `ask()` du plugin dialog |
 | `components/Icons.tsx` | `AppIcon` / `TrackIcon` (icône réelle d'une appli, cache par exe, repli sur une initiale ou une icône lucide), `EngineLogo` (logos `simple-icons`, logos noirs éclaircis pour le fond sombre) |
 | `components/ExternalEngines.tsx` | Moteurs externes (serveur perso, Deepgram, ElevenLabs, OpenAI) : connexion vérifiée, modèle, tarif, déconnexion. Enregistré tout de suite |
