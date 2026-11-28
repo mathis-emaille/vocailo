@@ -14,6 +14,7 @@ import SettingsView from "./views/SettingsView";
 import { useLocalEngine } from "./localEngine";
 import { LocalSetupPrompt } from "./components/LocalEngine";
 import { hideSplash } from "./splash";
+import { UpdateBanner, useUpdater, VersionLine } from "./updater";
 
 type View = "record" | "sessions" | "settings";
 
@@ -46,6 +47,7 @@ export default function App() {
   }, []);
 
   const local = useLocalEngine(toast);
+  const updater = useUpdater(toast);
   const refreshLocal = local.refresh;
   useEffect(() => {
     if (settings) refreshLocal();
@@ -212,12 +214,14 @@ export default function App() {
             </button>
           ))}
         </nav>
-        <div className="mt-auto hidden px-2 pb-1 text-[11px] leading-relaxed text-muted lg:block">
-          Pensez à prévenir vos interlocuteurs avant d'enregistrer.
+        <div className="mt-auto hidden space-y-2 px-2 pb-1 text-[11px] leading-relaxed text-muted lg:block">
+          <div>Pensez à prévenir vos interlocuteurs avant d'enregistrer.</div>
+          <VersionLine u={updater} />
         </div>
       </aside>
 
       <main className="flex min-w-0 flex-1 flex-col">
+        <UpdateBanner u={updater} recording={!!status} />
         {interrupted.length > 0 && (
           <div className="flex flex-wrap items-center gap-3 border-b border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-200 sm:px-6">
             <LifeBuoy size={18} />

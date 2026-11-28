@@ -1,0 +1,21 @@
+// Lance une commande dans l'environnement MSVC (vcvars64) avec le SDK Vulkan, requis pour
+// compiler les shaders Vulkan de whisper.cpp. Usage : node scripts/vsenv.mjs <commande…>
+import { execSync } from "node:child_process";
+import { existsSync, readdirSync } from "node:fs";
+
+export function vsenvCommand(cmd) {
+  const vswhere = `${process.env["ProgramFiles(x86)"]}\\Microsoft Visual Studio\\Installer\\vswhere.exe`;
+  const vs = execSync(`"${vswhere}" -latest -products * -property installationPath`).toString().trim();
+  const vcvars = `${vs}\\VC\\Auxiliary\\Build\\vcvars64.bat`;
+  let sdk = process.env.VULKAN_SDK;
+  if (!sdk && existsSync("C:\\VulkanSDK")) {
+    const v = readdirSync("C:\\VulkanSDK").sort().pop();
+    if (v) sdk = `C:\\VulkanSDK\\${v}`;
+  }
+  if (!sdk) throw new Error("SDK Vulkan introuvable : winget install KhronosGroup.VulkanSDK");
+  return `call "${vcvars}" >nul && set "VULKAN_SDK=${sdk}" && set "PATH=${sdk}\\Bin;%PATH%" && ${cmd}`;
+}
+
+if (process.argv[1]?.endsWith("vsenv.mjs")) {
+  execSync(vsenvCommand(process.argv.slice(2).join(" ")), { stdio: "inherit", shell: "cmd.exe" });
+}

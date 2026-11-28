@@ -51,6 +51,18 @@
     ],
     "resources": {
       "resources/models/*": "resources/models/"
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDg0MTc5RUYzNjc2MzE1MEEKUldRS0ZXTm44NTRYaE9Zdk5ycTNhSnN3bmduTlNJVExuWC9EMHFLZWlGTXg2QmZDYmZYSW9Nd08K",
+      "endpoints": [
+        "https://github.com/mathis-emaille/vocailo-releases/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

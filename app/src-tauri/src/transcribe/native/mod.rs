@@ -138,6 +138,8 @@ pub fn transcribe(s: &Settings, file: &Path, diarize: bool, progress: Progress) 
         p.set_language(Some(lang));
         p.set_translate(false);
         p.set_no_context(true);
+        // Amorce ponctuée : sans elle, Large v3 omet souvent majuscules et ponctuation.
+        p.set_initial_prompt(PROMPT);
         p.set_token_timestamps(true);
         p.set_suppress_blank(true);
         p.set_suppress_nst(true);
@@ -156,23 +158,25 @@ pub fn transcribe(s: &Settings, file: &Path, diarize: bool, progress: Progress) 
 
         // Chaque mot est rendu au tour de parole d'où il vient (horodatage DTW) ; le texte
         // n'est coupé que lorsque le locuteur change.
+        // Les segments Whisper sont fusionnés tant que le locuteur ne change pas et que
+        // la parole est continue (pause < 1,5 s).
+        let mut cur: Option<Cur> = None;
+        let flush = |c: Option<Cur>, out: &mut Vec<RawSeg>| {
+            let Some(c) = c else { return };
+            let text = String::from_utf8_lossy(&c.bytes).trim().to_string();
+            if text.is_empty() || is_hallucination(&text) || (c.unsure && text.len() < 12) {
+                return;
+            }
+            out.push(RawSeg {
+                start: (c.start * 100.0).round() / 100.0,
+                end: (c.end.max(c.start) * 100.0).round() / 100.0,
+                speaker: c.speaker,
+                text,
+                lang: detected.clone(),
+            });
+        };
         for seg in state.as_iter() {
             let unsure = seg.no_speech_probability() > 0.8;
-            let mut cur: Option<(Option<String>, f64, f64, Vec<u8>)> = None;
-            let flush = |c: Option<(Option<String>, f64, f64, Vec<u8>)>, out: &mut Vec<RawSeg>| {
-                let Some((speaker, start, end, bytes)) = c else { return };
-                let text = String::from_utf8_lossy(&bytes).trim().to_string();
-                if text.is_empty() || is_hallucination(&text) || (unsure && text.len() < 12) {
-                    return;
-                }
-                out.push(RawSeg {
-                    start: (start * 100.0).round() / 100.0,
-                    end: (end.max(start) * 100.0).round() / 100.0,
-                    speaker,
-                    text,
-                    lang: detected.clone(),
-                });
-            };
             for i in 0..seg.n_tokens() {
                 let Some(tok) = seg.get_token(i) else { continue };
                 if tok.token_id() >= eot {
@@ -185,23 +189,37 @@ pub fn transcribe(s: &Settings, file: &Path, diarize: bool, progress: Progress) 
                 let speaker = &blk.pieces[pi].speaker;
                 let bytes = tok.to_bytes().unwrap_or_default();
                 match &mut cur {
-                    Some(c) if &c.0 == speaker => {
-                        c.2 = at;
-                        c.3.extend_from_slice(bytes);
+                    Some(c) if &c.speaker == speaker && at - c.end < MERGE_PAUSE => {
+                        c.end = at;
+                        c.unsure &= unsure;
+                        c.bytes.extend_from_slice(bytes);
                     }
                     _ => {
                         flush(cur.take(), &mut out);
-                        cur = Some((speaker.clone(), at, at, bytes.to_vec()));
+                        cur = Some(Cur { speaker: speaker.clone(), start: at, end: at, unsure, bytes: bytes.to_vec() });
                     }
                 }
             }
-            flush(cur, &mut out);
         }
+        flush(cur, &mut out);
         done += speech;
         progress(0.4 + 0.6 * (done / total) as f32, "transcription");
     }
     out.sort_by(|a, b| a.start.total_cmp(&b.start));
     Ok(out)
+}
+
+/// Pause au-delà de laquelle on commence un nouveau segment.
+const MERGE_PAUSE: f64 = 1.5;
+
+const PROMPT: &str = "Bonjour, ça va ? Oui, très bien. Ok, on fait le call.";
+
+struct Cur {
+    speaker: Option<String>,
+    start: f64,
+    end: f64,
+    unsure: bool,
+    bytes: Vec<u8>,
 }
 
 /// Morceau de parole placé dans un bloc : `at` = position dans le bloc, `start` = dans la piste.
