@@ -340,3 +340,56 @@ html[data-theme="blur-light"] {
   --spk-0: #7c3aed; --spk-1: #db2777; --spk-2: #0284c7; --spk-3: #059669;
   --spk-4: #d97706; --spk-5: #ea580c; --spk-6: #0d9488; --spk-7: #c026d3;
 }
+
+/* ── Overlay de dictée ──────────────────────────────────────
+   Fenêtre transparente sans focus : seule la pilule est dessinée. Pas d'acrylique (la fenêtre
+   change de place à chaque dictée), donc un fond presque opaque qui reste lisible partout. */
+html.overlay,
+html.overlay body,
+html.overlay #root {
+  background: transparent !important;
+  overflow: hidden;
+}
+.dict-pill {
+  background: color-mix(in srgb, var(--c-panel) 97%, transparent);
+  box-shadow:
+    0 8px 24px -6px rgba(0, 0, 0, 0.5),
+    0 0 0 1px color-mix(in srgb, var(--c-fg) 9%, transparent),
+    inset 0 0.5px 0 0 color-mix(in srgb, var(--c-fg) 12%, transparent);
+}
+html[data-theme^="blur"] .dict-pill {
+  background: rgba(24, 24, 32, 0.96);
+}
+html[data-theme="blur-light"] .dict-pill {
+  background: rgba(255, 255, 255, 0.97);
+}
+.dict-shimmer {
+  background: linear-gradient(90deg, var(--c-muted) 20%, var(--c-fg) 50%, var(--c-muted) 80%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: dict-shimmer 1.4s linear infinite;
+}
+@keyframes dict-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+/* Héros de la dictée : lueur aux couleurs d'accent plutôt que le rouge de l'enregistrement. */
+.hero-card.dict-hero {
+  background:
+    radial-gradient(26rem 14rem at 10% 50%, color-mix(in srgb, var(--c-accent) 16%, transparent), transparent 70%),
+    radial-gradient(20rem 12rem at 95% 0%, color-mix(in srgb, var(--c-accent-2) 8%, transparent), transparent 70%),
+    linear-gradient(135deg, var(--c-card-a), var(--c-card-b));
+}
+.dict-halo {
+  animation-name: dict-halo;
+}
+@keyframes dict-halo {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--c-accent) 45%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 14px color-mix(in srgb, var(--c-accent) 0%, transparent);
+  }
+}

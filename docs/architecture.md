@@ -20,6 +20,7 @@ React (app/src)  --invoke-->  commandes Tauri (lib.rs)  -->  recorder / finalize
 | `recording` | Enregistrement actif (`ActiveRecording`), un seul à la fois |
 | `busy` | Sessions en cours de finalisation ou de transcription (évite les doublons) |
 | `downloading` | Modèle Whisper en cours de téléchargement |
+| `Dictation` (état séparé, `dictation/mod.rs`) | Dictée : file de commandes des raccourcis, dictée en écoute, dictées en transcription |
 
 ## Langue du backend (`l10n.rs`)
 
@@ -52,6 +53,9 @@ dans `api.ts`, et la ligne correspondante ci-dessous si elle émet des événeme
 | `transcribe-done` / `transcribe-error` | `{ id }` / `{ id, error }` | transcription |
 | `model-download` | `{ id, received, total }` puis `{ done }` ou `{ error }` | téléchargement d'un modèle |
 | `app-error` | `{ id, error }` | erreurs de tâches de fond |
+| `dictation` | `{ phase, mode, elapsed, level, text, error }` | dictée : état de l'overlay (`docs/dictation.md`) |
+| `dictation-history` | aucune | historique de dictée modifié |
+| `dictation-shortcuts` | `["hold" \| "toggle"]` | raccourcis refusés par le système après réenregistrement |
 
 Écoute côté React : `App.tsx` (sessions, jobs, toasts), `localEngine.ts` (téléchargements).
 
@@ -60,7 +64,7 @@ dans `api.ts`, et la ligne correspondante ci-dessous si elle émet des événeme
 | Emplacement | Contenu |
 |---|---|
 | `Documents\Vocailo\<date>\` (réglable) | Une session, voir ci-dessous |
-| `%APPDATA%\com.vocailo.app\` | `settings.json`, `models\` (modèles Whisper téléchargés), `icons\` (icônes d'applis en cache) |
+| `%APPDATA%\com.vocailo.app\` | `settings.json`, `models\` (modèles Whisper téléchargés), `icons\` (icônes d'applis en cache), `dictation\` (historique de dictée) |
 | Ressources de l'app | Modèles ONNX livrés (VAD, segmentation, empreintes) |
 
 Structure d'une session (`session.rs`) :

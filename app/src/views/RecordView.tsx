@@ -1,14 +1,14 @@
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { AppIcon, TrackIcon } from "../components/Icons";
-import { Mic, AppWindow, RefreshCw, Star, Monitor, Loader2, TriangleAlert, Check } from "lucide-react";
-import { api, AudioApp, errMsg, fmtDuration, InputDevice, RecordStatus, Settings, SourceSpec, TrackStatus } from "../api";
+import { Mic, AppWindow, ChevronRight, RefreshCw, Star, Monitor, Loader2, TriangleAlert, Check } from "lucide-react";
+import { api, AudioApp, errMsg, fmtDuration, InputDevice, RecordStatus, SessionMeta, Settings, SourceSpec, TrackStatus } from "../api";
 import { afterStartSound, sfx } from "../sfx";
-import { Badge, Button, cx, Input, Toggle } from "../components/ui";
+import { Badge, Button, cx, HERO, Input, PAGE, Panel, Toggle } from "../components/ui";
 import { Select } from "../components/Select";
 import { Info } from "../components/Tooltip";
 import { useContextMenu } from "../components/ContextMenu";
-import { useT } from "../i18n";
+import { locale, useT } from "../i18n";
 
 interface Props {
   settings: Settings;
@@ -20,6 +20,8 @@ interface Props {
   onStopped: (id: string) => void;
   /** Encart affiché sous le titre (ex. préparation de la transcription locale). */
   banner?: ReactNode;
+  sessions: SessionMeta[];
+  onOpenSession: (id: string) => void;
 }
 
 const spring = { type: "spring", stiffness: 380, damping: 32 } as const;
@@ -42,7 +44,7 @@ export default function RecordView(props: Props) {
 
 /* ───────────────────────── Préparation ───────────────────────── */
 
-function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, busy, setBusy }: Props & { busy: boolean; setBusy: (b: boolean) => void }) {
+function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, sessions, onOpenSession, busy, setBusy }: Props & { busy: boolean; setBusy: (b: boolean) => void }) {
   const [apps, setApps] = useState<AudioApp[]>([]);
   const [devices, setDevices] = useState<InputDevice[]>([]);
   const [picked, setPicked] = useState<Set<string>>(new Set(settings.favorite_apps));
@@ -126,14 +128,14 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.97, filter: "blur(6px)" }}
       transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-      className="mx-auto max-w-5xl px-4 py-6 sm:px-8 sm:py-8"
+      className={PAGE}
     >
-      {banner && <div className="mb-5">{banner}</div>}
+      {banner}
 
       {/* Héros : bouton d'enregistrement et pistes sélectionnées. */}
-      <section className="hero-card relative overflow-hidden rounded-3xl border border-line p-6 sm:p-8">
-        <div className="relative flex flex-col items-center gap-6 md:flex-row md:gap-10">
-          <div className="relative grid place-items-center" title={busy ? undefined : ready ? t("record.start") : t("record.needSource")}>
+      <section className={HERO}>
+        <div className="relative flex items-center gap-5 sm:gap-6">
+          <div className="relative grid shrink-0 place-items-center" title={busy ? undefined : ready ? t("record.start") : t("record.needSource")}>
             {ready && <span className="idle-halo absolute inset-0 rounded-full" />}
             <motion.button
               layoutId="rec-button"
@@ -142,15 +144,20 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
               disabled={busy || !ready}
               whileHover={ready ? { scale: 1.06 } : undefined}
               whileTap={ready ? { scale: 0.94 } : undefined}
-              className="relative grid h-28 w-28 place-items-center rounded-full bg-gradient-to-br from-red-500 to-pink-600 shadow-2xl shadow-red-500/30 disabled:cursor-not-allowed disabled:opacity-30 sm:h-32 sm:w-32"
+              className="relative grid h-[72px] w-[72px] place-items-center rounded-full bg-gradient-to-br from-red-500 to-pink-600 shadow-2xl shadow-red-500/30 disabled:cursor-not-allowed disabled:opacity-30"
             >
-              {busy ? <Loader2 className="animate-spin text-white" size={40} /> : <motion.span layoutId="rec-icon" className="h-10 w-10 rounded-full bg-white" />}
+              {busy ? <Loader2 className="animate-spin text-white" size={24} /> : <motion.span layoutId="rec-icon" className="h-6 w-6 rounded-full bg-white" />}
             </motion.button>
           </div>
 
           <div className="w-full min-w-0 flex-1">
-            <Input className="py-2.5 text-base" placeholder={t("record.titlePlaceholder")} title={t("record.titleHint")} value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ready && start()} />
-            <div className="mt-3 flex min-h-8 flex-wrap justify-center gap-2 md:justify-start">
+            <h1 className="text-xl font-semibold tracking-tight text-fg">{t("nav.record")}</h1>
+            <div className="mb-3 mt-1 flex items-center gap-2 text-xs text-muted" title={ready ? undefined : t("record.needSource")}>
+              <span className={cx("h-2 w-2 shrink-0 rounded-full", ready ? "bg-emerald-400" : "bg-zinc-500")} />
+              <span className="truncate">{ready ? t("dict.ready") : t("record.noSource")}</span>
+            </div>
+            <Input className="py-2" placeholder={t("record.titlePlaceholder")} title={t("record.titleHint")} value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ready && start()} />
+            <div className="mt-2.5 flex flex-wrap gap-2 empty:hidden">
               <AnimatePresence initial={false}>
                 {sources.map((s) => {
                   const key = s.kind === "app" ? s.exe : s.kind;
@@ -175,23 +182,10 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
         </div>
       </section>
 
-      <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-[320px_1fr]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
         {/* Micro */}
-        <Panel delay={0.05}>
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <IconTile on={settings.mic_enabled} tone="violet">
-                <Mic size={18} />
-              </IconTile>
-              <div>
-                <div className="flex items-center gap-1.5 text-sm font-semibold">
-                  {t("record.mic")} <Info>{t("record.micInfo")}</Info>
-                </div>
-              </div>
-            </div>
-            <Toggle checked={settings.mic_enabled} onChange={(v) => updateSettings({ ...settings, mic_enabled: v })} />
-          </div>
-          <motion.div animate={{ opacity: settings.mic_enabled ? 1 : 0.4 }} className="mt-4">
+        <Panel delay={0.05} icon={<Mic size={18} />} tone="violet" on={settings.mic_enabled} title={t("record.mic")} hint={t("record.micInfo")} actions={<Toggle checked={settings.mic_enabled} onChange={(v) => updateSettings({ ...settings, mic_enabled: v })} />}>
+          <motion.div animate={{ opacity: settings.mic_enabled ? 1 : 0.4 }}>
             <Select
               className="w-full"
               disabled={!settings.mic_enabled}
@@ -211,23 +205,19 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
         </Panel>
 
         {/* Applications */}
-        <Panel delay={0.1}>
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <IconTile on={sources.some((s) => s.kind !== "mic")} tone="pink">
-                <AppWindow size={18} />
-              </IconTile>
-              <div>
-                <div className="flex items-center gap-1.5 text-sm font-semibold">
-                  {t("record.apps")} <Info>{t("record.appsInfo")}</Info>
-                </div>
-              </div>
-            </div>
+        <Panel
+          delay={0.1}
+          icon={<AppWindow size={18} />}
+          tone="pink"
+          on={sources.some((s) => s.kind !== "mic")}
+          title={t("record.apps")}
+          hint={t("record.appsInfo")}
+          actions={
             <Button variant="ghost" onClick={refresh} title={t("record.refresh")}>
               <RefreshCw size={15} className={cx(loadingApps && "animate-spin")} />
             </Button>
-          </div>
-
+          }
+        >
           <motion.div animate={{ opacity: system ? 0.35 : 1 }} className={cx("grid grid-cols-1 gap-2 sm:grid-cols-2", system && "pointer-events-none")}>
             {rows.length === 0 && <p className="col-span-full py-8 text-center text-sm text-muted" title={t("record.noAppsHint")}>{t("record.noApps")}</p>}
             <AnimatePresence initial={false}>
@@ -303,33 +293,74 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
           </div>
         </Panel>
       </div>
+
+      <RecentSessions sessions={sessions} onOpen={onOpenSession} />
     </motion.div>
   );
 }
 
-function Panel({ children, delay = 0 }: { children: ReactNode; delay?: number }) {
-  return (
-    <motion.section
-      initial={{ opacity: 0, y: 14 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.35, delay, ease: [0.22, 1, 0.36, 1] }}
-      className="rounded-2xl border border-line bg-panel/80 p-4 backdrop-blur sm:p-5"
-    >
-      {children}
-    </motion.section>
-  );
+/** Jour d'une session, en clair (« Aujourd'hui », « Hier », sinon la date). */
+function dayLabel(iso: string, t: ReturnType<typeof useT>): string {
+  const d = new Date(iso);
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+  if (d.toDateString() === today.toDateString()) return t("dict.today");
+  if (d.toDateString() === yesterday.toDateString()) return t("dict.yesterday");
+  return d.toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" });
 }
 
-function IconTile({ on, tone, children }: { on: boolean; tone: "violet" | "pink"; children: ReactNode }) {
+/** Les dernières sessions, au format de l'historique de la Dictée. Un clic ouvre la session dans l'onglet Sessions. */
+function RecentSessions({ sessions, onOpen }: { sessions: SessionMeta[]; onOpen: (id: string) => void }) {
+  const t = useT();
+  const groups = useMemo(() => {
+    const recent = [...sessions].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 5);
+    const out: { day: string; items: SessionMeta[] }[] = [];
+    for (const s of recent) {
+      const day = dayLabel(s.created_at, t);
+      if (out[out.length - 1]?.day !== day) out.push({ day, items: [] });
+      out[out.length - 1].items.push(s);
+    }
+    return out;
+  }, [sessions, t]);
+  if (groups.length === 0) return null;
   return (
-    <div
-      className={cx(
-        "grid h-10 w-10 place-items-center rounded-xl transition-colors duration-300",
-        on ? (tone === "violet" ? "bg-violet-500/20 text-violet-300" : "bg-pink-500/20 text-pink-300") : "bg-panel-2 text-zinc-500",
-      )}
-    >
-      {children}
-    </div>
+    <section>
+      <header className="mb-3 flex flex-wrap items-center gap-2">
+        <h2 className="mr-auto flex items-center gap-2 text-sm font-semibold text-fg">
+          {t("record.recent")}
+          <span className="rounded-full bg-fg/[0.07] px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted">{sessions.length}</span>
+        </h2>
+        <Button variant="ghost" onClick={() => onOpen(groups[0].items[0].id)}>
+          {t("record.seeAll")} <ChevronRight size={15} />
+        </Button>
+      </header>
+      <div className="flex flex-col gap-5">
+        {groups.map((g) => (
+          <section key={g.day}>
+            <h3 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted">{g.day}</h3>
+            <ul className="flex flex-col gap-1.5">
+              {g.items.map((s) => (
+                <li key={s.id}>
+                  <button
+                    onClick={() => onOpen(s.id)}
+                    className="group flex w-full items-center gap-4 rounded-2xl border border-line/60 bg-panel px-4 py-3 text-left outline-none transition hover:border-line hover:bg-panel-2 focus-visible:border-accent/60"
+                  >
+                    <div className="w-16 shrink-0 whitespace-nowrap text-[11px] leading-5 text-muted">
+                      <div className="font-medium tabular-nums text-fg/80">{new Date(s.created_at).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })}</div>
+                      <div className="tabular-nums">{fmtDuration(s.duration_s)}</div>
+                    </div>
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-fg">{s.title}</span>
+                    <Badge tone={s.transcript ? "violet" : "zinc"}>{s.transcript ? t("sessions.status.transcribed") : t("sessions.status.audio")}</Badge>
+                    <ChevronRight size={15} className="shrink-0 text-muted opacity-0 transition group-hover:opacity-100" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </section>
   );
 }
 

@@ -10,9 +10,11 @@ React 19, TypeScript, Tailwind 4 (tokens de thème dans `styles.css`), `motion` 
 | `main.tsx` | Montage : `ContextMenuProvider`, `TooltipProvider` |
 | `App.tsx` | Coquille : barre de titre, navigation, bandeaux, toasts, écoute des événements, mode PIP |
 | `api.ts` | Types et appels aux commandes Rust (source unique côté TS) |
-| `views/RecordView.tsx` | Préparation (sources, micro, applications) et écran d'enregistrement |
+| `views/RecordView.tsx` | Préparation (sources, micro, applications, 5 sessions récentes au format de l'historique de la Dictée, groupées par jour : un clic ouvre la session dans l'onglet Sessions) et écran d'enregistrement |
 | `views/SessionsView.tsx` | Liste des sessions, détail, lecteur, transcription, renommage des locuteurs |
 | `views/SettingsView.tsx` | Réglages (brouillon local, barre « Enregistrer ») |
+| `views/DictationView.tsx` | Dictée. Héros : gros bouton Dicter (`DictateButton`, écoute seul l'événement `dictation` pour ne pas redessiner la liste), état, interrupteur général. Deux panneaux (`Panel`) côte à côte dès `lg` : Raccourcis (`ShortcutRow` : libellé et interrupteur, puis `ShortcutButton` pleine largeur, clic puis combinaison, Échap annule, Suppr retire) et Transcription (moteur et modèle en `FieldBlock`, presse-papiers et effacement en `InlineRow`). Historique : en-tête (recherche, tout effacer), liste par jour (copier, retranscrire, supprimer, clic droit) |
+| `views/DictationOverlay.tsx` | Pilule de la fenêtre `dictation` (`index.html#dictation`, monté seul par `main.tsx`) : point rouge, onde et chrono pendant l'écoute, « Transcription » ensuite. Résultat sans texte : la pilule se réduit à une pastille ronde (coche, micro barré, croix) ; seule une erreur reste écrite. Voir `docs/dictation.md` |
 | `views/PipView.tsx` | Mini-fenêtre flottante (300 x 48) : bouton, chrono, une jauge courte par piste, retour |
 | `components/Confirm.tsx` | `confirm()` : boîte de confirmation au thème (Entrée valide, Échap annule), montée une fois par `<ConfirmHost />` dans `main.tsx`. Remplace `ask()` du plugin dialog |
 | `components/Icons.tsx` | `AppIcon` / `TrackIcon` (icône réelle d'une appli, cache par exe, repli sur une initiale ou une icône lucide), `EngineLogo` (logos `simple-icons`, logos noirs éclaircis pour le fond sombre) |
@@ -34,7 +36,7 @@ React 19, TypeScript, Tailwind 4 (tokens de thème dans `styles.css`), `motion` 
 | `ContextMenu` | menu du navigateur | `const menu = useContextMenu(); onContextMenu={(e) => menu(e, items)}` |
 | `Tooltip` (`TooltipProvider`, `Info`) | bulle native | tout attribut `title` devient une infobulle au thème ; `<Info>` = icône ⓘ |
 | `AudioPlayer` | `<audio controls>` | forme d'onde (commande `waveform`), bande des locuteurs, vitesse, `ref.seek(t)` |
-| `ui.tsx` | | `Card`, `Button`, `Toggle`, `Input`, `Field`, `Badge`, `ProgressBar`, `Meter` |
+| `ui.tsx` | | `PAGE` et `HERO` (conteneur et héros communs à Enregistrer et Dictée), `Panel` (en-tête : tuile d'icône, titre, ⓘ, action), `IconTile`, `Card`, `Button`, `Toggle`, `Input`, `Field`, `Badge`, `ProgressBar`, `Meter` |
 
 ## Conventions
 

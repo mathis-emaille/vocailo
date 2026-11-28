@@ -35,6 +35,8 @@ export const record = defineStrings(
     "record.encoding": "Encodage...",
     "record.system": "Système",
     "record.noSource": "Aucune source",
+    "record.recent": "Sessions récentes",
+    "record.seeAll": "Tout voir",
     "record.backToFull": "Revenir à la fenêtre complète",
   },
   {
@@ -71,6 +73,8 @@ export const record = defineStrings(
       "record.encoding": "Encoding...",
       "record.system": "System",
       "record.noSource": "No source",
+      "record.recent": "Recent sessions",
+      "record.seeAll": "See all",
       "record.backToFull": "Back to full window",
     },
     es: {
@@ -106,6 +110,8 @@ export const record = defineStrings(
       "record.encoding": "Codificando...",
       "record.system": "Sistema",
       "record.noSource": "Sin fuente",
+      "record.recent": "Sesiones recientes",
+      "record.seeAll": "Ver todo",
       "record.backToFull": "Volver a la ventana completa",
     },
     de: {
@@ -141,6 +147,8 @@ export const record = defineStrings(
       "record.encoding": "Wird codiert...",
       "record.system": "System",
       "record.noSource": "Keine Quelle",
+      "record.recent": "Letzte Sitzungen",
+      "record.seeAll": "Alle anzeigen",
       "record.backToFull": "Zurück zum vollständigen Fenster",
     },
   },

@@ -6,12 +6,13 @@ import { confirm } from "./components/Confirm";
 import TitleBar from "./components/TitleBar";
 import PipView from "./views/PipView";
 import { enterPip, exitPip } from "./windowing";
-import { AudioLines, Library, Settings as SettingsIcon, LifeBuoy, X, CircleAlert, CircleCheck } from "lucide-react";
+import { AudioLines, Library, Mic, Settings as SettingsIcon, LifeBuoy, X, CircleAlert, CircleCheck } from "lucide-react";
 import { api, errMsg, RecordStatus, SessionMeta, Settings } from "./api";
 import { Button, cx } from "./components/ui";
 import RecordView from "./views/RecordView";
 import SessionsView from "./views/SessionsView";
 import SettingsView from "./views/SettingsView";
+import DictationView from "./views/DictationView";
 import { useLocalEngine } from "./localEngine";
 import { LocalSetupPrompt } from "./components/LocalEngine";
 import { hideSplash } from "./splash";
@@ -20,7 +21,7 @@ import { UpdateBanner, useUpdater, VersionLine } from "./updater";
 import { isLang, setLang, systemLang, t as tr, useT } from "./i18n";
 import { applyTheme, isTheme } from "./theme";
 
-type View = "record" | "sessions" | "settings";
+type View = "record" | "dictation" | "sessions" | "settings";
 
 export interface Toast {
   id: number;
@@ -175,6 +176,7 @@ export default function App() {
 
   const nav: { id: View; label: string; icon: ReactNode }[] = [
     { id: "record", label: t("nav.record"), icon: <AudioLines size={18} /> },
+    { id: "dictation", label: t("nav.dictation"), icon: <Mic size={18} /> },
     { id: "sessions", label: t("nav.sessions"), icon: <Library size={18} /> },
     { id: "settings", label: t("nav.settings"), icon: <SettingsIcon size={18} /> },
   ];
@@ -309,6 +311,11 @@ export default function App() {
               toast={toast}
               onStarted={() => settings.pip_on_record && togglePip(true)}
               banner={<LocalSetupPrompt engine={local} />}
+              sessions={sessions}
+              onOpenSession={(id) => {
+                setSelected(id);
+                setView("sessions");
+              }}
               onStopped={(id) => {
                 setSelected(id);
                 setView("sessions");
@@ -330,6 +337,7 @@ export default function App() {
               local={local}
             />
           )}
+          {settings && view === "dictation" && <DictationView settings={settings} updateSettings={updateSettings} toast={toast} local={local} />}
           {settings && view === "settings" && <SettingsView settings={settings} updateSettings={updateSettings} toast={toast} engine={local} />}
         </motion.div>
         </AnimatePresence>

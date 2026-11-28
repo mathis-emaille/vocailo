@@ -41,7 +41,7 @@ enregistrés) : l'interface vérifie les identifiants avant de les enregistrer.
 
 ## Moteur local (`native/`)
 
-Pipeline de `native::transcribe()` :
+Pipeline de `native::transcribe()` (fichier) et `native::transcribe_pcm()` (audio 16 kHz en mémoire, utilisé par la dictée) :
 1. décodage en mono 16 kHz ;
 2. régions de parole : diarisation sherpa-onnx (segmentation pyannote 3.0 + empreintes WeSpeaker
    ResNet34), ou Silero VAD si la diarisation est désactivée ou échoue ;

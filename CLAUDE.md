@@ -10,6 +10,7 @@ locuteurs. Sorties : MP3 et transcription Markdown. Windows d'abord.
 |---|---|---|
 | `app/src-tauri/src/audio/`, `recorder.rs`, `session.rs`, `finalize.rs` | Capture WASAPI, enregistrement multipiste anti-crash, MP3 | `docs/audio-capture.md` |
 | `app/src-tauri/src/transcribe/` | Moteurs de transcription (local, serveur, cloud), Markdown | `docs/transcription.md` |
+| `app/src-tauri/src/dictation/` | Dictée : raccourcis globaux, overlay, collage, historique | `docs/dictation.md` |
 | `app/src-tauri/src/lib.rs` | Commandes Tauri, événements, état global, fichiers sur disque | `docs/architecture.md` |
 | `app/src/` | Interface React | `docs/frontend.md` |
 | `app/scripts/`, `tauri.conf.json`, `.cargo/` | Build, GPU, release, mises à jour | `docs/build-and-release.md` |
@@ -36,6 +37,11 @@ Depuis WSL, tout passe par Windows : `cmd.exe /c "cd /d C:\Users\matly\Documents
   caractère `…`, aucun guillemet courbe (`“ ” ‘ ’`). Utiliser `:`, `,`, `·`, `...`, `"`, `'` (les
   guillemets `« »` restent autorisés). Un hook bloque ces caractères à l'écriture.
 - Rédaction (docs, commentaires) : phrases courtes, des faits, pas de remplissage.
+- **README multilingue.** `README.md` (anglais) est la source. Traductions : `README.fr.md`,
+  `README.es.md`, `README.de.md`, `README.pt-BR.md`, `README.zh-CN.md`. Toute modification de
+  `README.md` est reportée dans chaque traduction dans la même tâche (même structure, mêmes
+  sections, mêmes liens). Nouvelle langue : créer le fichier et ajouter son lien dans la barre de
+  langues en haut de tous les README.
 - Ne jamais lancer `npm install` depuis WSL (dépendances natives Windows).
 
 ## Commits

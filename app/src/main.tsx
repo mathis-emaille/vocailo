@@ -6,7 +6,16 @@ import { ContextMenuProvider } from "./components/ContextMenu";
 import { TooltipProvider } from "./components/Tooltip";
 import "./styles.css";
 
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+import DictationOverlay from "./views/DictationOverlay";
+
+const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
+
+// Fenêtre `dictation` : seulement la pilule flottante, sur fond transparent.
+if (location.hash === "#dictation") {
+  document.documentElement.classList.add("overlay");
+  document.getElementById("splash")?.remove();
+  root.render(<DictationOverlay />);
+} else root.render(
   <React.StrictMode>
     <ContextMenuProvider>
       <App />

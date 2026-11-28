@@ -1,4 +1,5 @@
 import { ReactNode, ButtonHTMLAttributes, InputHTMLAttributes } from "react";
+import { motion } from "motion/react";
 import { Info } from "./Tooltip";
 
 export function cx(...c: (string | false | null | undefined)[]) {
@@ -124,4 +125,62 @@ export function Badge({ children, tone = "zinc" }: { children: ReactNode; tone?:
     violet: "bg-violet-500/15 text-violet-300",
   };
   return <span className={cx("inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium", tones[tone])}>{children}</span>;
+}
+
+/** Conteneur commun des pages principales (Enregistrer, Dictée) : même largeur, mêmes marges. */
+export const PAGE = "mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-8 sm:py-8";
+
+/** Carte d'en-tête de page (héros) : grand bouton d'action à gauche, contenu à droite. */
+export const HERO = "hero-card relative overflow-hidden rounded-3xl border border-line px-6 py-5";
+
+export type Tone = "violet" | "pink" | "sky" | "emerald";
+const TONES: Record<Tone, string> = {
+  violet: "bg-violet-500/20 text-violet-300",
+  pink: "bg-pink-500/20 text-pink-300",
+  sky: "bg-sky-500/20 text-sky-300",
+  emerald: "bg-emerald-500/20 text-emerald-300",
+};
+
+export function IconTile({ on = true, tone, children }: { on?: boolean; tone: Tone; children: ReactNode }) {
+  return (
+    <div className={cx("grid h-10 w-10 shrink-0 place-items-center rounded-xl transition-colors duration-300", on ? TONES[tone] : "bg-panel-2 text-zinc-500")}>
+      {children}
+    </div>
+  );
+}
+
+/** Panneau de page : en-tête (tuile d'icône, titre, ⓘ, action à droite) puis contenu. */
+export function Panel({ icon, tone = "violet", on, title, hint, actions, delay = 0, className, children }: {
+  icon?: ReactNode;
+  tone?: Tone;
+  on?: boolean;
+  title?: ReactNode;
+  hint?: string;
+  actions?: ReactNode;
+  delay?: number;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <motion.section
+      initial={{ opacity: 0, y: 14 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.35, delay, ease: [0.22, 1, 0.36, 1] }}
+      className={cx("flex min-w-0 flex-col rounded-2xl border border-line bg-panel/80 p-4 backdrop-blur sm:p-5", className)}
+    >
+      {title && (
+        <header className="mb-4 flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            {icon && <IconTile on={on} tone={tone}>{icon}</IconTile>}
+            <h2 className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-fg">
+              <span className="truncate">{title}</span>
+              {hint && <Info>{hint}</Info>}
+            </h2>
+          </div>
+          {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+        </header>
+      )}
+      {children}
+    </motion.section>
+  );
 }

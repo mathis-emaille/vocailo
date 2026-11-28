@@ -38,6 +38,15 @@ export interface Settings {
   sounds: boolean;
   theme: string;
   language: string;
+  dictation_enabled: boolean;
+  dictation_hold: string;
+  dictation_toggle: string;
+  dictation_hold_on: boolean;
+  dictation_toggle_on: boolean;
+  dictation_retention_min: number;
+  dictation_restore_clipboard: boolean;
+  dictation_engine: string;
+  dictation_local_model: string;
   local_model: string;
   local_use_gpu: boolean;
   remote_url: string;
@@ -211,6 +220,28 @@ export interface Transcript {
   cost: Cost | null;
 }
 
+export interface DictationEntry {
+  id: string;
+  created_at: string;
+  duration_s: number;
+  status: "recording" | "transcribing" | "done" | "failed";
+  text: string;
+  error: string | null;
+  mode: "hold" | "toggle";
+  interrupted: boolean;
+}
+
+/** État de l'overlay de dictée (événement `dictation`). */
+export interface DictationEvent {
+  phase: "starting" | "listening" | "transcribing" | "done" | "empty" | "cancelled" | "error" | "hidden";
+  /** Vide sur les mises à jour de niveau : garder le mode précédent. */
+  mode: "" | "hold" | "toggle";
+  elapsed: number;
+  level: number;
+  text: string;
+  error: string | null;
+}
+
 export const api = {
   getSettings: () => invoke<Settings>("get_settings"),
   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
@@ -239,6 +270,14 @@ export const api = {
   downloadModel: (id: string) => invoke<void>("download_model", { id }),
   cancelDownload: () => invoke<void>("cancel_download"),
   deleteModel: (id: string) => invoke<void>("delete_model", { id }),
+  dictationList: () => invoke<DictationEntry[]>("dictation_list"),
+  dictationDelete: (id: string) => invoke<void>("dictation_delete", { id }),
+  dictationClear: () => invoke<void>("dictation_clear"),
+  dictationRetry: (id: string) => invoke<DictationEntry>("dictation_retry", { id }),
+  dictationToggle: () => invoke<void>("dictation_toggle"),
+  dictationShortcutConflicts: () => invoke<("hold" | "toggle")[]>("dictation_shortcut_conflicts"),
+  dictationCancel: () => invoke<void>("dictation_cancel"),
+  copyText: (text: string) => invoke<void>("copy_text", { text }),
 };
 
 export function fmtDuration(s: number): string {
