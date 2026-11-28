@@ -44,3 +44,10 @@ reste à vérifier.
 
 **Mots coupés entre deux locuteurs.** Rattacher chaque jeton à sa région via `t_dtw`, avec un léger
 biais vers la région précédente (`piece_at`).
+
+## Installeur local GPU : `vulkan-1.dll` manquant, erreur de signature
+
+`tauri.gpu.conf.json` embarque `src-tauri/vulkan/vulkan-1.dll` (ignoré par git). Hors release, il
+n'existe pas : le build échoue sur `resource path vulkan\vulkan-1.dll doesn't exist`. Le copier depuis
+`C:\Windows\System32\vulkan-1.dll`. Sans `TAURI_SIGNING_PRIVATE_KEY`, le build finit en erreur
+(`no private key`) après avoir produit l'installeur : il est utilisable pour un test local.
