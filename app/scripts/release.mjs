@@ -62,7 +62,7 @@ writeFileSync(
 );
 
 // 4. Commit, tag, release.
-sh(`git commit -am "Release v${version}"`);
+sh(`git commit -s -am "Chore: release v${version}"`);
 sh(`git tag v${version}`);
 sh("git push --follow-tags");
 sh(`gh release create v${version} --repo ${REPO} --title "Vocailo ${version}" --notes "${notes.replace(/"/g, '\\"')}" "${join(dir, exe)}" "${join(dir, exe)}.sig" "${latest}"`);
