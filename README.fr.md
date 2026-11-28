@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/header.fr.svg" alt="Vocailo : enregistrement multipiste et transcription" width="100%">
+  <img src="docs/assets/header.fr.svg" alt="Vocailo : enregistreur d'appels open source avec transcription Whisper hors ligne et séparation des locuteurs pour Windows" width="100%">
 </p>
 
 <h1 align="center">Vocailo</h1>
@@ -14,8 +14,10 @@
 </p>
 
 <p align="center">
-  Enregistrez vos appels piste par piste, puis obtenez une transcription par locuteur.<br>
-  En local, sans abonnement, sans que l'audio quitte votre machine.
+  <b>Enregistreur d'appels open source et transcription hors ligne pour Windows.</b><br>
+  Enregistrez votre micro et chaque application (Discord, Teams, Zoom, Google Meet, navigateur) sur
+  des pistes séparées, puis obtenez une transcription locale par locuteur, propulsée par Whisper.<br>
+  Gratuit, sans abonnement, sans compte : votre audio ne quitte jamais votre PC.
 </p>
 
 <p align="center">
@@ -27,6 +29,10 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/mathis-emaille/vocailo/releases/latest"><img src="https://img.shields.io/github/v/release/mathis-emaille/vocailo?label=release" alt="Latest release"></a>
+  <a href="https://github.com/mathis-emaille/vocailo/releases"><img src="https://img.shields.io/github/downloads/mathis-emaille/vocailo/total" alt="Downloads"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6?logo=windows&logoColor=white" alt="Windows 10 and 11">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="License AGPL-3.0"></a>
   <a href="https://paypal.me/MathisEma"><img src="https://img.shields.io/badge/PayPal-Soutenir%20le%20projet-00457C?logo=paypal&logoColor=white" alt="Soutenir sur PayPal"></a>
 </p>
 
@@ -184,6 +190,33 @@ et [`docs/gotchas.md`](docs/gotchas.md).
 | Windows 10 2004+ / 11 | Pris en charge |
 | Linux (PulseAudio, PipeWire) | Capture écrite, pas encore de build ni de test |
 | macOS | Pas encore pris en charge |
+
+## FAQ
+
+### Vocailo est-il gratuit ?
+
+Oui. Vocailo est gratuit et open source (AGPL-3.0), sans compte, sans abonnement et sans limite d'usage.
+
+### Fonctionne-t-il hors ligne ?
+
+Oui. La transcription et la séparation des locuteurs tournent sur votre PC avec whisper.cpp et
+sherpa-onnx. Un installeur hors ligne inclut le modèle : rien n'est téléchargé après l'installation.
+
+### Peut-il enregistrer les appels Discord, Teams, Zoom ou Google Meet ?
+
+Oui. Vocailo capte le son de n'importe quelle application Windows, sans câble audio virtuel ni bot
+dans l'appel. Votre micro et chaque application vont sur des pistes séparées.
+
+### Quelles langues sont prises en charge ?
+
+Toutes celles de Whisper (une centaine), détectées automatiquement, y compris les appels qui
+mélangent plusieurs langues.
+
+### Est-ce une alternative à Otter, Fireflies ou Krisp ?
+
+Pour enregistrer et transcrire des appels, oui, avec une différence : tout reste sur votre machine.
+Vocailo inclut aussi la dictée vocale dans n'importe quelle application, comme une alternative
+locale à Wispr Flow.
 
 ## Contribuer
 

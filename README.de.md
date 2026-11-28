@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/header.de.svg" alt="Vocailo: Mehrspuraufnahme und Transkription" width="100%">
+  <img src="docs/assets/header.de.svg" alt="Vocailo: Open-Source-Anrufrekorder mit Offline-Transkription per Whisper und Sprechertrennung für Windows" width="100%">
 </p>
 
 <h1 align="center">Vocailo</h1>
@@ -14,8 +14,10 @@
 </p>
 
 <p align="center">
-  Nimm deine Anrufe Spur für Spur auf und erhalte ein Transkript nach Sprechern getrennt.<br>
-  Lokal, ohne Abo, das Audio verlässt nie deinen Rechner.
+  <b>Open-Source-Anrufrekorder und Offline-Transkription für Windows.</b><br>
+  Nimm dein Mikrofon und jede App (Discord, Teams, Zoom, Google Meet, Browser) auf getrennten Spuren
+  auf und erhalte ein lokales Transkript nach Sprechern getrennt, angetrieben von Whisper.<br>
+  Kostenlos, ohne Abo, ohne Konto: dein Audio verlässt nie deinen PC.
 </p>
 
 <p align="center">
@@ -27,6 +29,10 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/mathis-emaille/vocailo/releases/latest"><img src="https://img.shields.io/github/v/release/mathis-emaille/vocailo?label=release" alt="Latest release"></a>
+  <a href="https://github.com/mathis-emaille/vocailo/releases"><img src="https://img.shields.io/github/downloads/mathis-emaille/vocailo/total" alt="Downloads"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6?logo=windows&logoColor=white" alt="Windows 10 and 11">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="License AGPL-3.0"></a>
   <a href="https://paypal.me/MathisEma"><img src="https://img.shields.io/badge/PayPal-Projekt%20unterst%C3%BCtzen-00457C?logo=paypal&logoColor=white" alt="Auf PayPal unterstützen"></a>
 </p>
 
@@ -186,6 +192,32 @@ und [`docs/gotchas.md`](docs/gotchas.md).
 | Windows 10 2004+ / 11 | Unterstützt |
 | Linux (PulseAudio, PipeWire) | Aufnahme geschrieben, noch nicht gebaut oder getestet |
 | macOS | Noch nicht unterstützt |
+
+## FAQ
+
+### Ist Vocailo kostenlos?
+
+Ja. Vocailo ist kostenlos und Open Source (AGPL-3.0), ohne Konto, ohne Abo und ohne Nutzungslimit.
+
+### Funktioniert es offline?
+
+Ja. Transkription und Sprechertrennung laufen mit whisper.cpp und sherpa-onnx auf deinem PC. Ein
+Offline-Installer enthält das Modell, nach der Installation wird nichts heruntergeladen.
+
+### Kann es Anrufe in Discord, Teams, Zoom oder Google Meet aufnehmen?
+
+Ja. Vocailo nimmt den Ton jeder Windows-Anwendung auf, ohne virtuelles Audiokabel und ohne Bot im
+Anruf. Dein Mikrofon und jede Anwendung landen auf getrennten Spuren.
+
+### Welche Sprachen werden unterstützt?
+
+Alle Sprachen von Whisper (rund 100), automatisch erkannt, auch in Anrufen mit mehreren Sprachen.
+
+### Ist es eine Alternative zu Otter, Fireflies oder Krisp?
+
+Zum Aufnehmen und Transkribieren von Anrufen ja, mit einem Unterschied: alles bleibt auf deinem
+Rechner. Vocailo bietet außerdem Diktieren in jeder Anwendung, wie eine lokale Alternative zu
+Wispr Flow.
 
 ## Mitwirken
 

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/header.pt-BR.svg" alt="Vocailo: gravação multipista e transcrição" width="100%">
+  <img src="docs/assets/header.pt-BR.svg" alt="Vocailo: gravador de chamadas de código aberto com transcrição Whisper offline e separação de falantes para Windows" width="100%">
 </p>
 
 <h1 align="center">Vocailo</h1>
@@ -14,8 +14,10 @@
 </p>
 
 <p align="center">
-  Grave suas chamadas faixa por faixa e receba uma transcrição separada por pessoa.<br>
-  Local, sem assinatura, sem que o áudio saia do seu computador.
+  <b>Gravador de chamadas de código aberto e transcrição offline para Windows.</b><br>
+  Grave seu microfone e cada aplicativo (Discord, Teams, Zoom, Google Meet, navegador) em faixas
+  separadas e receba uma transcrição local por falante, com tecnologia Whisper.<br>
+  Grátis, sem assinatura, sem conta: seu áudio nunca sai do seu PC.
 </p>
 
 <p align="center">
@@ -27,6 +29,10 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/mathis-emaille/vocailo/releases/latest"><img src="https://img.shields.io/github/v/release/mathis-emaille/vocailo?label=release" alt="Latest release"></a>
+  <a href="https://github.com/mathis-emaille/vocailo/releases"><img src="https://img.shields.io/github/downloads/mathis-emaille/vocailo/total" alt="Downloads"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6?logo=windows&logoColor=white" alt="Windows 10 and 11">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="License AGPL-3.0"></a>
   <a href="https://paypal.me/MathisEma"><img src="https://img.shields.io/badge/PayPal-Apoiar%20o%20projeto-00457C?logo=paypal&logoColor=white" alt="Apoiar no PayPal"></a>
 </p>
 
@@ -184,6 +190,32 @@ e [`docs/gotchas.md`](docs/gotchas.md).
 | Windows 10 2004+ / 11 | Suportado |
 | Linux (PulseAudio, PipeWire) | Captura escrita, ainda sem build nem testes |
 | macOS | Ainda não suportado |
+
+## Perguntas frequentes
+
+### O Vocailo é gratuito?
+
+Sim. O Vocailo é gratuito e de código aberto (AGPL-3.0), sem conta, sem assinatura e sem limite de uso.
+
+### Funciona offline?
+
+Sim. A transcrição e a separação de falantes rodam no seu PC com whisper.cpp e sherpa-onnx. Um
+instalador offline inclui o modelo: nada é baixado depois da instalação.
+
+### Ele grava chamadas do Discord, Teams, Zoom ou Google Meet?
+
+Sim. O Vocailo captura o áudio de qualquer aplicativo do Windows, sem cabo de áudio virtual nem bot
+na chamada. Seu microfone e cada aplicativo ficam em faixas separadas.
+
+### Quais idiomas são suportados?
+
+Todos os do Whisper (cerca de 100), detectados automaticamente, inclusive chamadas que misturam
+vários idiomas.
+
+### É uma alternativa ao Otter, Fireflies ou Krisp?
+
+Para gravar e transcrever chamadas, sim, com uma diferença: tudo fica no seu computador. O Vocailo
+também inclui ditado por voz em qualquer aplicativo, como uma alternativa local ao Wispr Flow.
 
 ## Contribuir
 

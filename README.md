@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/header.svg" alt="Vocailo: multitrack recording and transcription" width="100%">
+  <img src="docs/assets/header.svg" alt="Vocailo: open source call recorder with offline Whisper transcription and speaker diarization for Windows" width="100%">
 </p>
 
 <h1 align="center">Vocailo</h1>
@@ -14,8 +14,10 @@
 </p>
 
 <p align="center">
-  Record your calls track by track, then get a transcript split by speaker.<br>
-  Local, no subscription, your audio never leaves your machine.
+  <b>Open source call recorder and offline transcription for Windows.</b><br>
+  Record your microphone and each app (Discord, Teams, Zoom, Google Meet, browser) on separate
+  tracks, then get a local speech-to-text transcript split by speaker, powered by Whisper.<br>
+  Free, no subscription, no account: your audio never leaves your PC.
 </p>
 
 <p align="center">
@@ -27,6 +29,10 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/mathis-emaille/vocailo/releases/latest"><img src="https://img.shields.io/github/v/release/mathis-emaille/vocailo?label=release" alt="Latest release"></a>
+  <a href="https://github.com/mathis-emaille/vocailo/releases"><img src="https://img.shields.io/github/downloads/mathis-emaille/vocailo/total" alt="Downloads"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6?logo=windows&logoColor=white" alt="Windows 10 and 11">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="License AGPL-3.0"></a>
   <a href="https://paypal.me/MathisEma"><img src="https://img.shields.io/badge/PayPal-Support%20the%20project-00457C?logo=paypal&logoColor=white" alt="Support on PayPal"></a>
 </p>
 
@@ -183,6 +189,32 @@ and [`docs/gotchas.md`](docs/gotchas.md).
 | Windows 10 2004+ / 11 | Supported |
 | Linux (PulseAudio, PipeWire) | Capture written, not yet built or tested |
 | macOS | Not supported yet |
+
+## FAQ
+
+### Is Vocailo free?
+
+Yes. Vocailo is free and open source (AGPL-3.0), with no account, no subscription and no usage limit.
+
+### Does it work offline?
+
+Yes. Transcription and speaker diarization run on your PC with whisper.cpp and sherpa-onnx. An
+offline installer includes the model, so nothing is downloaded after installation.
+
+### Can it record Discord, Teams, Zoom or Google Meet calls?
+
+Yes. Vocailo captures the audio of any Windows application, without a virtual audio cable or a bot
+in the call. Your microphone and each application go on separate tracks.
+
+### Which languages are supported?
+
+Every language supported by Whisper (around 100), detected automatically, including calls that mix
+several languages.
+
+### Is it an alternative to Otter, Fireflies or Krisp?
+
+For recording and transcribing calls, yes, with one difference: everything stays on your machine.
+Vocailo also includes voice dictation in any application, like a local alternative to Wispr Flow.
 
 ## Contributing
 

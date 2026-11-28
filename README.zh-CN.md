@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/header.zh-CN.svg" alt="Vocailo：多轨录音与转录" width="100%">
+  <img src="docs/assets/header.zh-CN.svg" alt="Vocailo：适用于 Windows 的开源通话录音软件，支持 Whisper 离线转录与说话人分离" width="100%">
 </p>
 
 <h1 align="center">Vocailo</h1>
@@ -14,8 +14,10 @@
 </p>
 
 <p align="center">
-  逐轨录制通话，并获得按说话人区分的转录。<br>
-  本地运行，无需订阅，音频不会离开你的电脑。
+  <b>适用于 Windows 的开源通话录音与离线语音转文字工具。</b><br>
+  将麦克风和每个应用（Discord、Teams、Zoom、Google Meet、浏览器）分轨录制，
+  再由 Whisper 在本地生成按说话人区分的转录。<br>
+  免费，无需订阅，无需账号：音频永远不会离开你的电脑。
 </p>
 
 <p align="center">
@@ -27,6 +29,10 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/mathis-emaille/vocailo/releases/latest"><img src="https://img.shields.io/github/v/release/mathis-emaille/vocailo?label=release" alt="Latest release"></a>
+  <a href="https://github.com/mathis-emaille/vocailo/releases"><img src="https://img.shields.io/github/downloads/mathis-emaille/vocailo/total" alt="Downloads"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6?logo=windows&logoColor=white" alt="Windows 10 and 11">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="License AGPL-3.0"></a>
   <a href="https://paypal.me/MathisEma"><img src="https://img.shields.io/badge/PayPal-%E6%94%AF%E6%8C%81%E6%9C%AC%E9%A1%B9%E7%9B%AE-00457C?logo=paypal&logoColor=white" alt="通过 PayPal 支持"></a>
 </p>
 
@@ -164,6 +170,28 @@ npm run tauri build   # NSIS 安装程序
 | Windows 10 2004+ / 11 | 已支持 |
 | Linux（PulseAudio、PipeWire） | 采集代码已写，尚未构建和测试 |
 | macOS | 暂不支持 |
+
+## 常见问题
+
+### Vocailo 免费吗？
+
+是的。Vocailo 免费且开源（AGPL-3.0），无需账号，无需订阅，没有使用限制。
+
+### 可以离线使用吗？
+
+可以。转录和说话人分离通过 whisper.cpp 与 sherpa-onnx 在你的电脑上运行。离线安装包已内置模型，安装后无需再下载任何内容。
+
+### 能录制 Discord、Teams、Zoom 或 Google Meet 通话吗？
+
+能。Vocailo 可以捕获任何 Windows 应用的声音，无需虚拟声卡，也无需在通话中加入机器人。麦克风和每个应用分别录制在独立音轨上。
+
+### 支持哪些语言？
+
+支持 Whisper 的全部语言（约 100 种），自动识别，也能处理多种语言混杂的通话。
+
+### 它能替代 Otter、Fireflies 或 Krisp 吗？
+
+在录制和转录通话方面可以，区别在于：所有数据都留在你的电脑上。Vocailo 还提供在任意应用中使用的语音听写，可作为 Wispr Flow 的本地替代方案。
 
 ## 参与贡献
 
