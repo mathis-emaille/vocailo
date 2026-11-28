@@ -1,132 +1,148 @@
 <p align="center">
-  <img src="docs/assets/header.svg" alt="Vocailo : enregistrement multipiste et transcription" width="100%">
+  <img src="docs/assets/header.svg" alt="Vocailo: multitrack recording and transcription" width="100%">
 </p>
 
 <h1 align="center">Vocailo</h1>
 
 <p align="center">
-  Enregistrez vos appels piste par piste, puis obtenez une transcription par locuteur.<br>
-  En local, sans abonnement, sans que l'audio quitte votre machine.
+  <b>English</b> ·
+  <a href="README.fr.md">Français</a> ·
+  <a href="README.es.md">Español</a> ·
+  <a href="README.de.md">Deutsch</a> ·
+  <a href="README.pt-BR.md">Português</a> ·
+  <a href="README.zh-CN.md">简体中文</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/mathis-emaille/vocailo-releases/releases/latest">Télécharger</a> ·
-  <a href="#fonctionnalités">Fonctionnalités</a> ·
-  <a href="#compiler-depuis-les-sources">Compiler</a> ·
-  <a href="docs/">Documentation</a>
+  Record your calls track by track, then get a transcript split by speaker.<br>
+  Local, no subscription, your audio never leaves your machine.
+</p>
+
+<p align="center">
+  <a href="https://github.com/mathis-emaille/vocailo-releases/releases/latest">Download</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#build-from-source">Build</a> ·
+  <a href="docs/">Documentation</a> ·
+  <a href="#support">Support</a>
+</p>
+
+<p align="center">
+  <a href="https://paypal.me/MathisEma"><img src="https://img.shields.io/badge/PayPal-Support%20the%20project-00457C?logo=paypal&logoColor=white" alt="Support on PayPal"></a>
 </p>
 
 ---
 
-## Fonctionnalités
+## Features
 
-- **Une piste par source** : votre micro et le son d'applications précises (Discord, Teams, Zoom,
-  navigateur...) sont enregistrés séparément, sans câble audio virtuel.
-- **Transcription par locuteur** : votre piste est attribuée à « Moi », les autres voix sont
-  séparées automatiquement (diarisation). Langue détectée, franglais compris.
-- **100 % local par défaut** : whisper.cpp et sherpa-onnx sont intégrés à l'application.
-  Le GPU est utilisé s'il est disponible (Vulkan : NVIDIA, AMD, Intel), sinon le processeur.
-- **Résiste aux plantages** : l'audio est écrit en continu sur le disque. Après un crash,
-  l'enregistrement est proposé à la récupération.
-- **Suit vos applications** : si l'application enregistrée est fermée puis relancée, la capture reprend.
-- **Sorties simples** : un `mix.mp3`, un MP3 par piste et un `transcript.md` avec horodatages et
-  locuteurs renommables.
-- **Moteurs au choix** : local, votre propre serveur GPU, ou une API cloud (Deepgram, ElevenLabs,
-  OpenAI) avec votre clé, stockée chiffrée.
+- **One track per source**: your microphone and the audio of specific applications (Discord, Teams,
+  Zoom, browser...) are recorded separately, with no virtual audio cable.
+- **Per-speaker transcription**: your track is attributed to "Me", other voices are separated
+  automatically (diarization). Language is detected, mixed-language speech is handled.
+- **100% local by default**: whisper.cpp and sherpa-onnx are built into the app. The GPU is used
+  when available (Vulkan: NVIDIA, AMD, Intel), otherwise the CPU.
+- **Crash resistant**: audio is written to disk continuously. After a crash, the recording is offered
+  for recovery.
+- **Follows your apps**: if the recorded application is closed and reopened, capture resumes.
+- **Simple outputs**: a `mix.mp3`, one MP3 per track and a `transcript.md` with timestamps and
+  renamable speakers.
+- **Engine of your choice**: local, your own GPU server, or a cloud API (Deepgram, ElevenLabs,
+  OpenAI) with your own key, stored encrypted.
+- **Dictation anywhere**: a global shortcut (hold or press once), you speak, the text is pasted at
+  the cursor, in any application. Local history, cleared automatically (3 days by default).
 
 ## Installation
 
-Téléchargez l'installeur depuis la [dernière release](https://github.com/mathis-emaille/vocailo-releases/releases/latest).
+Download the installer from the [latest release](https://github.com/mathis-emaille/vocailo-releases/releases/latest).
 
-| Fichier | Taille | Pour qui |
+| File | Size | For whom |
 |---|---|---|
-| `Vocailo_x.y.z_x64-setup.exe` | ~40 Mo | Le modèle de transcription est téléchargé au premier usage, choisi selon votre matériel |
-| `Vocailo_x.y.z_x64-offline-setup.exe` | ~590 Mo | Machine sans Internet : modèle Whisper Turbo inclus |
+| `Vocailo_x.y.z_x64-setup.exe` | ~40 MB | The transcription model is downloaded on first use, chosen for your hardware |
+| `Vocailo_x.y.z_x64-offline-setup.exe` | ~590 MB | Offline machines: Whisper Turbo model included |
 
-Configuration requise : Windows 10 (version 2004) ou Windows 11. L'application se met à jour toute seule.
+Requirements: Windows 10 (version 2004) or Windows 11. The app updates itself.
 
 > [!IMPORTANT]
-> Prévenez les participants avant d'enregistrer : la loi de nombreux pays l'impose.
-> Utilisez un casque, sinon votre micro capte aussi vos interlocuteurs.
+> Tell participants before recording: the law requires it in many countries.
+> Use a headset, otherwise your microphone also picks up the other speakers.
 
-## Comment ça marche
+## How it works
 
 ```mermaid
 flowchart LR
-  A[Micro] --> R[Enregistreur<br>WAV en continu]
+  A[Microphone] --> R[Recorder<br>continuous WAV]
   B[Application] --> R
-  R --> M[MP3 par piste + mix.mp3]
-  M --> T{Moteur}
-  T --> L[Local<br>whisper.cpp + diarisation]
-  T --> S[Serveur perso]
-  T --> C[API cloud]
+  R --> M[MP3 per track + mix.mp3]
+  M --> T{Engine}
+  T --> L[Local<br>whisper.cpp + diarization]
+  T --> S[Own server]
+  T --> C[Cloud API]
   L & S & C --> MD[transcript.md]
 ```
 
-1. **Capture** : sous Windows, le *process loopback* de WASAPI capture uniquement le son d'un
-   processus et de ses enfants. Option de secours : tout le son du système.
-2. **Écriture** : WAV mono 48 kHz dont l'en-tête est mis à jour chaque seconde. Les pistes restent
-   alignées, les silences sont comblés.
-3. **Finalisation** : à l'arrêt, encodage MP3 de chaque piste et d'un mix.
-4. **Transcription** : détection de la parole, séparation des locuteurs, Whisper, puis fusion
-   chronologique de toutes les pistes dans `transcript.md`.
+1. **Capture**: on Windows, WASAPI *process loopback* captures only the audio of one process and its
+   children. Fallback option: all system audio.
+2. **Writing**: 48 kHz mono WAV whose header is updated every second. Tracks stay aligned, silences
+   are filled.
+3. **Finalization**: on stop, each track and a mix are encoded to MP3.
+4. **Transcription**: voice activity detection, speaker separation, Whisper, then chronological merge
+   of all tracks into `transcript.md`.
 
-Les sessions sont rangées dans `Documents\Vocailo\<date>\` (dossier modifiable).
+Sessions are stored in `Documents\Vocailo\<date>\` (folder can be changed).
 
-## Moteurs de transcription
+## Transcription engines
 
-| Moteur | Où tourne le calcul | Diarisation | Coût |
+| Engine | Where it runs | Diarization | Cost |
 |---|---|---|---|
-| **Sur ce PC** (par défaut) | Votre machine | pyannote 3.0 + WeSpeaker | Gratuit |
-| Serveur distant | Votre serveur GPU (NVIDIA ou AMD) | pyannote 3.1 | Gratuit |
-| Deepgram | Cloud | Native | Votre clé API |
-| ElevenLabs | Cloud | Native | Votre clé API |
-| OpenAI | Cloud | Native | Votre clé API (25 Mo max par piste) |
+| **On this PC** (default) | Your machine | pyannote 3.0 + WeSpeaker | Free |
+| Remote server | Your GPU server (NVIDIA or AMD) | pyannote 3.1 | Free |
+| Deepgram | Cloud | Native | Your API key |
+| ElevenLabs | Cloud | Native | Your API key |
+| OpenAI | Cloud | Native | Your API key (25 MB max per track) |
 
-### Sur ce PC
+### On this PC
 
-Le modèle est choisi selon le matériel, et modifiable dans les Réglages.
+The model is chosen based on your hardware, and can be changed in Settings.
 
-| Matériel | Modèle | Téléchargement |
+| Hardware | Model | Download |
 |---|---|---|
-| GPU dédié de 6 Go ou plus | Large v3 | 2,9 Go |
-| GPU dédié de 3 à 6 Go | Large v3 (compressé) | 1 Go |
-| GPU intégré, petit GPU, ou CPU de 8 threads ou plus | Large v3 Turbo | 547 Mo |
-| Petit processeur | Small | 181 Mo |
+| Dedicated GPU with 6 GB or more | Large v3 | 2.9 GB |
+| Dedicated GPU with 3 to 6 GB | Large v3 (quantized) | 1 GB |
+| Integrated GPU, small GPU, or CPU with 8+ threads | Large v3 Turbo | 547 MB |
+| Small CPU | Small | 181 MB |
 
-### Serveur distant (optionnel)
+### Remote server (optional)
 
-Pour décharger la transcription sur une machine avec un GPU, le dossier [`transcriber/`](transcriber/)
-fournit un service Python (FastAPI, Whisper large-v3, pyannote 3.1) protégé par jeton.
+To offload transcription to a machine with a GPU, the [`transcriber/`](transcriber/) folder provides
+a token-protected Python service (FastAPI, Whisper large-v3, pyannote 3.1).
 
-1. Créez un jeton de lecture sur [Hugging Face](https://huggingface.co/settings/tokens) et acceptez
-   les conditions de [speaker-diarization-3.1](https://huggingface.co/pyannote/speaker-diarization-3.1)
-   et [segmentation-3.0](https://huggingface.co/pyannote/segmentation-3.0). Sans ce jeton, la
-   transcription fonctionne sans séparation des locuteurs.
-2. Configurez le service :
+1. Create a read token on [Hugging Face](https://huggingface.co/settings/tokens) and accept the terms
+   of [speaker-diarization-3.1](https://huggingface.co/pyannote/speaker-diarization-3.1) and
+   [segmentation-3.0](https://huggingface.co/pyannote/segmentation-3.0). Without this token,
+   transcription works without speaker separation.
+2. Configure the service:
 
    ```bash
    cd transcriber
    cp .env.example .env   # TRANSCRIBER_TOKEN=$(openssl rand -hex 32), HF_TOKEN=...
    ```
 
-3. Lancez-le selon votre GPU :
+3. Start it for your GPU:
 
-   | GPU | Commande |
+   | GPU | Command |
    |---|---|
    | AMD (ROCm, Linux) | `docker compose up -d --build` |
    | NVIDIA (Linux) | `docker build -f Dockerfile.cuda -t vocailo-transcriber . && docker run -d --gpus all --env-file .env -p 8765:8765 vocailo-transcriber` |
-   | NVIDIA (Windows, sans Docker) | `./setup-windows.ps1` puis `./run-local.ps1` |
+   | NVIDIA (Windows, no Docker) | `./setup-windows.ps1` then `./run-local.ps1` |
 
-4. Dans Vocailo : *Réglages > Autres moteurs > Serveur distant*, entrez `http://<serveur>:8765` et
-   le jeton, puis « Tester la connexion ».
+4. In Vocailo: *Settings > Other engines > Remote server*, enter `http://<server>:8765` and the
+   token, then "Test connection".
 
 > [!WARNING]
-> Hors réseau local, placez le service derrière un reverse proxy HTTPS ou un VPN : sinon le jeton
-> circule en clair.
+> Outside your local network, put the service behind an HTTPS reverse proxy or a VPN: otherwise the
+> token travels in clear text.
 
 <details>
-<summary>API du service</summary>
+<summary>Service API</summary>
 
 ```
 GET  /v1/health              -> { ok, device, model, loaded, diarization }
@@ -137,44 +153,49 @@ GET  /v1/jobs/{id}           -> { status: queued|running|done|error, progress, s
 
 </details>
 
-## Compiler depuis les sources
+## Build from source
 
 ```
-app/          Application de bureau (Tauri 2 : Rust + React, TypeScript, Tailwind)
-transcriber/  Service de transcription optionnel (Python, FastAPI)
-docs/         Documentation technique
+app/          Desktop app (Tauri 2: Rust + React, TypeScript, Tailwind)
+transcriber/  Optional transcription service (Python, FastAPI)
+docs/         Technical documentation (French)
 ```
 
-Prérequis (Windows) : Rust (toolchain MSVC), Node 20+, Visual Studio avec les outils C++, et libclang
-pour bindgen. Pour la build GPU : le [SDK Vulkan](https://vulkan.lunarg.com/sdk/home).
-Les chemins propres à votre machine se règlent dans `app/src-tauri/.cargo/config.toml`.
+Requirements (Windows): Rust (MSVC toolchain), Node 20+, Visual Studio with C++ tools, and libclang
+for bindgen. For the GPU build: the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home).
+Machine-specific paths are set in `app/src-tauri/.cargo/config.toml`.
 
 ```powershell
 cd app
 npm install
-npm run tauri dev     # développement, CPU
-npm run dev:gpu       # développement, GPU (Vulkan)
-npm run tauri build   # installeur NSIS
+npm run tauri dev     # development, CPU
+npm run dev:gpu       # development, GPU (Vulkan)
+npm run tauri build   # NSIS installer
 ```
 
-Détails, tests sans interface et pièges connus : [`docs/build-and-release.md`](docs/build-and-release.md)
-et [`docs/gotchas.md`](docs/gotchas.md).
+Details, headless tests and known pitfalls: [`docs/build-and-release.md`](docs/build-and-release.md)
+and [`docs/gotchas.md`](docs/gotchas.md).
 
-## Plateformes
+## Platforms
 
-| Système | État |
+| System | Status |
 |---|---|
-| Windows 10 2004+ / 11 | Pris en charge |
-| Linux (PulseAudio, PipeWire) | Capture écrite, pas encore de build ni de test |
-| macOS | Pas encore pris en charge |
+| Windows 10 2004+ / 11 | Supported |
+| Linux (PulseAudio, PipeWire) | Capture written, not yet built or tested |
+| macOS | Not supported yet |
 
-## Contribuer
+## Contributing
 
-Les issues et pull requests sont bienvenues. Commencez par [`docs/architecture.md`](docs/architecture.md)
-pour la carte du code, et [`docs/ideas.md`](docs/ideas.md) pour les pistes en cours (bot Discord
-multipiste, résumé, suppression de l'écho du micro).
+Issues and pull requests are welcome. Start with [`docs/architecture.md`](docs/architecture.md) for a
+map of the code, and [`docs/ideas.md`](docs/ideas.md) for ongoing ideas (multitrack Discord bot,
+summaries, microphone echo removal).
 
-## Remerciements
+## Support
+
+Vocailo is free and open source. If it saves you time, you can support its development on
+[PayPal](https://paypal.me/MathisEma). Thank you!
+
+## Acknowledgements
 
 [whisper.cpp](https://github.com/ggerganov/whisper.cpp) ·
 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) ·
