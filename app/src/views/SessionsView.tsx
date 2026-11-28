@@ -10,6 +10,7 @@ import { Select } from "../components/Select";
 import AudioPlayer, { PlayerHandle } from "../components/AudioPlayer";
 import { useContextMenu } from "../components/ContextMenu";
 import { LocalSetupPrompt } from "../components/LocalEngine";
+import { RunStatsLine } from "../components/ModelStats";
 import { EngineLogo, TrackIcon } from "../components/Icons";
 import { SpeakerStepper } from "../components/SpeakerStepper";
 import type { LocalEngine } from "../localEngine";
@@ -430,6 +431,8 @@ function Detail({ s, settings, refresh, jobs, transcriptRev, toast, setSelected,
                 <span>({transcript.cost.billed_minutes.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} min, {transcript.cost.basis}, {transcript.engine})</span>
               </div>
             )}
+
+            {transcript?.stats && !tjob && <RunStatsLine s={transcript.stats} />}
 
             {tjob && (
               <div className="mt-4">

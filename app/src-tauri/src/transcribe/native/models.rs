@@ -141,17 +141,25 @@ pub fn installed(m: &ModelInfo) -> bool {
 
 /// Modèle fourni avec l'application (VAD, segmentation, empreintes vocales).
 pub fn bundled(file: &str) -> Result<PathBuf, String> {
-    let candidates = [
-        RESOURCES_DIR.get().map(|d| d.join("resources").join("models").join(file)),
-        RESOURCES_DIR.get().map(|d| d.join("models").join(file)),
-        // Mode développement : fichiers du dépôt.
-        Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources").join("models").join(file)),
-    ];
-    candidates
-        .into_iter()
-        .flatten()
-        .find(|p| p.is_file())
+    resource("models", file)
         .ok_or_else(|| tr!("Modèle intégré introuvable : {file}", "Bundled model not found: {file}", "Modelo integrado no encontrado: {file}", "Mitgeliefertes Modell nicht gefunden: {file}"))
+}
+
+/// Fichier livré dans `resources/<sub>/` (installé ou, en développement, celui du dépôt).
+pub fn resource(sub: &str, file: &str) -> Option<PathBuf> {
+    let candidates = [
+        RESOURCES_DIR.get().map(|d| d.join("resources").join(sub).join(file)),
+        RESOURCES_DIR.get().map(|d| d.join(sub).join(file)),
+        // Mode développement : fichiers du dépôt.
+        Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources").join(sub).join(file)),
+    ];
+    candidates.into_iter().flatten().find(|p| p.is_file())
+}
+
+/// Extrait de référence du benchmark : lecture LibriVox de « From Rose Petals to Rose Oil »
+/// (anglais, 31 s, domaine public).
+pub fn bench_sample() -> Option<PathBuf> {
+    resource("bench", "sample.mp3")
 }
 
 // ------------------------------------------------------------------ téléchargement

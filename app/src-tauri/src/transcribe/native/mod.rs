@@ -7,11 +7,13 @@
 
 pub mod hardware;
 pub mod models;
+pub mod stats;
 
 use super::{chunks, RawSeg};
 use crate::settings::Settings;
 use hardware::Hardware;
 use models::ModelInfo;
+use stats::Timing;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, Once, OnceLock};
@@ -190,20 +192,26 @@ pub fn warm(s: &Settings) {
     }
 }
 
-fn ensure(guard: &mut Option<Loaded>, s: &Settings, m: &'static ModelInfo) -> Result<(), String> {
+/// Charge le modèle si besoin. Renvoie la durée du chargement s'il a eu lieu (enregistrée
+/// dans les statistiques).
+fn ensure(guard: &mut Option<Loaded>, s: &Settings, m: &'static ModelInfo) -> Result<Option<u64>, String> {
     let use_gpu = s.local_use_gpu && hardware().gpu_usable();
     let path = models::path_of(m);
     if !matches!(&*guard, Some(l) if l.file == path && l.want_gpu == use_gpu) {
         *BUSY_MODEL.lock().unwrap() = None;
         *guard = None; // libère la VRAM avant de charger un autre modèle
+        let t0 = Instant::now();
         let mut l = load(&path, m.id, use_gpu)?;
+        let ms = t0.elapsed().as_millis() as u64;
+        stats::record_load(m.id, l.gpu, ms);
         l.model_id = m.id;
         l.want_gpu = use_gpu;
         *BUSY_MODEL.lock().unwrap() = Some((l.model_id, l.gpu));
         *guard = Some(l);
         watch_idle();
+        return Ok(Some(ms));
     }
-    Ok(())
+    Ok(None)
 }
 
 #[derive(Debug, Clone)]
@@ -214,7 +222,7 @@ struct Region {
 }
 
 /// Transcrit un fichier (appel bloquant : à exécuter hors du runtime async).
-pub fn transcribe(s: &Settings, file: &Path, diarize: bool, speakers: Option<u32>, progress: Progress) -> Result<Vec<RawSeg>, String> {
+pub fn transcribe(s: &Settings, file: &Path, diarize: bool, speakers: Option<u32>, progress: Progress) -> Result<(Vec<RawSeg>, Timing), String> {
     let m = resolve_model(s);
     if !models::installed(m) {
         return Err({
@@ -223,12 +231,17 @@ pub fn transcribe(s: &Settings, file: &Path, diarize: bool, speakers: Option<u32
         });
     }
     progress(0.02, &tr!("décodage audio", "decoding audio", "decodificando audio", "Audio dekodieren"));
+    let t0 = Instant::now();
     let audio = chunks::decode_mono_16k(file)?;
-    transcribe_pcm(s, &audio, diarize, speakers, progress)
+    let decode_ms = t0.elapsed().as_millis() as u64;
+    let (segs, mut timing) = transcribe_pcm(s, &audio, diarize, speakers, progress)?;
+    timing.stages.decode_ms = decode_ms;
+    Ok((segs, timing))
 }
 
 /// Transcrit de l'audio mono 16 kHz déjà en mémoire (dictée, fichiers décodés).
-pub fn transcribe_pcm(s: &Settings, audio: &[f32], diarize: bool, speakers: Option<u32>, progress: Progress) -> Result<Vec<RawSeg>, String> {
+/// Renvoie aussi les temps mesurés : le chargement du modèle est compté à part.
+pub fn transcribe_pcm(s: &Settings, audio: &[f32], diarize: bool, speakers: Option<u32>, progress: Progress) -> Result<(Vec<RawSeg>, Timing), String> {
     let m = resolve_model(s);
     if !models::installed(m) {
         return Err({
@@ -237,7 +250,9 @@ pub fn transcribe_pcm(s: &Settings, audio: &[f32], diarize: bool, speakers: Opti
         });
     }
     let duration = audio.len() as f64 / SR;
+    let mut timing = Timing { model: m.id, gpu: s.local_use_gpu && hardware().gpu_usable(), audio_s: duration, ..Default::default() };
 
+    let t_regions = Instant::now();
     let regions = if diarize {
         progress(0.05, &tr!("séparation des voix", "separating voices", "separando voces", "Stimmen trennen"));
         match diarize_regions(audio, speakers, &|f| progress(0.05 + 0.3 * f, &tr!("séparation des voix", "separating voices", "separando voces", "Stimmen trennen"))) {
@@ -252,16 +267,20 @@ pub fn transcribe_pcm(s: &Settings, audio: &[f32], diarize: bool, speakers: Opti
         vad_regions(audio)?
     };
     let regions = merge(regions, duration);
+    timing.stages.regions_ms = t_regions.elapsed().as_millis() as u64;
     if regions.is_empty() {
-        return Ok(vec![]);
+        return Ok((vec![], timing));
     }
 
     progress(0.36, &tr!("chargement du modèle", "loading model", "cargando modelo", "Modell laden"));
     let mut guard = ENGINE.lock().unwrap();
-    ensure(&mut guard, s, m)?;
+    timing.load_ms = ensure(&mut guard, s, m)?;
     *LAST_USED.lock().unwrap() = None; // en cours d'usage : pas d'expiration
     let _touch = Touch; // relance le délai en sortie, même sur erreur
     let loaded = guard.as_ref().unwrap();
+    timing.gpu = loaded.gpu;
+    // Chrono lancé une fois le modèle chargé : le chargement n'est pas du temps de transcription.
+    let t_whisper = Instant::now();
     let mut state = loaded.ctx.create_state().map_err(|e| format!("Whisper : {e}"))?;
     let threads = hardware().threads.clamp(1, 8) as i32;
 
@@ -366,7 +385,59 @@ pub fn transcribe_pcm(s: &Settings, audio: &[f32], diarize: bool, speakers: Opti
         progress(0.4 + 0.6 * (done / total) as f32, &tr!("transcription", "transcribing", "transcribiendo", "Transkription"));
     }
     out.sort_by(|a, b| a.start.total_cmp(&b.start));
-    Ok(out)
+    timing.stages.whisper_ms = t_whisper.elapsed().as_millis() as u64;
+    timing.speech_s = total;
+    timing.words = out.iter().map(|r| stats::count_words(&r.text)).sum();
+    Ok((out, timing))
+}
+
+/// Passe de chauffe sur les 5 premières secondes de `audio`, avec la même stratégie de décodage
+/// que la transcription. Le premier passage d'un modèle sur GPU prépare les calculs Vulkan propres
+/// à sa taille et au beam search (lent, jusqu'à 15 s pour Small) : sans chauffe, le benchmark
+/// mesurerait cette préparation. Du silence ou un décodage glouton ne suffisent pas : le beam
+/// search resterait à préparer pendant la mesure. Renvoie la durée de la chauffe.
+fn warmup(audio: &[f32]) -> u64 {
+    let g = ENGINE.lock().unwrap();
+    let Some(loaded) = g.as_ref() else { return 0 };
+    let t0 = Instant::now();
+    if let Ok(mut state) = loaded.ctx.create_state() {
+        let mut p = if loaded.gpu {
+            FullParams::new(SamplingStrategy::BeamSearch { beam_size: 5, patience: -1.0 })
+        } else {
+            FullParams::new(SamplingStrategy::Greedy { best_of: 5 })
+        };
+        p.set_n_threads(hardware().threads.clamp(1, 8) as i32);
+        p.set_token_timestamps(true);
+        p.set_print_progress(false);
+        p.set_print_realtime(false);
+        let _ = state.full(p, &audio[..audio.len().min(5 * chunks::SR as usize)]);
+    }
+    t0.elapsed().as_millis() as u64
+}
+
+/// Benchmark d'un modèle : déchargement, chargement à froid mesuré, puis transcription de
+/// `audio` sans diarisation, après une passe de chauffe non comptée (`warmup`). Refusé si le moteur est en cours d'utilisation.
+pub fn bench(s: &Settings, model: &str, audio: &[f32], source: &str, source_label: &str) -> Result<stats::Bench, String> {
+    let m = models::get(model).ok_or_else(|| tr!("Modèle inconnu", "Unknown model", "Modelo desconocido", "Unbekanntes Modell"))?;
+    if !models::installed(m) {
+        let l = m.label();
+        return Err(tr!("Le modèle « {l} » n'est pas téléchargé.", "The \"{l}\" model is not downloaded.", "El modelo \"{l}\" no está descargado.", "Das Modell \"{l}\" ist nicht heruntergeladen."));
+    }
+    let mut s = s.clone();
+    s.local_model = m.id.into();
+    force_unload()?;
+    let load_ms = {
+        let mut g = ENGINE.lock().unwrap();
+        let ms = ensure(&mut g, &s, m)?.unwrap_or(0);
+        *LAST_USED.lock().unwrap() = Some(Instant::now());
+        ms
+    };
+    let warmup_ms = warmup(audio);
+    let (segs, t) = transcribe_pcm(&s, audio, false, None, &|_, _| {})?;
+    let text = segs.iter().map(|r| r.text.trim()).filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" ");
+    let b = stats::Bench { at: chrono::Local::now().to_rfc3339(), model: m.id.into(), gpu: t.gpu, source: source.into(), source_label: source_label.into(), load_ms, warmup_ms, audio_s: t.audio_s, words: t.words, stages: t.stages, text };
+    stats::record_bench(b.clone());
+    Ok(b)
 }
 
 /// Pause au-delà de laquelle on commence un nouveau segment.

@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { Check, ChevronDown } from "lucide-react";
@@ -10,6 +10,8 @@ export interface Option<T> {
   label: ReactNode;
   hint?: ReactNode;
   icon?: ReactNode;
+  /** Titre de section : affiché au-dessus de la première option d'un nouveau groupe. */
+  group?: string;
 }
 
 /** Liste déroulante au thème de l'application (remplace <select>). */
@@ -135,9 +137,13 @@ export function Select<T extends string | number>({ value, options, onChange, di
             >
               {options.map((o, i) => {
                 const sel = o.value === value;
+                const head = o.group && o.group !== options[i - 1]?.group;
                 return (
+                  <Fragment key={String(o.value)}>
+                  {head && (
+                    <div className={cx("px-2.5 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-muted", i > 0 && "mt-1 border-t border-line")}>{o.group}</div>
+                  )}
                   <button
-                    key={String(o.value)}
                     data-i={i}
                     role="option"
                     aria-selected={sel}
@@ -152,6 +158,7 @@ export function Select<T extends string | number>({ value, options, onChange, di
                     </span>
                     {sel && <Check size={14} className="shrink-0 text-accent" />}
                   </button>
+                  </Fragment>
                 );
               })}
             </motion.div>

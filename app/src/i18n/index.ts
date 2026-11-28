@@ -9,6 +9,7 @@ import { dictation } from "./strings/dictation";
 import { engines } from "./strings/engines";
 import { record } from "./strings/record";
 import { sessions } from "./strings/sessions";
+import { stats } from "./strings/stats";
 
 export type { Lang };
 export { defineStrings } from "./define";
@@ -22,7 +23,7 @@ export const LANGS: { id: Lang; label: string }[] = [
 const INTL: Record<Lang, string> = { fr: "fr-FR", en: "en-US", es: "es-ES", de: "de-DE" };
 
 // Ajouter ici chaque nouveau groupe de `strings/`.
-const groups = [app, record, sessions, engines, dictation] as const;
+const groups = [app, record, sessions, engines, dictation, stats] as const;
 
 type Merge<G> = G extends readonly [infer H, ...infer R] ? (H extends Record<Lang, infer D> ? D : never) & Merge<R> : unknown;
 export type Key = keyof Merge<typeof groups> & string;

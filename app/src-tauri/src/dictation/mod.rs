@@ -484,7 +484,10 @@ fn local_settings(s: &crate::settings::Settings) -> Option<crate::settings::Sett
 /// en MP3 (`audio.mp3`, gardé avec l'entrée), le format attendu par tous les moteurs.
 fn run_engine(s: &crate::settings::Settings, dir: &Path, audio: &[f32]) -> Result<Vec<crate::transcribe::RawSeg>, String> {
     if let Some(s) = local_settings(s) {
-        return native::transcribe_pcm(&s, audio, false, None, &|_, _| {});
+        let t0 = std::time::Instant::now();
+        let (segs, t) = native::transcribe_pcm(&s, audio, false, None, &|_, _| {})?;
+        native::stats::record_run(native::stats::Kind::Dictation, &t, Some(t0.elapsed().as_millis() as u64));
+        return Ok(segs);
     }
     let engine = Engine::parse(&s.dictation_engine).unwrap_or(Engine::Local);
     let file = dir.join("audio.mp3");

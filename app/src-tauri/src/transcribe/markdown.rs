@@ -106,6 +106,7 @@ mod tests {
         Transcript {
             engine: "test".into(),
             cost: None,
+            stats: None,
             created_at: String::new(),
             speakers: vec![
                 Speaker { id: "mic1_me".into(), name: "Moi".into(), track: "mic1".into() },

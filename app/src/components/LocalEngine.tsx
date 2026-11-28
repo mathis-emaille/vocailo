@@ -6,6 +6,7 @@ import type { LocalEngine } from "../localEngine";
 import { Badge, Button, Card, cx, ProgressBar, Toggle } from "./ui";
 import { Info } from "./Tooltip";
 import { locale, useT } from "../i18n";
+import { BenchButton, BenchCompare, ModelStatsLine, StatsState, useModelStats } from "./ModelStats";
 
 function Progress({ p, onCancel, compact }: { p: DownloadProgress; onCancel: () => void; compact?: boolean }) {
   const t = useT();
@@ -46,7 +47,7 @@ function HardwareLine({ engine }: { engine: LocalEngine }) {
   );
 }
 
-function ModelRow({ m, engine, selected, onSelect }: { m: LocalModel; engine: LocalEngine; selected: boolean; onSelect: () => void }) {
+function ModelRow({ m, engine, selected, onSelect, st, gpu }: { m: LocalModel; engine: LocalEngine; selected: boolean; onSelect: () => void; st: StatsState; gpu: boolean }) {
   const t = useT();
   const dl = engine.progress?.id === m.id ? engine.progress : null;
   const busy = !!engine.progress;
@@ -75,14 +76,18 @@ function ModelRow({ m, engine, selected, onSelect }: { m: LocalModel; engine: Lo
           <span className="block text-xs text-muted">
             {m.description} · {fmtSize(m.size_mb)}
           </span>
+          {m.installed && <ModelStatsLine st={st} model={m.id} gpu={gpu} />}
         </span>
       </button>
       {dl ? (
         <Progress p={dl} onCancel={engine.cancel} />
       ) : m.installed ? (
-        <Button variant="ghost" onClick={remove} title={t("engines.deleteModel")} className="px-2.5">
-          <Trash2 size={15} />
-        </Button>
+        <div className="flex items-center gap-1">
+          <BenchButton st={st} model={m.id} />
+          <Button variant="ghost" onClick={remove} title={t("engines.deleteModel")} className="px-2.5" disabled={st.running === m.id}>
+            <Trash2 size={15} />
+          </Button>
+        </div>
       ) : (
         <Button variant="subtle" onClick={() => engine.download(m.id)} disabled={busy}>
           <Download size={15} /> {t("engines.download")}
@@ -105,6 +110,8 @@ export function LocalEngineCard({ engine, settings, updateSettings, children }: 
   const auto = !st?.models.some((m) => m.id === settings.local_model);
   const hw = st?.hardware;
   const canGpu = !!hw && hw.gpu_build && hw.gpus.length > 0;
+  const stats = useModelStats();
+  const gpu = canGpu && settings.local_use_gpu;
 
   return (
     <Card
@@ -143,7 +150,7 @@ export function LocalEngineCard({ engine, settings, updateSettings, children }: 
             </span>
           </button>
           {st.models.map((m) => (
-            <ModelRow key={m.id} m={m} engine={engine} selected={!auto && settings.local_model === m.id} onSelect={() => updateSettings({ ...settings, local_model: m.id })} />
+            <ModelRow key={m.id} m={m} engine={engine} selected={!auto && settings.local_model === m.id} onSelect={() => updateSettings({ ...settings, local_model: m.id })} st={stats} gpu={gpu} />
           ))}
           <div className="flex items-center gap-1.5 pt-1 text-[11px] text-muted">
             <HardDrive size={12} /> <span className="selectable truncate">{st.models_dir}</span>
@@ -162,6 +169,7 @@ export function LocalEngineCard({ engine, settings, updateSettings, children }: 
         </div>
       )}
       <ModelMemory />
+      {st && <BenchCompare st={stats} models={st.models} gpu={gpu} />}
       {children}
     </Card>
   );

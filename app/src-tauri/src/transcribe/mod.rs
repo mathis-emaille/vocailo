@@ -57,6 +57,27 @@ pub struct Transcript {
     /// Coût réel (API cloud), calculé d'après l'usage renvoyé par le fournisseur.
     #[serde(default)]
     pub cost: Option<pricing::Cost>,
+    /// Mesures de cette transcription (absentes des transcriptions antérieures).
+    #[serde(default)]
+    pub stats: Option<RunStats>,
+}
+
+/// Temps d'une transcription de session, toutes pistes confondues.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct RunStats {
+    /// Durée totale, attente du fournisseur ou chargement du modèle compris.
+    pub elapsed_ms: u64,
+    /// Audio traité (somme des pistes).
+    pub audio_s: f64,
+    /// Moteur local seulement.
+    #[serde(default)]
+    pub gpu: Option<bool>,
+    #[serde(default)]
+    pub load_ms: Option<u64>,
+    #[serde(default)]
+    pub stages: Option<native::stats::Stages>,
+    #[serde(default)]
+    pub words: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -99,25 +120,30 @@ async fn transcribe_file(
     speakers: Option<u32>,
     audio_seconds: f64,
     progress: &(dyn Fn(f32, &str) + Send + Sync),
-) -> Result<(Vec<RawSeg>, Option<pricing::Cost>), String> {
+) -> Result<(Vec<RawSeg>, Option<pricing::Cost>, Option<native::stats::Timing>), String> {
+    let none = |(r, c)| (r, c, None);
     match engine {
         // Calcul lourd et bloquant : on libère le thread async le temps du traitement.
-        Engine::Local => Ok((tokio::task::block_in_place(|| native::transcribe(s, file, diarize, speakers, progress))?, None)),
+        Engine::Local => {
+            let (r, t) = tokio::task::block_in_place(|| native::transcribe(s, file, diarize, speakers, progress))?;
+            native::stats::record_run(native::stats::Kind::Session, &t, None);
+            Ok((r, None, Some(t)))
+        }
         Engine::Remote => {
             if s.remote_url.trim().is_empty() {
                 return Err(tr!("Aucune URL de serveur distant configurée (Réglages).", "No remote server URL set (Settings).", "No hay URL de servidor remoto configurada (Ajustes).", "Keine Server-URL festgelegt (Einstellungen)."));
             }
-            Ok((server::transcribe(&s.remote_url, &s.remote_token, file, diarize, speakers, progress).await?, None))
+            Ok(none((server::transcribe(&s.remote_url, &s.remote_token, file, diarize, speakers, progress).await?, None)))
         }
-        Engine::Deepgram => cloud::deepgram(s, file, diarize, audio_seconds).await.map(|(r, c)| (r, Some(c))),
-        Engine::ElevenLabs => cloud::elevenlabs(s, file, diarize, speakers, audio_seconds).await.map(|(r, c)| (r, Some(c))),
-        Engine::OpenAI => cloud::openai(s, file, diarize, audio_seconds, progress).await.map(|(r, c)| (r, Some(c))),
+        Engine::Deepgram => cloud::deepgram(s, file, diarize, audio_seconds).await.map(|(r, c)| none((r, Some(c)))),
+        Engine::ElevenLabs => cloud::elevenlabs(s, file, diarize, speakers, audio_seconds).await.map(|(r, c)| none((r, Some(c)))),
+        Engine::OpenAI => cloud::openai(s, file, diarize, audio_seconds, progress).await.map(|(r, c)| none((r, Some(c)))),
     }
 }
 
 /// Transcrit une dictée (MP3 mono, une seule voix) avec un moteur externe.
 pub async fn transcribe_dictation(engine: Engine, s: &Settings, file: &Path, seconds: f64) -> Result<Vec<RawSeg>, String> {
-    transcribe_file(engine, s, file, false, None, seconds, &|_, _| {}).await.map(|(r, _)| r)
+    transcribe_file(engine, s, file, false, None, seconds, &|_, _| {}).await.map(|(r, _, _)| r)
 }
 
 pub async fn list_models(engine: Engine, s: &Settings) -> Result<Vec<String>, String> {
@@ -157,6 +183,8 @@ pub async fn transcribe_session(
     let mut spk_map: HashMap<(String, String), String> = HashMap::new();
     let mut total_cost: Option<pricing::Cost> = None;
     let n = tracks.len() as f32;
+    let started = std::time::Instant::now();
+    let mut run = RunStats::default();
 
     for (i, t) in tracks.iter().enumerate() {
         let file = dir.join(t.mp3.as_ref().unwrap());
@@ -165,7 +193,7 @@ pub async fn transcribe_session(
         let label = t.label.clone();
         let p = move |f: f32, stage: &str| progress(base + f / n, &format!("{label} · {stage}"));
         p(0.0, &tr!("envoi", "uploading", "enviando", "Hochladen"));
-        let (raw, cost) = transcribe_file(engine, s, &file, !is_mic, num_speakers, meta.duration_s, &p)
+        let (raw, cost, timing) = transcribe_file(engine, s, &file, !is_mic, num_speakers, meta.duration_s, &p)
             .await
             .map_err(|e| {
                 let l = &t.label;
@@ -174,6 +202,15 @@ pub async fn transcribe_session(
         if let Some(c) = cost {
             total_cost.get_or_insert_with(Default::default).add(&c);
         }
+        run.audio_s += timing.as_ref().map_or(meta.duration_s, |t| t.audio_s);
+        if let Some(t) = timing {
+            run.gpu = Some(t.gpu);
+            if let Some(l) = t.load_ms {
+                *run.load_ms.get_or_insert(0) += l;
+            }
+            run.stages.get_or_insert_with(Default::default).add(&t.stages);
+        }
+        run.words += raw.iter().map(|r| native::stats::count_words(&r.text)).sum::<u32>();
 
         for r in raw {
             let text = r.text.trim().to_string();
@@ -210,6 +247,7 @@ pub async fn transcribe_session(
     let tr = Transcript {
         engine: if model.is_empty() { engine.label().into() } else { format!("{} ({model})", engine.label()) },
         cost: total_cost,
+        stats: Some(RunStats { elapsed_ms: started.elapsed().as_millis() as u64, ..run }),
         created_at: chrono::Local::now().to_rfc3339(),
         speakers,
         segments,

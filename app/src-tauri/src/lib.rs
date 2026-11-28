@@ -392,6 +392,56 @@ fn delete_model(id: String) -> R<()> {
 }
 
 #[tauri::command(async)]
+fn model_stats() -> Vec<native::stats::ModelStats> {
+    native::stats::summary()
+}
+
+#[tauri::command(async)]
+fn clear_stats() {
+    native::stats::clear();
+}
+
+/// Audio d'un benchmark.
+#[derive(serde::Deserialize)]
+#[serde(tag = "kind", content = "id", rename_all = "lowercase")]
+enum BenchSource {
+    Sample,
+    Session(String),
+    Dictation(String),
+}
+
+/// Benchmark d'un modèle installé : chargement à froid puis transcription de l'extrait livré,
+/// des 3 premières minutes d'une session (piste d'application de préférence) ou d'une dictée.
+#[tauri::command(async)]
+fn benchmark_model(state: State<AppState>, dict: State<dictation::Dictation>, id: String, source: BenchSource) -> R<native::stats::Bench> {
+    const MAX_SECONDS: usize = 180;
+    let no_audio = || tr!("Aucune piste audio à transcrire.", "No audio track to transcribe.", "No hay pistas de audio para transcribir.", "Keine Audiospur zum Transkribieren.");
+    let (mut audio, key, label) = match source {
+        BenchSource::Sample => {
+            let f = native::models::bench_sample().ok_or_else(|| tr!("Extrait de référence introuvable", "Reference sample not found", "Muestra de referencia no encontrada", "Referenzaufnahme nicht gefunden"))?;
+            (transcribe::chunks::decode_mono_16k(&f)?, "sample".to_string(), String::new())
+        }
+        BenchSource::Session(sid) => {
+            let dir = session::dir_of(&state.root(), &sid)?;
+            let meta = SessionMeta::load(&dir)?;
+            let track = meta.tracks.iter().filter(|t| t.mp3.is_some()).min_by_key(|t| t.kind == "mic").ok_or_else(no_audio)?;
+            (transcribe::chunks::decode_mono_16k(&dir.join(track.mp3.as_ref().unwrap()))?, format!("session:{sid}"), meta.title.clone())
+        }
+        BenchSource::Dictation(did) => {
+            let dir = dictation::history::dir_of(&dict.root, &did)?;
+            let entry = dictation::history::Entry::load(&dir)?;
+            let label: String = entry.text.chars().take(60).collect();
+            (dictation::history::read_audio(&dir), format!("dictation:{did}"), label)
+        }
+    };
+    if audio.is_empty() {
+        return Err(no_audio());
+    }
+    audio.truncate(MAX_SECONDS * transcribe::chunks::SR as usize);
+    native::bench(&state.settings(), &id, &audio, &key, &label)
+}
+
+#[tauri::command(async)]
 fn engine_info() -> native::EngineInfo {
     native::engine_info()
 }
@@ -546,6 +596,9 @@ pub fn run() {
             cancel_download,
             delete_model,
             engine_info,
+            model_stats,
+            clear_stats,
+            benchmark_model,
             unload_model,
             waveform,
             app_icon,

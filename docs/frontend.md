@@ -20,6 +20,7 @@ React 19, TypeScript, Tailwind 4 (tokens de thème dans `styles.css`), `motion` 
 | `components/Icons.tsx` | `AppIcon` / `TrackIcon` (icône réelle d'une appli, cache par exe, repli sur une initiale ou une icône lucide), `EngineLogo` (logos `simple-icons`, logos noirs éclaircis pour le fond sombre) |
 | `components/ExternalEngines.tsx` | Moteurs externes (serveur perso, Deepgram, ElevenLabs, OpenAI) : connexion vérifiée, modèle, tarif, déconnexion. Enregistré tout de suite |
 | `localEngine.ts`, `components/LocalEngine.tsx` | État du moteur local, choix et téléchargement des modèles, mémoire du modèle (VRAM, déchargement) |
+| `components/ModelStats.tsx` | Stats par modèle (pastilles sous chaque modèle), bouton de benchmark, comparatif de tous les modèles, ligne de mesures d'une transcription (`RunStatsLine`) |
 | `updater.tsx` | Mises à jour automatiques (bandeau, vérification manuelle) |
 | `windowing.ts` | Passage en mode PIP : taille, toujours au premier plan, effet acrylique Windows (fenêtre `transparent`, classe `html.pip` qui retire le fond) |
 | `theme.ts` | Thème (`dark`, `light`, `blur-dark`, `blur-light`) : attribut `html[data-theme]` et effet acrylique Windows pour les thèmes flous |
@@ -31,7 +32,7 @@ React 19, TypeScript, Tailwind 4 (tokens de thème dans `styles.css`), `motion` 
 
 | Composant | Remplace | Usage |
 |---|---|---|
-| `Select` | `<select>` | `options: { value, label, hint? }[]` |
+| `Select` | `<select>` | `options: { value, label, hint?, icon?, group? }[]`, `group` ajoute un titre de section quand il change |
 | `SpeakerStepper` | `<input type="number">` | nombre de locuteurs : `-`/`+`, saisie libre (1 à 99), vide = auto (0) |
 | `ContextMenu` | menu du navigateur | `const menu = useContextMenu(); onContextMenu={(e) => menu(e, items)}` |
 | `Tooltip` (`TooltipProvider`, `Info`) | bulle native | tout attribut `title` devient une infobulle au thème ; `<Info>` = icône ⓘ |

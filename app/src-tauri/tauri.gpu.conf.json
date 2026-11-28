@@ -2,6 +2,7 @@
   "bundle": {
     "resources": {
       "resources/models/*": "resources/models/",
+      "resources/bench/*": "resources/bench/",
       "vulkan/vulkan-1.dll": "vulkan-1.dll"
     }
   }

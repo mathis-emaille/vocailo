@@ -229,7 +229,65 @@ export interface Transcript {
   speakers: Speaker[];
   segments: Segment[];
   cost: Cost | null;
+  stats: RunStats | null;
 }
+
+/** Temps par étape d'une transcription locale (modèle déjà chargé). */
+export interface Stages {
+  decode_ms: number;
+  regions_ms: number;
+  whisper_ms: number;
+}
+
+/** Mesures d'une transcription de session. */
+export interface RunStats {
+  elapsed_ms: number;
+  audio_s: number;
+  gpu: boolean | null;
+  load_ms: number | null;
+  stages: Stages | null;
+  words: number;
+}
+
+/** Moyennes d'un modèle sur un type d'usage. */
+export interface StatsAgg {
+  runs: number;
+  audio_s: number;
+  words: number;
+  stages: Stages;
+  /** Secondes d'audio par seconde de calcul. */
+  speed: number;
+  words_per_s: number;
+  latency_ms: number | null;
+}
+
+export interface Bench {
+  at: string;
+  model: string;
+  gpu: boolean;
+  /** "sample", "session:<id>" ou "dictation:<id>". */
+  source: string;
+  source_label: string;
+  load_ms: number;
+  /** Passe de chauffe avant la mesure, non comptée. */
+  warmup_ms: number;
+  audio_s: number;
+  words: number;
+  stages: Stages;
+  text: string;
+}
+
+export interface ModelStats {
+  model: string;
+  gpu: boolean;
+  loads: number;
+  load_ms: number | null;
+  session: StatsAgg | null;
+  dictation: StatsAgg | null;
+  benches: Bench[];
+}
+
+export const stagesTotal = (s: Stages) => s.decode_ms + s.regions_ms + s.whisper_ms;
 
 export interface DictationEntry {
   id: string;
@@ -283,6 +341,12 @@ export const api = {
   deleteModel: (id: string) => invoke<void>("delete_model", { id }),
   engineInfo: () => invoke<EngineInfo>("engine_info"),
   unloadModel: () => invoke<void>("unload_model"),
+  modelStats: () => invoke<ModelStats[]>("model_stats"),
+  clearStats: () => invoke<void>("clear_stats"),
+  benchmarkModel: (id: string, source: string) => {
+    const [kind, sid] = source.split(":");
+    return invoke<Bench>("benchmark_model", { id, source: sid ? { kind, id: sid } : { kind: "sample" } });
+  },
   dictationList: () => invoke<DictationEntry[]>("dictation_list"),
   dictationDelete: (id: string) => invoke<void>("dictation_delete", { id }),
   dictationClear: () => invoke<void>("dictation_clear"),

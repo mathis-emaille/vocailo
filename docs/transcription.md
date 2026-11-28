@@ -73,7 +73,8 @@ Réglages Whisper (whisper-rs, whisper.cpp) :
 
 - Téléchargés au premier usage depuis `huggingface.co/ggerganov/whisper.cpp` vers
   `%APPDATA%\com.vocailo.app\models` (fichier `.part` puis renommage, annulable).
-- Les modèles ONNX (VAD, segmentation, empreintes, 33 Mo) sont livrés dans `src-tauri/resources/models`.
+- Les modèles ONNX (VAD, segmentation, empreintes, 33 Mo) sont livrés dans `src-tauri/resources/models`,
+  l'extrait de benchmark dans `src-tauri/resources/bench` (déclaré dans les trois `tauri*.conf.json`).
 - Cycle de vie du modèle Whisper (`ENGINE` dans `native/mod.rs`) :
   - chargé à la première transcription (en VRAM si GPU), gardé pour les suivantes ;
   - libéré après 5 min sans usage (`IDLE_UNLOAD`). Un thread lancé au premier chargement vérifie
@@ -91,6 +92,40 @@ Réglages Whisper (whisper-rs, whisper.cpp) :
 
 Le Markdown suit la langue de l'interface (`l10n.rs`) : libellés, format de date, " :" en
 français et ":" ailleurs. Il est écrit à la transcription et au renommage d'un locuteur.
+
+### Statistiques et benchmark (`native/stats.rs`)
+
+Mesures stockées dans `%APPDATA%\com.vocailo.app\stats.json` (300 transcriptions, 100 chargements,
+dernier benchmark par modèle, GPU/CPU et source).
+
+- **Chargement** : mesuré dans `ensure()` à chaque chargement réel du modèle (transcription,
+  préchargement de la dictée, benchmark).
+- **Transcription** : `transcribe_pcm` renvoie un `Timing` à côté des segments. Trois étapes :
+  `decode_ms` (MP3 vers PCM, 0 pour la dictée), `regions_ms` (diarisation ou VAD), `whisper_ms`.
+  Le chrono Whisper démarre une fois le modèle chargé : le chargement n'entre jamais dans les vitesses.
+- Vitesse = secondes d'audio / secondes de calcul (x temps réel). Mots/s = mots produits / secondes
+  de calcul (`count_words` : un mot par caractère CJK).
+- Séparées par usage (`Kind`) : `session` (enregistré dans `transcribe_file`), `dictation`
+  (`run_engine`, avec `latency_ms` : fin de l'écoute vers texte prêt, attente et chargement compris).
+- Clé de regroupement : (modèle, GPU effectif). Un repli GPU vers CPU compte en CPU.
+- `transcript.json` garde `stats` (`RunStats`) pour tous les moteurs : durée totale, audio traité ;
+  détail par étape et chargement pour le moteur local. Affiché sous le bouton Transcrire.
+
+Benchmark (`native::bench`, commande `benchmark_model`) : décharge le moteur (refusé s'il sert), charge
+le modèle à froid, fait une passe de chauffe sur les 5 premières secondes de l'audio, avec le même décodage
+(beam search sur GPU) que la mesure (`warmup()`, durée gardée dans `warmup_ms`, exclue de la vitesse), puis transcrit sans diarisation. Sans chauffe, le premier passage
+de chaque taille de modèle sur GPU prépare les calculs Vulkan : Small mesurait 0,7x au lieu de 19x. Une chauffe sur du silence en décodage glouton ne suffit pas : le
+beam search restait à préparer pendant la mesure (Small variait de 4x à 19x). Source (`BenchSource`, 3 premières minutes au plus) :
+- `sample` : `resources/bench/sample.mp3`, 31 s de « From Rose Petals to Rose Oil » (LibriVox,
+  domaine public), texte documentaire neutre en anglais, intro LibriVox coupée ;
+- `session:<id>` : piste d'application en priorité, sinon micro ;
+- `dictation:<id>` : audio d'une dictée de l'historique.
+
+La clé de source est gardée dans `Bench.source`. Au chargement, les benchmarks à l'ancien format
+(extrait de 11 s, session repérée par son titre) sont oubliés. Le modèle testé reste chargé ensuite. Les benchmarks ne
+comptent pas dans les moyennes d'usage, seulement leur temps de chargement.
+
+Commandes : `model_stats` (résumé par modèle), `clear_stats`, `benchmark_model`.
 
 ### Tester sans interface
 
