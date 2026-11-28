@@ -41,7 +41,8 @@ Depuis WSL, tout passe par Windows : `cmd.exe /c "cd /d C:\Users\matly\Documents
   `README.es.md`, `README.de.md`, `README.pt-BR.md`, `README.zh-CN.md`. Toute modification de
   `README.md` est reportée dans chaque traduction dans la même tâche (même structure, mêmes
   sections, mêmes liens). Nouvelle langue : créer le fichier et ajouter son lien dans la barre de
-  langues en haut de tous les README.
+  langues en haut de tous les README. L'en-tête animé (`docs/assets/header*.svg`) est généré par
+  `python docs/assets/build-headers.py` : textes par langue dans ce script, ne pas éditer les SVG.
 - Ne jamais lancer `npm install` depuis WSL (dépendances natives Windows).
 
 ## Commits
