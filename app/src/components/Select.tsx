@@ -112,7 +112,7 @@ export function Select<T extends string | number>({ value, options, onChange, di
         )}
       >
         {current?.icon}
-        <span className={cx("min-w-0 flex-1 truncate", !current && "text-zinc-500")}>{current?.label ?? placeholder ?? "—"}</span>
+        <span className={cx("min-w-0 flex-1 truncate", !current && "text-zinc-500")}>{current?.label ?? placeholder ?? "Choisir"}</span>
         <motion.span animate={{ rotate: open ? 180 : 0 }} className="shrink-0 text-muted">
           <ChevronDown size={15} />
         </motion.span>

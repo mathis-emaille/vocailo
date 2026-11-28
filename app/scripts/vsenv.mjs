@@ -1,5 +1,5 @@
 // Lance une commande dans l'environnement MSVC (vcvars64) avec le SDK Vulkan, requis pour
-// compiler les shaders Vulkan de whisper.cpp. Usage : node scripts/vsenv.mjs <commande…>
+// compiler les shaders Vulkan de whisper.cpp. Usage : node scripts/vsenv.mjs <commande...>
 import { execSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 

@@ -213,7 +213,7 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
               </IconTile>
               <div>
                 <div className="flex items-center gap-1.5 text-sm font-semibold">
-                  Applications <Info>{"Le son de chaque application cochée (Discord, navigateur, Teams…) est enregistré sur sa propre piste.\n★ : cochée automatiquement à chaque enregistrement.\nClic droit pour plus d'options."}</Info>
+                  Applications <Info>{"Le son de chaque application cochée (Discord, navigateur, Teams...) est enregistré sur sa propre piste.\n★ : cochée automatiquement à chaque enregistrement.\nClic droit pour plus d'options."}</Info>
                 </div>
               </div>
             </div>

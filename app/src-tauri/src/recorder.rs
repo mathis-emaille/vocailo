@@ -86,7 +86,7 @@ fn writer_thread(
     for chunk in rx {
         let n = chunk.samples.len() as u64;
         let expected_start = ((chunk.at * sr as f64) as u64).saturating_sub(n);
-        // Trou de plus de 100 ms => silence (app muette, démarrage tardif du flux…).
+        // Trou de plus de 100 ms => silence (app muette, démarrage tardif du flux...).
         if expected_start > written + sr / 10 {
             let gap = expected_start - written;
             pad(&mut w, gap)?;

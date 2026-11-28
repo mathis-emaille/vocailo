@@ -116,7 +116,7 @@ class Pipeline:
     def load(self) -> None:
         from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor, pipeline
 
-        log.info("Chargement de %s sur %s…", self.model_name, self.device_name)
+        log.info("Chargement de %s sur %s...", self.model_name, self.device_name)
         model = AutoModelForSpeechSeq2Seq.from_pretrained(
             self.model_name, torch_dtype=self.dtype, low_cpu_mem_usage=True, use_safetensors=True
         ).to(self.device)

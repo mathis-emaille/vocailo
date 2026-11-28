@@ -32,7 +32,7 @@ function statusBadge(s: SessionMeta, jobs: Jobs) {
   if (s.status === "recording") return <Badge tone="red">en cours</Badge>;
   if (s.status === "finalizing") return <Badge tone="violet">encodage</Badge>;
   if (s.status === "failed") return <Badge tone="red">erreur</Badge>;
-  if (jobs.transcribe[s.id]) return <Badge tone="violet">transcription…</Badge>;
+  if (jobs.transcribe[s.id]) return <Badge tone="violet">transcription...</Badge>;
   if (s.transcript) return <Badge tone="green">transcrit</Badge>;
   return <Badge>audio</Badge>;
 }
@@ -344,7 +344,7 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
       {finalizing && (
         <Card className="mt-6">
           <div className="mb-3 flex items-center gap-2 text-sm">
-            <Loader2 size={16} className="animate-spin text-violet-300" /> Encodage MP3… {Math.round((jobs.finalize[s.id] ?? 0) * 100)} %
+            <Loader2 size={16} className="animate-spin text-violet-300" /> Encodage MP3... {Math.round((jobs.finalize[s.id] ?? 0) * 100)} %
           </div>
           <ProgressBar value={jobs.finalize[s.id] ?? 0} />
         </Card>
@@ -419,7 +419,7 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
               >
                 {tjob || queued ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
                 {queued
-                  ? "En attente du modèle…"
+                  ? "En attente du modèle..."
                   : needsModel && local.active
                     ? <>Transcrire <span className="rounded bg-white/15 px-1.5 text-[11px]">+{fmtSize(local.active.size_mb)}</span></>
                     : transcript
@@ -443,7 +443,7 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
               <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                 <CircleDollarSign size={14} className="text-emerald-300" />
                 Coût réel : <span className="font-semibold text-emerald-300">{fmtUsd(transcript.cost.usd)}</span>
-                <span>({transcript.cost.billed_minutes.toFixed(1)} min, {transcript.cost.basis} — {transcript.engine})</span>
+                <span>({transcript.cost.billed_minutes.toFixed(1)} min, {transcript.cost.basis}, {transcript.engine})</span>
               </div>
             )}
 

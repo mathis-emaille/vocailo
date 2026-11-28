@@ -106,11 +106,11 @@ export default function PipView({ settings, status, setStatus, jobs, onExit, onS
           </>
         ) : (
           <div data-tauri-drag-region className="pointer-events-none">
-            <div className="text-sm font-medium">{fjob !== undefined ? "Encodage…" : tjob ? "Transcription…" : "Prêt à enregistrer"}</div>
+            <div className="text-sm font-medium">{fjob !== undefined ? "Encodage..." : tjob ? "Transcription..." : "Prêt à enregistrer"}</div>
             <div className="mt-1 flex items-center gap-1.5 truncate text-[11px] text-muted">
               {tjob ? (
                 <>
-                  <Sparkles size={11} className="text-violet-300" /> {Math.round(tjob.progress * 100)} % — {tjob.stage}
+                  <Sparkles size={11} className="text-violet-300" /> {Math.round(tjob.progress * 100)} % · {tjob.stage}
                 </>
               ) : sources.length ? (
                 sources.map((s) => (s.kind === "mic" ? settings.user_name : s.kind === "app" ? s.name : "Système")).join(" + ")

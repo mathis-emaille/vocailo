@@ -1,4 +1,4 @@
-//! Tarifs des API cloud (USD), relevés en novembre 2026 — à vérifier sur les pages officielles :
+//! Tarifs des API cloud (USD), relevés en novembre 2026, à vérifier sur les pages officielles :
 //!   OpenAI     https://openai.com/api/pricing
 //!   Deepgram   https://deepgram.com/pricing
 //!   ElevenLabs https://elevenlabs.io/pricing/api

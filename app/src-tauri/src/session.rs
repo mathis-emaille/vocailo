@@ -53,7 +53,7 @@ pub struct SessionMeta {
     /// Chemin absolu du dossier (calculé au chargement, non stocké).
     #[serde(skip_deserializing, default)]
     pub dir: String,
-    /// Session interrompue (crash) à récupérer — calculé, non stocké.
+    /// Session interrompue (crash) à récupérer : calculé, non stocké.
     #[serde(skip_deserializing, default)]
     pub interrupted: bool,
 }

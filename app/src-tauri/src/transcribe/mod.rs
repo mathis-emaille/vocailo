@@ -1,6 +1,6 @@
 //! Transcription d'une session : chaque piste est transcrite séparément.
 //! - piste micro : pas de diarisation, locuteur = l'utilisateur ;
-//! - pistes d'applis / système : diarisation (« Intervenant 1 », « Intervenant 2 »…).
+//! - pistes d'applis / système : diarisation (« Intervenant 1 », « Intervenant 2 »...).
 //! Les segments sont ensuite fusionnés chronologiquement et rendus en Markdown.
 
 mod chunks;
@@ -157,7 +157,7 @@ pub async fn transcribe_session(
         let is_mic = t.kind == "mic";
         let base = i as f32 / n;
         let label = t.label.clone();
-        let p = move |f: f32, stage: &str| progress(base + f / n, &format!("{label} — {stage}"));
+        let p = move |f: f32, stage: &str| progress(base + f / n, &format!("{label} · {stage}"));
         p(0.0, "envoi");
         let (raw, cost) = transcribe_file(engine, s, &file, !is_mic, meta.duration_s, &p)
             .await

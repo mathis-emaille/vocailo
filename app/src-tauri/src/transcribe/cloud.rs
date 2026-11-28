@@ -253,7 +253,7 @@ pub async fn openai(
         return Ok((segs, cost));
     }
 
-    // Autres modèles (gpt-transcribe…) : texte seul, sans horodatage. On découpe la piste en
+    // Autres modèles (gpt-transcribe...) : texte seul, sans horodatage. On découpe la piste en
     // tours de parole et on transcrit chaque morceau pour conserver la chronologie.
     progress(0.0, "découpage aux silences");
     let path = file.to_path_buf();

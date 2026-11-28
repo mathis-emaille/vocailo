@@ -45,7 +45,7 @@ pub async fn health(base: &str, token: &str) -> Result<String, String> {
         .map_err(|e| format!("Service injoignable : {e}"))?;
     let h: Health = check_status(resp).await?.json().await.map_err(|e| e.to_string())?;
     Ok(format!(
-        "OK — {} sur {}{}",
+        "OK : {} sur {}{}",
         h.model,
         h.device,
         if h.diarization { ", diarisation active" } else { ", diarisation indisponible" }

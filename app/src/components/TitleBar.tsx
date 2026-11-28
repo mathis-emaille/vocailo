@@ -46,7 +46,7 @@ export default function TitleBar({ status, onPip, onClose }: { status: RecordSta
 
       <div data-tauri-drag-region className="h-full flex-1" />
 
-      <button onClick={onPip} title="Mode PIP — mini-fenêtre flottante au premier plan" className={cx(btn, "w-11")}>
+      <button onClick={onPip} title="Mini-fenêtre flottante, toujours au premier plan" className={cx(btn, "w-11")}>
         <PictureInPicture2 size={16} />
       </button>
       <div className="mx-1 h-4 w-px bg-line" />

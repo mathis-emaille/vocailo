@@ -13,7 +13,7 @@ function Progress({ p, onCancel, compact }: { p: DownloadProgress; onCancel: () 
       <div className="min-w-0 flex-1">
         <ProgressBar value={pct} />
         <div className="mt-1 text-[11px] tabular-nums text-muted">
-          {p.total > 1 ? `${fmtSize(p.received / 1048576)} / ${fmtSize(p.total / 1048576)} — ${Math.round(pct * 100)} %` : "Démarrage…"}
+          {p.total > 1 ? `${fmtSize(p.received / 1048576)} / ${fmtSize(p.total / 1048576)} · ${Math.round(pct * 100)} %` : "Démarrage..."}
         </div>
       </div>
       <button onClick={onCancel} title="Annuler" className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-muted hover:bg-panel-2 hover:text-zinc-100">
@@ -116,7 +116,7 @@ export function LocalEngineCard({ engine, settings, updateSettings, children }: 
 
       {!st ? (
         <div className="mt-4 flex items-center gap-2 text-sm text-muted">
-          <Loader2 size={15} className="animate-spin" /> Analyse du matériel…
+          <Loader2 size={15} className="animate-spin" /> Analyse du matériel...
         </div>
       ) : (
         <div className="mt-4 space-y-2">
