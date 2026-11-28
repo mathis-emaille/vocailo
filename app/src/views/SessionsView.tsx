@@ -11,6 +11,7 @@ import AudioPlayer, { PlayerHandle } from "../components/AudioPlayer";
 import { useContextMenu } from "../components/ContextMenu";
 import { LocalSetupPrompt } from "../components/LocalEngine";
 import { EngineLogo, TrackIcon } from "../components/Icons";
+import { SpeakerStepper } from "../components/SpeakerStepper";
 import type { LocalEngine } from "../localEngine";
 import type { Jobs } from "../App";
 import { locale, t, useT } from "../i18n";
@@ -233,6 +234,10 @@ function Detail({ s, settings, refresh, jobs, transcriptRev, toast, setSelected,
   };
 
   const needsModel = engine === "local" && !local.ready;
+  // Modèle local et matériel, affichés en deuxième ligne de la liste des moteurs.
+  const localHint = local.active
+    ? `${local.active.label}${local.status ? ` · ${local.status.hardware.gpu_build && settings.local_use_gpu && local.status.hardware.gpus.length ? "GPU" : t("sessions.cpu")}` : ""}`
+    : "";
   const transcribe = () => {
     if (needsModel && local.active) {
       setQueued(true);
@@ -383,30 +388,12 @@ function Detail({ s, settings, refresh, jobs, transcriptRev, toast, setSelected,
                   value={engine}
                   onChange={(v) => setEngine(v)}
                   disabled={!!tjob}
-                  className="min-w-0 max-w-full sm:w-56"
-                  options={engines.map((e) => ({ value: e.id, label: e.label, icon: e.id === "local" ? <Cpu size={16} className="text-violet-300" /> : <EngineLogo engine={e.id} />, hint: isCloud(e.id) ? `${settings[`${e.id}_model`]} · ${e.hint}` : e.hint }))}
+                  className="min-w-0 flex-1 sm:max-w-64"
+                  options={engines.map((e) => ({ value: e.id, label: e.label, icon: e.id === "local" ? <Cpu size={16} className="text-violet-300" /> : <EngineLogo engine={e.id} />, hint: isCloud(e.id) ? `${settings[`${e.id}_model`]} · ${e.hint}` : e.id === "local" && localHint ? localHint : e.hint }))}
                 />
               )}
-              {engine === "local" && local.active && (
-                <span className="text-xs text-muted">
-                  {local.active.label}
-                  {local.status && ` · ${local.status.hardware.gpu_build && settings.local_use_gpu && local.status.hardware.gpus.length ? "GPU" : t("sessions.cpu")}`}
-                </span>
-              )}
-              {SPEAKER_ENGINES.includes(engine) && (
-                <Select
-                  value={speakers}
-                  onChange={setSpeakers}
-                  disabled={!!tjob}
-                  title={t("sessions.speakersHint")}
-                  className="w-32"
-                  options={[0, 1, 2, 3, 4, 5, 6, 8, 10].map((n) => ({
-                    value: n,
-                    label: n ? t("sessions.speakersCount", { n }) : t("sessions.speakersAuto"),
-                    icon: <Users size={15} className="text-muted" />,
-                  }))}
-                />
-              )}
+              {engines.length <= 1 && localHint && <span className="text-xs text-muted">{localHint}</span>}
+              {SPEAKER_ENGINES.includes(engine) && <SpeakerStepper value={speakers} onChange={setSpeakers} disabled={!!tjob} />}
               <Button
                 variant="primary"
                 onClick={transcribe}

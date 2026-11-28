@@ -30,6 +30,7 @@ React 19, TypeScript, Tailwind 4 (tokens de thème dans `styles.css`), `motion` 
 | Composant | Remplace | Usage |
 |---|---|---|
 | `Select` | `<select>` | `options: { value, label, hint? }[]` |
+| `SpeakerStepper` | `<input type="number">` | nombre de locuteurs : `-`/`+`, saisie libre (1 à 99), vide = auto (0) |
 | `ContextMenu` | menu du navigateur | `const menu = useContextMenu(); onContextMenu={(e) => menu(e, items)}` |
 | `Tooltip` (`TooltipProvider`, `Info`) | bulle native | tout attribut `title` devient une infobulle au thème ; `<Info>` = icône ⓘ |
 | `AudioPlayer` | `<audio controls>` | forme d'onde (commande `waveform`), bande des locuteurs, vitesse, `ref.seek(t)` |

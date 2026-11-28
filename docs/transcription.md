@@ -7,7 +7,7 @@ Chaque piste est transcrite séparément, puis tout est fusionné par ordre chro
 - **pistes d'applications ou système** : diarisation (« Intervenant 1 », « Intervenant 2 »...).
 
 Nombre de locuteurs : détecté automatiquement par défaut. L'utilisateur peut imposer un nombre exact
-au lancement d'une transcription (liste à côté du bouton, `speakers` de `transcribe_session`). Il vaut
+au lancement d'une transcription (`SpeakerStepper` à côté du bouton, `speakers` de `transcribe_session`, 1 à 99). Il vaut
 pour cette transcription seulement et pour chaque piste d'application. Ce n'est pas un réglage global :
 le bon nombre change d'une réunion à l'autre.
 
@@ -16,7 +16,7 @@ le bon nombre change d'une réunion à l'autre.
 | Local | `num_clusters` de sherpa-onnx. Sans valeur : seuil de similarité 0,6. Pas de fourchette possible. |
 | Serveur distant | envoyé en `min_speakers` = `max_speakers` à pyannote |
 | ElevenLabs | `num_speakers` |
-| Deepgram, OpenAI | ignoré (liste masquée) |
+| Deepgram, OpenAI | ignoré (champ masqué) |
 
 Résultat : `.vocailo/transcript.json` (segments, locuteurs renommables) et `transcript.md` à la racine de la session (`markdown.rs`).
 
