@@ -43,21 +43,24 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> R<T> + Send + 'static) 
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
 }
 
+// Toutes les commandes s'exécutent hors du thread de l'interface (`async`) : une lecture disque
+// lente ne doit jamais figer la fenêtre.
+
 // ------------------------------------------------------------------ réglages
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_settings(state: State<AppState>) -> Settings {
     state.settings()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn save_settings(state: State<AppState>, settings: Settings) -> R<()> {
     settings.save(&state.settings_path)?;
     *state.settings.lock().unwrap() = settings;
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn recordings_dir(state: State<AppState>) -> String {
     state.root().to_string_lossy().into_owned()
 }
@@ -103,7 +106,7 @@ async fn start_recording(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn record_status(state: State<AppState>) -> Option<RecordStatus> {
     state.recording.lock().unwrap().as_ref().map(|r| r.status())
 }
@@ -172,7 +175,7 @@ async fn list_sessions(app: AppHandle) -> R<Vec<SessionMeta>> {
     .await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn recover_session(app: AppHandle, state: State<AppState>, id: String) -> R<()> {
     let dir = session::dir_of(&state.root(), &id)?;
     let meta = SessionMeta::load(&dir)?;
@@ -180,7 +183,7 @@ fn recover_session(app: AppHandle, state: State<AppState>, id: String) -> R<()> 
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn rename_session(state: State<AppState>, id: String, title: String) -> R<SessionMeta> {
     let dir = session::dir_of(&state.root(), &id)?;
     let mut meta = SessionMeta::load(&dir)?;
@@ -192,7 +195,7 @@ fn rename_session(state: State<AppState>, id: String, title: String) -> R<Sessio
     Ok(meta)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn delete_session(state: State<AppState>, id: String) -> R<()> {
     if state.busy.lock().unwrap().contains(&id) {
         return Err("Session en cours de traitement.".into());
@@ -218,14 +221,14 @@ async fn list_models(state: State<'_, AppState>, engine: String) -> R<Vec<String
     transcribe::list_models(Engine::parse(&engine)?, &s).await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn estimate_cost(state: State<AppState>, id: String, engine: String) -> R<Option<transcribe::pricing::Estimate>> {
     let dir = session::dir_of(&state.root(), &id)?;
     let meta = SessionMeta::load(&dir)?;
     Ok(transcribe::estimate(Engine::parse(&engine)?, &state.settings(), &meta))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn transcribe_session(app: AppHandle, state: State<AppState>, id: String, engine: String) -> R<()> {
     let engine = Engine::parse(&engine)?;
     let dir = session::dir_of(&state.root(), &id)?;
@@ -303,7 +306,7 @@ async fn local_status(state: State<'_, AppState>) -> R<LocalStatus> {
     .await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn download_model(app: AppHandle, state: State<AppState>, id: String) -> R<()> {
     let m = native::models::get(&id).ok_or("Modèle inconnu")?;
     {
@@ -330,25 +333,25 @@ fn download_model(app: AppHandle, state: State<AppState>, id: String) -> R<()> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn cancel_download() {
     native::models::cancel_download();
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn delete_model(id: String) -> R<()> {
     let m = native::models::get(&id).ok_or("Modèle inconnu")?;
     native::unload();
     native::models::delete(m)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_transcript(state: State<AppState>, id: String) -> R<Option<Transcript>> {
     let dir = session::dir_of(&state.root(), &id)?;
     Ok(transcribe::load(&dir))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn rename_speaker(state: State<AppState>, id: String, speaker: String, name: String) -> R<Transcript> {
     let dir = session::dir_of(&state.root(), &id)?;
     let meta = SessionMeta::load(&dir)?;
@@ -359,7 +362,7 @@ fn rename_speaker(state: State<AppState>, id: String, speaker: String, name: Str
     Ok(tr)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_markdown(state: State<AppState>, id: String) -> R<String> {
     let dir = session::dir_of(&state.root(), &id)?;
     std::fs::read_to_string(dir.join(transcribe::TRANSCRIPT_MD)).map_err(|e| e.to_string())

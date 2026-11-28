@@ -13,6 +13,7 @@ import SessionsView from "./views/SessionsView";
 import SettingsView from "./views/SettingsView";
 import { useLocalEngine } from "./localEngine";
 import { LocalSetupPrompt } from "./components/LocalEngine";
+import { hideSplash } from "./splash";
 
 type View = "record" | "sessions" | "settings";
 
@@ -55,7 +56,11 @@ export default function App() {
   }, [toast]);
 
   useEffect(() => {
-    api.getSettings().then(setSettings).catch((e) => toast(errMsg(e)));
+    api
+      .getSettings()
+      .then(setSettings)
+      .catch((e) => toast(errMsg(e)))
+      .finally(hideSplash);
     api.recordStatus().then(setStatus);
     refreshSessions();
   }, [refreshSessions, toast]);
