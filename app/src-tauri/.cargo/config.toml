@@ -3,8 +3,8 @@
 target-dir = "C:\\cst"
 
 [env]
-# libclang pour bindgen (whisper-rs-sys, sherpa-rs-sys) : pip install --target %LOCALAPPDATA%\vocailo-build\libclang libclang
-LIBCLANG_PATH = "C:\\Users\\matly\\AppData\\Local\\vocailo-build\\libclang\\clang\\native"
+# libclang pour bindgen (whisper-rs-sys, sherpa-rs-sys) : variable d'environnement LIBCLANG_PATH,
+# voir docs/build-and-release.md (scripts/vsenv.mjs la définit d'office).
 # whisper.cpp (CMake ≥ 3.15) choisit le CRT via cette variable : statique, comme le reste.
 CMAKE_MSVC_RUNTIME_LIBRARY = "MultiThreaded"
 # whisper-rs-sys compile toujours la configuration Release : on y force /MT.

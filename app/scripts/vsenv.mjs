@@ -13,7 +13,8 @@ export function vsenvCommand(cmd) {
     if (v) sdk = `C:\\VulkanSDK\\${v}`;
   }
   if (!sdk) throw new Error("SDK Vulkan introuvable : winget install KhronosGroup.VulkanSDK");
-  return `call "${vcvars}" >nul && set "VULKAN_SDK=${sdk}" && set "PATH=${sdk}\\Bin;%PATH%" && ${cmd}`;
+  const clang = process.env.LIBCLANG_PATH ?? `${process.env.LOCALAPPDATA}\\vocailo-build\\libclang\\clang\\native`;
+  return `call "${vcvars}" >nul && set "LIBCLANG_PATH=${clang}" && set "VULKAN_SDK=${sdk}" && set "PATH=${sdk}\\Bin;%PATH%" && ${cmd}`;
 }
 
 if (process.argv[1]?.endsWith("vsenv.mjs")) {

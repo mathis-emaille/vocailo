@@ -8,7 +8,7 @@ description: Compiler, lancer, tester ou publier Vocailo depuis WSL (dev CPU ou 
 Toutes les commandes tournent sous Windows. Depuis WSL :
 
 ```bash
-cmd.exe /c "cd /d C:\Users\matly\Documents\PROJECTS\ClaudeDiscordRecorder\app && <commande>"
+cmd.exe /c "cd /d <dépôt>\app && <commande>"
 ```
 
 Cargo se lance depuis `app\src-tauri`, jamais avec `--manifest-path` (sinon `.cargo/config.toml`
@@ -24,7 +24,7 @@ et SDK Vulkan). Depuis `src-tauri` : `node ..\scripts\vsenv.mjs <commande>`.
 | Capture audio | `cargo run --example probe -- <dossier> 4` |
 | Transcription locale | `node ..\scripts\vsenv.mjs cargo run --release --features gpu --example native_smoke -- %APPDATA%\com.vocailo.app\models <piste.mp3> diarize` |
 
-Un enregistrement réel pour tester : un dossier de `C:\Users\matly\Documents\Vocailo\` (`mic1.mp3`, `app2.mp3`).
+Un enregistrement réel pour tester : un dossier de `%USERPROFILE%\Documents\Vocailo\` (`mic1.mp3`, `app2.mp3`).
 
 ## Lancer l'app
 

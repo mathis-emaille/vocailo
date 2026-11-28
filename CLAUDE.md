@@ -21,7 +21,7 @@ déboguer un build. Feuille de route : `docs/roadmap.md`, idées : `docs/ideas.m
 
 ## Commandes
 
-Depuis WSL, tout passe par Windows : `cmd.exe /c "cd /d C:\Users\matly\Documents\PROJECTS\ClaudeDiscordRecorder\app && ..."`.
+Depuis WSL, tout passe par Windows : `cmd.exe /c "cd /d <dépôt>\app && ..."`.
 
 - Dev : `npm run tauri dev` (CPU) ou `npm run dev:gpu` (Vulkan).
 - Vérifier : `npx tsc --noEmit`, puis depuis `src-tauri` : `cargo check`, `cargo test --lib`.

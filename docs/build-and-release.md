@@ -5,8 +5,9 @@
 - Rust (MSVC), Node 20+, Visual Studio 2026 avec C++ (le CMake de VS est utilisé).
 - libclang pour bindgen : `py -3.11 -m pip install --target %LOCALAPPDATA%\vocailo-build\libclang libclang`.
 - GPU : SDK Vulkan (`winget install KhronosGroup.VulkanSDK`).
-- `src-tauri/.cargo/config.toml` contient des chemins propres à la machine (`LIBCLANG_PATH`, `CMAKE`) :
-  à adapter sur une autre machine.
+- `LIBCLANG_PATH` : `scripts/vsenv.mjs` la pointe sur `%LOCALAPPDATA%\vocailo-build\libclang\clang\native`.
+  Pour `cargo` ou `npm run tauri` lancés sans `vsenv.mjs` : `setx LIBCLANG_PATH "%LOCALAPPDATA%\vocailo-build\libclang\clang\native"`.
+- `src-tauri/.cargo/config.toml` contient le chemin du CMake de Visual Studio 2026 : à adapter si besoin.
 
 ## Builds
 
