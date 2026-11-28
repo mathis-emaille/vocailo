@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { AnimatePresence, motion } from "motion/react";
-import { ask } from "@tauri-apps/plugin-dialog";
+import { confirm } from "../components/Confirm";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
-import { FolderSearch, Play, ChevronLeft, CircleDollarSign, FolderOpen, Trash2, FileText, Copy, Sparkles, Loader2, Pencil, Check, LifeBuoy, Clock, Users, Mic, AppWindow, Monitor, Library } from "lucide-react";
-import { api, CloudEngine, EngineId, ENGINES, errMsg, Estimate, fmtDate, fmtDuration, fmtSize, fmtUsd, isCloud, SessionMeta, Settings, Transcript } from "../api";
+import { FolderSearch, Play, ChevronLeft, CircleDollarSign, FolderOpen, Trash2, FileText, Copy, Sparkles, Loader2, Pencil, Check, LifeBuoy, Clock, Users, Library, Cpu } from "lucide-react";
+import { api, availableEngines, CloudEngine, EngineId, errMsg, Estimate, fmtDate, fmtDuration, fmtSize, fmtUsd, isCloud, SessionMeta, Settings, Transcript } from "../api";
 import { Badge, Button, Card, cx, Input, ProgressBar } from "../components/ui";
 import { Select } from "../components/Select";
 import AudioPlayer, { PlayerHandle } from "../components/AudioPlayer";
 import { useContextMenu } from "../components/ContextMenu";
 import { LocalSetupPrompt } from "../components/LocalEngine";
+import { EngineLogo, TrackIcon } from "../components/Icons";
 import type { LocalEngine } from "../localEngine";
 import type { Jobs } from "../App";
 
@@ -79,7 +80,7 @@ export default function SessionsView(props: Props) {
         danger: true,
         disabled: s.status === "recording" && !s.interrupted,
         onSelect: async () => {
-          if (!(await ask(`Supprimer définitivement « ${s.title} » et ses fichiers ?`, { title: "Supprimer", kind: "warning" }))) return;
+          if (!(await confirm({ title: "Supprimer la session ?", message: <>« {s.title} » et ses fichiers seront définitivement supprimés.</>, confirm: "Supprimer", danger: true }))) return;
           try {
             await api.deleteSession(s.id);
             if (current?.id === s.id) setSelected(null);
@@ -160,7 +161,7 @@ interface Request {
   n: number;
 }
 
-function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toast, setSelected, onBack, local, request }: Props & { s: SessionMeta; onBack: () => void; request: Request | null }) {
+function Detail({ s, settings, refresh, jobs, transcriptRev, toast, setSelected, onBack, local, request }: Props & { s: SessionMeta; onBack: () => void; request: Request | null }) {
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(s.title);
   const [transcript, setTranscript] = useState<Transcript | null>(null);
@@ -169,24 +170,17 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
   // Transcription demandée pendant le téléchargement du modèle : lancée dès qu'il est prêt.
   const [queued, setQueued] = useState(false);
   const hadProgress = useRef(false);
-  const [checking, setChecking] = useState(false);
   const player = useRef<PlayerHandle>(null);
   const [playTime, setPlayTime] = useState(-1);
-  const [models, setModels] = useState<string[]>([]);
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const modelKey = isCloud(engine) ? (`${engine}_model` as `${CloudEngine}_model`) : null;
   const model = modelKey ? settings[modelKey] : "";
 
-  // Modèles disponibles chez le fournisseur choisi.
+  // Moteurs proposés : le local et les moteurs externes connectés dans les Réglages.
+  const engines = availableEngines(settings);
   useEffect(() => {
-    setModels([]);
-    if (!isCloud(engine)) return;
-    let alive = true;
-    api.listModels(engine).then((m) => alive && setModels(m)).catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [engine, settings.openai_key, settings.deepgram_key, settings.elevenlabs_key]);
+    if (!engines.some((e) => e.id === engine)) setEngine("local");
+  }, [engines.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Estimation du coût (recalculée si le moteur, le modèle ou les tarifs changent).
   useEffect(() => {
@@ -211,7 +205,7 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
   };
 
   const remove = async () => {
-    if (!(await ask(`Supprimer définitivement « ${s.title} » et ses fichiers ?`, { title: "Supprimer", kind: "warning" }))) return;
+    if (!(await confirm({ title: "Supprimer la session ?", message: <>« {s.title} » et ses fichiers seront définitivement supprimés.</>, confirm: "Supprimer", danger: true }))) return;
     try {
       await api.deleteSession(s.id);
       setSelected(null);
@@ -265,17 +259,6 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
     }
   }, [local.progress, local.ready]);
 
-  const check = async () => {
-    setChecking(true);
-    try {
-      toast(await api.checkEngine(engine), "info");
-    } catch (e) {
-      toast(errMsg(e));
-    } finally {
-      setChecking(false);
-    }
-  };
-
   const copyMd = async () => {
     try {
       await navigator.clipboard.writeText(await api.getMarkdown(s.id));
@@ -320,7 +303,7 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
             <span className="flex flex-wrap items-center gap-1.5">
               {s.tracks.map((t) => (
                 <span key={t.id} className="flex items-center gap-1 rounded-md bg-panel-2 px-2 py-0.5 text-xs text-zinc-300">
-                  {t.kind === "mic" ? <Mic size={12} /> : t.kind === "system" ? <Monitor size={12} /> : <AppWindow size={12} />} {t.label}
+                  <TrackIcon kind={t.kind} exe={t.exe} size={13} /> {t.label}
                 </span>
               ))}
             </span>
@@ -387,21 +370,13 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
             }
           >
             <div className="flex flex-wrap items-center gap-2">
-              <Select
-                value={engine}
-                onChange={(v) => setEngine(v)}
-                disabled={!!tjob}
-                className="min-w-0 max-w-full sm:w-64"
-                options={ENGINES.map((e) => ({ value: e.id, label: e.label, hint: e.hint }))}
-              />
-              {modelKey && (
+              {engines.length > 1 && (
                 <Select
-                  value={model}
-                  onChange={(v) => updateSettings({ ...settings, [modelKey]: v })}
+                  value={engine}
+                  onChange={(v) => setEngine(v)}
                   disabled={!!tjob}
-                  title="Modèle"
-                  className="w-48"
-                  options={[...new Set([model, ...models])].filter(Boolean).map((m) => ({ value: m, label: m }))}
+                  className="min-w-0 max-w-full sm:w-56"
+                  options={engines.map((e) => ({ value: e.id, label: e.label, icon: e.id === "local" ? <Cpu size={16} className="text-violet-300" /> : <EngineLogo engine={e.id} />, hint: isCloud(e.id) ? `${settings[`${e.id}_model`]} · ${e.hint}` : e.hint }))}
                 />
               )}
               {engine === "local" && local.active && (
@@ -409,11 +384,6 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
                   {local.active.label}
                   {local.status && ` · ${local.status.hardware.gpu_build && settings.local_use_gpu && local.status.hardware.gpus.length ? "GPU" : "processeur"}`}
                 </span>
-              )}
-              {engine !== "local" && (
-                <Button variant="ghost" onClick={check} disabled={checking}>
-                  {checking ? <Loader2 size={15} className="animate-spin" /> : "Tester"}
-                </Button>
               )}
               <Button
                 variant="primary"

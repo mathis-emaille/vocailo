@@ -16,12 +16,18 @@ use std::time::Instant;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use self::windows::{capture_loop, list_apps, list_input_devices};
+pub use self::windows::{capture_loop, exe_path, list_apps, list_input_devices};
 
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
 pub use self::linux::{capture_loop, list_apps, list_input_devices};
+
+/// Pas d'extraction d'icône hors Windows pour l'instant.
+#[cfg(not(windows))]
+pub fn exe_path(_exe: &str) -> Option<std::path::PathBuf> {
+    None
+}
 
 #[cfg(not(any(windows, target_os = "linux")))]
 mod unsupported;
@@ -63,6 +69,13 @@ impl SourceSpec {
             SourceSpec::Mic { .. } => format!("Micro ({user_name})"),
             SourceSpec::App { name, .. } => name.clone(),
             SourceSpec::System => "Son du système".into(),
+        }
+    }
+    /// Exécutable capturé (piste d'application), pour retrouver son icône.
+    pub fn exe(&self) -> Option<String> {
+        match self {
+            SourceSpec::App { exe, .. } => Some(exe.clone()),
+            _ => None,
         }
     }
     pub fn kind(&self) -> &'static str {

@@ -14,9 +14,12 @@ React 19, TypeScript, Tailwind 4 (tokens de thème dans `styles.css`), `motion` 
 | `views/SessionsView.tsx` | Liste des sessions, détail, lecteur, transcription, renommage des locuteurs |
 | `views/SettingsView.tsx` | Réglages (brouillon local, barre « Enregistrer ») |
 | `views/PipView.tsx` | Mini-fenêtre flottante pendant l'enregistrement |
+| `components/Confirm.tsx` | `confirm()` : boîte de confirmation au thème (Entrée valide, Échap annule), montée une fois par `<ConfirmHost />` dans `main.tsx`. Remplace `ask()` du plugin dialog |
+| `components/Icons.tsx` | `AppIcon` / `TrackIcon` (icône réelle d'une appli, cache par exe, repli sur une initiale ou une icône lucide), `EngineLogo` (logos `simple-icons`, logos noirs éclaircis pour le fond sombre) |
+| `components/ExternalEngines.tsx` | Moteurs externes (serveur perso, Deepgram, ElevenLabs, OpenAI) : connexion vérifiée, modèle, tarif, déconnexion. Enregistré tout de suite |
 | `localEngine.ts`, `components/LocalEngine.tsx` | État du moteur local, choix et téléchargement des modèles |
 | `updater.tsx` | Mises à jour automatiques (bandeau, vérification manuelle) |
-| `sfx.ts` | Sons d'interface synthétisés (Web Audio), coupables dans les réglages |
+| `windowing.ts` | Passage en mode PIP : taille, toujours au premier plan, effet acrylique Windows (fenêtre `transparent`, classe `html.pip` qui retire le fond) |
 | `splash.ts` + `index.html` | Écran de chargement HTML pur, retiré quand les réglages sont chargés |
 | `windowing.ts` | Passage en mode PIP (taille, toujours au premier plan) |
 
@@ -33,7 +36,8 @@ React 19, TypeScript, Tailwind 4 (tokens de thème dans `styles.css`), `motion` 
 ## Conventions
 
 - Les réglages modifiés depuis une vue passent par `updateSettings` (sauvegarde immédiate). Seul
-  `SettingsView` utilise un brouillon avec bouton « Enregistrer ».
+  `SettingsView` utilise un brouillon avec bouton « Enregistrer », sauf les cartes des moteurs
+  (local, externes) qui enregistrent tout de suite et recopient leurs champs dans le brouillon.
 - Les animations de liste utilisent `layout` et `AnimatePresence` ; les indicateurs partagés
   (onglet actif, session sélectionnée, bouton d'enregistrement) utilisent `layoutId`.
 - Un état qui change à chaque image (lecture audio) ne doit pas redessiner de grandes listes :

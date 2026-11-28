@@ -46,7 +46,7 @@ impl Default for Settings {
         Self {
             recordings_dir: String::new(),
             user_name: "Moi".into(),
-            favorite_apps: vec!["discord.exe".into()],
+            favorite_apps: Vec::new(),
             mic_enabled: true,
             mic_device_id: None,
             keep_wav: false,

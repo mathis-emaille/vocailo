@@ -221,7 +221,7 @@ mod tests {
         w.finalize().unwrap();
         let meta = SessionMeta {
             id: "t".into(), title: "t".into(), created_at: String::new(), status: Status::Finalizing, duration_s: 0.0,
-            tracks: vec![TrackMeta { id: "app1".into(), kind: "app".into(), label: "Discord".into(), wav: "app1.wav".into(), mp3: None, error: None }],
+            tracks: vec![TrackMeta { id: "app1".into(), kind: "app".into(), label: "Appel".into(), exe: None, wav: "app1.wav".into(), mp3: None, error: None }],
             mix: None, transcript: None, error: None, dir: String::new(), interrupted: false,
         };
         crate::finalize::finalize(&dir, meta, 128, false, |_| {}).unwrap();

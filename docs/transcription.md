@@ -16,6 +16,14 @@ Résultat : `transcript.json` (segments, locuteurs renommables) et `transcript.m
 | `remote` | `server.rs` | Client du service Python `transcriber/` (serveur GPU) |
 | `deepgram`, `elevenlabs`, `openai` | `cloud.rs` | Clé API de l'utilisateur, coût estimé par `pricing.rs` |
 
+Moteurs externes facultatifs. Un moteur est « connecté » quand ses identifiants sont enregistrés
+(`isConnected()` dans `api.ts`). Seuls le local et les moteurs connectés apparaissent dans la liste de
+transcription, et le local reste sélectionné par défaut.
+
+`check_engine` fait un vrai appel au service : `/v1/health` (serveur), liste des modèles (Deepgram,
+OpenAI), `/v1/user` (ElevenLabs). `check_engine` et `list_models` acceptent un `draft` (réglages non
+enregistrés) : l'interface vérifie les identifiants avant de les enregistrer.
+
 `chunks.rs` découpe une piste en tours de parole pour les modèles cloud sans horodatage, et fournit
 `decode_mono_16k()` (décodage MP3 vers PCM 16 kHz), réutilisé par le moteur local et la forme d'onde.
 

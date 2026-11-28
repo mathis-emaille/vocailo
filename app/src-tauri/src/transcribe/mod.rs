@@ -127,10 +127,8 @@ pub async fn check_engine(engine: Engine, s: &Settings) -> Result<String, String
     match engine {
         Engine::Local => native::status(s),
         Engine::Remote => server::health(&s.remote_url, &s.remote_token).await,
-        Engine::Deepgram if s.deepgram_key.is_empty() => Err("Clé API Deepgram manquante".into()),
-        Engine::ElevenLabs if s.elevenlabs_key.is_empty() => Err("Clé API ElevenLabs manquante".into()),
-        Engine::OpenAI if s.openai_key.is_empty() => Err("Clé API OpenAI manquante".into()),
-        _ => Ok("Clé API renseignée".into()),
+        // Appel réel au fournisseur : une clé invalide est refusée ici, pas à la transcription.
+        Engine::Deepgram | Engine::ElevenLabs | Engine::OpenAI => cloud::verify_key(engine, s).await,
     }
 }
 

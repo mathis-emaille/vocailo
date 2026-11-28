@@ -42,6 +42,7 @@ pub struct TrackStatus {
     pub id: String,
     pub kind: String,
     pub label: String,
+    pub exe: Option<String>,
     pub level: f32,
     pub error: Option<String>,
 }
@@ -167,7 +168,7 @@ impl ActiveRecording {
 
             match ready_rx.recv_timeout(Duration::from_secs(10)) {
                 Ok(Ok(())) => tracks.push(ActiveTrack {
-                    meta: TrackMeta { id: tid, kind: spec.kind().into(), label, wav, mp3: None, error: None },
+                    meta: TrackMeta { id: tid, kind: spec.kind().into(), label, exe: spec.exe(), wav, mp3: None, error: None },
                     level,
                     error,
                     capture: Some(capture),
@@ -225,6 +226,7 @@ impl ActiveRecording {
                     id: t.meta.id.clone(),
                     kind: t.meta.kind.clone(),
                     label: t.meta.label.clone(),
+                    exe: t.meta.exe.clone(),
                     level: f32::from_bits(t.level.swap(0, Ordering::Relaxed)),
                     error: t.error.lock().unwrap().clone(),
                 })

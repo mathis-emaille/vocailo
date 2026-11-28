@@ -311,6 +311,21 @@ struct DgModel {
 }
 
 /// Modèles de transcription disponibles pour le compte (fichiers, pas temps réel).
+/// Vérifie la clé API auprès du fournisseur.
+pub async fn verify_key(engine: Engine, s: &Settings) -> Result<String, String> {
+    if engine == Engine::ElevenLabs {
+        let key = s.elevenlabs_key.trim();
+        if key.is_empty() {
+            return Err("Clé API ElevenLabs manquante".into());
+        }
+        let resp = http().get("https://api.elevenlabs.io/v1/user").header("xi-api-key", key).send().await.map_err(|e| e.to_string())?;
+        check_status(resp).await?;
+    } else {
+        list_models(engine, s).await?;
+    }
+    Ok("Clé API valide".into())
+}
+
 pub async fn list_models(engine: Engine, s: &Settings) -> Result<Vec<String>, String> {
     let mut v: Vec<String> = match engine {
         Engine::OpenAI => {

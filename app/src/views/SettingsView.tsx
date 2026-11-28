@@ -3,11 +3,21 @@ import { Select } from "../components/Select";
 import { Info } from "../components/Tooltip";
 import { setSoundsEnabled, sfx } from "../sfx";
 import { open } from "@tauri-apps/plugin-dialog";
-import { FolderOpen, Server, Cloud, SlidersHorizontal, Loader2, Save, ChevronRight, Users } from "lucide-react";
-import { api, EngineId, errMsg, Settings } from "../api";
+import { FolderOpen, SlidersHorizontal, Save, Users } from "lucide-react";
+import { api, Settings } from "../api";
+import { ExternalEngines } from "../components/ExternalEngines";
 import { Button, Card, Field, Input, Toggle } from "../components/ui";
 import { LocalEngineCard } from "../components/LocalEngine";
 import type { LocalEngine } from "../localEngine";
+
+const EXTERNAL_FIELDS = [
+  "remote_url", "remote_token",
+  "deepgram_key", "deepgram_model", "deepgram_price",
+  "elevenlabs_key", "elevenlabs_model", "elevenlabs_price",
+  "openai_key", "openai_model", "openai_price",
+] as const satisfies readonly (keyof Settings)[];
+
+const pick = (s: Settings, keys: readonly (keyof Settings)[]): Partial<Settings> => Object.fromEntries(keys.map((k) => [k, s[k]]));
 
 interface Props {
   settings: Settings;
@@ -19,7 +29,6 @@ interface Props {
 export default function SettingsView({ settings, updateSettings, toast, engine }: Props) {
   const [d, setD] = useState<Settings>(settings);
   const [recDir, setRecDir] = useState("");
-  const [testing, setTesting] = useState<EngineId | null>(null);
   const dirty = JSON.stringify(d) !== JSON.stringify(settings);
 
   useEffect(() => {
@@ -33,24 +42,6 @@ export default function SettingsView({ settings, updateSettings, toast, engine }
     await updateSettings(d);
     toast("Réglages enregistrés", "info");
   };
-
-  const test = async (engine: EngineId) => {
-    if (dirty) await updateSettings(d);
-    setTesting(engine);
-    try {
-      toast(await api.checkEngine(engine), "info");
-    } catch (e) {
-      toast(errMsg(e));
-    } finally {
-      setTesting(null);
-    }
-  };
-
-  const TestBtn = ({ engine }: { engine: EngineId }) => (
-    <Button variant="ghost" onClick={() => test(engine)} disabled={testing !== null}>
-      {testing === engine ? <Loader2 size={15} className="animate-spin" /> : "Tester la connexion"}
-    </Button>
-  );
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-6 pb-28 sm:px-8 sm:py-8">
@@ -93,7 +84,7 @@ export default function SettingsView({ settings, updateSettings, toast, engine }
         <div className="mt-4 flex items-center justify-between gap-4 rounded-xl border border-line bg-bg px-4 py-3">
           <div>
             <div className="flex items-center gap-1.5 text-sm font-medium">
-              Mini-fenêtre pendant l'enregistrement <Info>La fenêtre se réduit en mini-lecteur flottant, toujours au premier plan (au-dessus de Discord).</Info>
+              Mini-fenêtre pendant l'enregistrement <Info>La fenêtre se réduit en mini-lecteur flottant, toujours au premier plan, au-dessus des autres fenêtres.</Info>
             </div>
           </div>
           <Toggle checked={d.pip_on_record} onChange={(v) => set("pip_on_record", v)} />
@@ -148,64 +139,18 @@ export default function SettingsView({ settings, updateSettings, toast, engine }
         </LocalEngineCard>
       </div>
 
-      <details className="group mt-5">
-        <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl px-1 py-2 text-sm font-medium text-muted hover:text-zinc-200">
-          <ChevronRight size={16} className="transition group-open:rotate-90" />
-          Autres moteurs (serveur, API cloud)
-        </summary>
-      <Card className="mt-5" title="Serveur distant" icon={<Server size={16} className="text-sky-300" />} actions={<TestBtn engine="remote" />}>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field label="URL">
-            <Input value={d.remote_url} onChange={(e) => set("remote_url", e.target.value)} placeholder="https://mon-serveur:8765" />
-          </Field>
-          <Field label="Jeton d'accès" hint="Valeur de TRANSCRIBER_TOKEN sur le serveur">
-            <Input type="password" value={d.remote_token} onChange={(e) => set("remote_token", e.target.value)} />
-          </Field>
-        </div>
-      </Card>
-
-      <Card
-        className="mt-5"
-        title={
-          <>
-            API cloud
-            <Info>{"Prix vide = tarif par défaut (novembre 2026). Chaque piste est facturée : 30 min avec micro + Discord = 60 min.\nLes clés sont stockées sur ce PC uniquement, dans le dossier de configuration."}</Info>
-          </>
-        }
-        icon={<Cloud size={16} className="text-amber-300" />}
-      >
-        <div className="space-y-5">
-          {(
-            [
-              ["deepgram", "Deepgram", "deepgram_key", "deepgram_model", "nova-3", "deepgram_price", "0.0052"],
-              ["elevenlabs", "ElevenLabs", "elevenlabs_key", "elevenlabs_model", "scribe_v2", "elevenlabs_price", "0.0037"],
-              ["openai", "OpenAI", "openai_key", "openai_model", "gpt-4o-transcribe-diarize", "openai_price", "auto"],
-            ] as const
-          ).map(([id, label, key, model, ph, price, pricePh]) => (
-            <div key={id} className="grid grid-cols-1 items-end gap-3 border-b border-line pb-4 last:border-0 sm:grid-cols-2 lg:grid-cols-[1fr_190px_110px_auto] lg:border-0 lg:pb-0">
-              <Field label={`Clé API ${label}`}>
-                <Input type="password" value={d[key]} onChange={(e) => set(key, e.target.value)} />
-              </Field>
-              <Field label="Modèle">
-                <Input value={d[model]} placeholder={ph} onChange={(e) => set(model, e.target.value)} />
-              </Field>
-              <Field label="Prix $/min">
-                <Input
-                  type="number"
-                  step="0.0001"
-                  min={0}
-                  value={d[price] ?? ""}
-                  placeholder={pricePh}
-                  onChange={(e) => set(price, e.target.value.trim() === "" ? null : Math.max(0, parseFloat(e.target.value) || 0))}
-                />
-              </Field>
-              <TestBtn engine={id} />
-            </div>
-          ))}
-        </div>
-      </Card>
-
-      </details>
+      <div className="mt-5">
+        <ExternalEngines
+          settings={settings}
+          toast={toast}
+          // Enregistré tout de suite : on ne touche qu'aux champs des moteurs externes du brouillon.
+          updateSettings={(n) => {
+            const patch = pick(n, EXTERNAL_FIELDS);
+            setD((x) => ({ ...x, ...patch }));
+            return updateSettings({ ...settings, ...patch });
+          }}
+        />
+      </div>
 
       {dirty && (
         <div className="fixed bottom-4 left-1/2 z-40 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-3 rounded-2xl border border-line bg-panel-2/95 px-4 py-3 shadow-2xl backdrop-blur">

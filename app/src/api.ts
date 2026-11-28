@@ -4,10 +4,10 @@ export type EngineId = "local" | "remote" | "deepgram" | "elevenlabs" | "openai"
 
 export const ENGINES: { id: EngineId; label: string; hint: string }[] = [
   { id: "local", label: "Sur ce PC", hint: "privé, gratuit, hors ligne" },
-  { id: "remote", label: "Serveur distant", hint: "Votre backend GPU" },
-  { id: "deepgram", label: "Deepgram", hint: "Nova-3 multilingue (cloud)" },
-  { id: "elevenlabs", label: "ElevenLabs", hint: "Scribe v2 (cloud)" },
-  { id: "openai", label: "OpenAI", hint: "gpt-4o-transcribe (cloud)" },
+  { id: "remote", label: "Serveur perso", hint: "votre machine GPU" },
+  { id: "deepgram", label: "Deepgram", hint: "cloud" },
+  { id: "elevenlabs", label: "ElevenLabs", hint: "cloud" },
+  { id: "openai", label: "OpenAI", hint: "cloud" },
 ];
 
 export interface Settings {
@@ -39,6 +39,13 @@ export interface Settings {
 
 export type CloudEngine = "deepgram" | "elevenlabs" | "openai";
 export const isCloud = (e: EngineId): e is CloudEngine => e === "deepgram" || e === "elevenlabs" || e === "openai";
+
+/** Un moteur externe est connecté quand ses identifiants sont renseignés (vérifiés à la connexion). */
+export const isConnected = (s: Settings, e: EngineId): boolean =>
+  e === "local" || (e === "remote" ? !!s.remote_url.trim() : !!s[`${e}_key`].trim());
+
+/** Moteurs proposés à la transcription : le local, puis les externes connectés. */
+export const availableEngines = (s: Settings) => ENGINES.filter((e) => isConnected(s, e.id));
 
 export interface Cost {
   usd: number;
@@ -125,6 +132,7 @@ export interface TrackStatus {
   id: string;
   kind: string;
   label: string;
+  exe: string | null;
   level: number;
   error: string | null;
 }
@@ -140,6 +148,7 @@ export interface TrackMeta {
   id: string;
   kind: string;
   label: string;
+  exe?: string;
   wav: string;
   mp3: string | null;
   error: string | null;
@@ -185,6 +194,7 @@ export const api = {
   getSettings: () => invoke<Settings>("get_settings"),
   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
   recordingsDir: () => invoke<string>("recordings_dir"),
+  appIcon: (exe: string) => invoke<string | null>("app_icon", { exe }),
   listAudioApps: () => invoke<AudioApp[]>("list_audio_apps"),
   listInputDevices: () => invoke<InputDevice[]>("list_input_devices"),
   startRecording: (sources: SourceSpec[], title: string) =>
@@ -195,8 +205,8 @@ export const api = {
   recoverSession: (id: string) => invoke<void>("recover_session", { id }),
   renameSession: (id: string, title: string) => invoke<SessionMeta>("rename_session", { id, title }),
   deleteSession: (id: string) => invoke<void>("delete_session", { id }),
-  checkEngine: (engine: EngineId) => invoke<string>("check_engine", { engine }),
-  listModels: (engine: EngineId) => invoke<string[]>("list_models", { engine }),
+  checkEngine: (engine: EngineId, draft?: Settings) => invoke<string>("check_engine", { engine, draft }),
+  listModels: (engine: EngineId, draft?: Settings) => invoke<string[]>("list_models", { engine, draft }),
   estimateCost: (id: string, engine: EngineId) => invoke<Estimate | null>("estimate_cost", { id, engine }),
   transcribe: (id: string, engine: EngineId) => invoke<void>("transcribe_session", { id, engine }),
   getTranscript: (id: string) => invoke<Transcript | null>("get_transcript", { id }),

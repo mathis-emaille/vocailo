@@ -153,6 +153,22 @@ fn resolve_root_pid(exe: &str) -> Option<u32> {
         .next()
 }
 
+/// Chemin complet de l'exécutable d'une application en cours (pour son icône).
+pub fn exe_path(exe: &str) -> Option<std::path::PathBuf> {
+    use windows::core::PWSTR;
+    use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+    let pid = resolve_root_pid(exe)?;
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let r = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len);
+        let _ = CloseHandle(h);
+        r.ok()?;
+        Some(String::from_utf16_lossy(&buf[..len as usize]).into())
+    }
+}
+
 pub fn list_input_devices() -> Result<Vec<InputDevice>, String> {
     let _ = initialize_mta();
     let enumerator = DeviceEnumerator::new().map_err(|e| e.to_string())?;

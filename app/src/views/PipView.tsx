@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Circle, Loader2, Maximize2, Mic, Monitor, AppWindow, Square, Sparkles } from "lucide-react";
+import { Circle, Loader2, Maximize2, Square, Sparkles } from "lucide-react";
+import { TrackIcon } from "../components/Icons";
 import { api, errMsg, fmtDuration, RecordStatus, Settings, SourceSpec } from "../api";
 import { afterStartSound, sfx } from "../sfx";
 import { cx } from "../components/ui";
@@ -70,8 +71,6 @@ export default function PipView({ settings, status, setStatus, jobs, onExit, onS
   const tjob = Object.values(jobs.transcribe)[0];
   const fjob = Object.values(jobs.finalize).find((p) => p < 1);
 
-  const icon = (kind: string) => (kind === "mic" ? <Mic size={11} /> : kind === "system" ? <Monitor size={11} /> : <AppWindow size={11} />);
-
   return (
     <div data-tauri-drag-region className="flex h-full items-center gap-3 border border-line bg-panel px-3">
       {status ? (
@@ -99,7 +98,7 @@ export default function PipView({ settings, status, setStatus, jobs, onExit, onS
                 const pct = Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
                 return (
                   <div key={t.id} className="flex items-center gap-1.5 text-muted">
-                    {icon(t.kind)}
+                    <TrackIcon kind={t.kind} exe={t.exe} size={11} className="text-current" />
                     <div className="h-1 flex-1 overflow-hidden rounded-full bg-zinc-800">
                       <div className={cx("h-full rounded-full transition-[width] duration-75", t.error ? "bg-amber-400" : "bg-emerald-400")} style={{ width: `${pct}%` }} />
                     </div>

@@ -2,7 +2,7 @@ import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { AnimatePresence, motion } from "motion/react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ask } from "@tauri-apps/plugin-dialog";
+import { confirm } from "./components/Confirm";
 import TitleBar from "./components/TitleBar";
 import PipView from "./views/PipView";
 import { enterPip, exitPip } from "./windowing";
@@ -125,7 +125,7 @@ export default function App() {
   // Fermeture : si un enregistrement est en cours, on propose de l'arrêter proprement d'abord.
   const closeApp = async () => {
     if (status) {
-      const ok = await ask("Un enregistrement est en cours. L'arrêter, l'enregistrer et quitter ?", { title: "Quitter", kind: "warning" });
+      const ok = await confirm({ title: "Quitter Vocailo ?", message: "L'enregistrement en cours sera arrêté et sauvegardé.", confirm: "Arrêter et quitter" });
       if (!ok) return;
       try {
         await api.stopRecording();

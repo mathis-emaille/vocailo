@@ -1,5 +1,6 @@
 pub mod audio;
 pub mod finalize;
+pub mod icons;
 pub mod recorder;
 pub mod session;
 pub mod settings;
@@ -47,6 +48,12 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> R<T> + Send + 'static) 
 // lente ne doit jamais figer la fenêtre.
 
 // ------------------------------------------------------------------ réglages
+
+/// Icône d'une application (data URL PNG), `None` si indisponible.
+#[tauri::command(async)]
+fn app_icon(exe: String) -> Option<String> {
+    icons::get(&exe)
+}
 
 /// Forme d'onde d'un fichier audio : `bins` pics normalisés (0..1), mis en cache à côté du fichier.
 #[tauri::command(async)]
@@ -234,14 +241,15 @@ fn delete_session(state: State<AppState>, id: String) -> R<()> {
 // ------------------------------------------------------------------ transcription
 
 #[tauri::command]
-async fn check_engine(state: State<'_, AppState>, engine: String) -> R<String> {
-    let s = state.settings();
+/// `draft` : réglages pas encore enregistrés (test avant de connecter un moteur).
+async fn check_engine(state: State<'_, AppState>, engine: String, draft: Option<Settings>) -> R<String> {
+    let s = draft.unwrap_or_else(|| state.settings());
     transcribe::check_engine(Engine::parse(&engine)?, &s).await
 }
 
 #[tauri::command]
-async fn list_models(state: State<'_, AppState>, engine: String) -> R<Vec<String>> {
-    let s = state.settings();
+async fn list_models(state: State<'_, AppState>, engine: String, draft: Option<Settings>) -> R<Vec<String>> {
+    let s = draft.unwrap_or_else(|| state.settings());
     transcribe::list_models(Engine::parse(&engine)?, &s).await
 }
 
@@ -409,6 +417,7 @@ pub fn run() {
                 .join("Vocailo");
             let settings = Settings::load(&settings_path);
             let models_dir = app.path().app_data_dir()?.join("models");
+            icons::init(app.path().app_data_dir()?.join("icons"));
             native::models::cleanup_partial(&models_dir);
             native::models::init_dirs(models_dir, app.path().resource_dir()?);
             // Détection du matériel en tâche de fond (DXGI) pour un premier affichage instantané.
@@ -450,6 +459,7 @@ pub fn run() {
             cancel_download,
             delete_model,
             waveform,
+            app_icon,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Vocailo");

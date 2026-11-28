@@ -1,5 +1,6 @@
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
+import { AppIcon, TrackIcon } from "../components/Icons";
 import { Mic, AppWindow, RefreshCw, Star, Monitor, Loader2, TriangleAlert, Check } from "lucide-react";
 import { api, AudioApp, errMsg, fmtDuration, InputDevice, RecordStatus, Settings, SourceSpec, TrackStatus } from "../api";
 import { afterStartSound, sfx } from "../sfx";
@@ -161,7 +162,7 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
                       transition={spring}
                       className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel-2/80 px-3 py-1 text-xs text-zinc-200"
                     >
-                      {s.kind === "mic" ? <Mic size={12} className="text-violet-300" /> : s.kind === "system" ? <Monitor size={12} className="text-pink-300" /> : <AppWindow size={12} className="text-pink-300" />}
+                      <TrackIcon kind={s.kind} exe={s.kind === "app" ? s.exe : null} size={13} />
                       {s.kind === "mic" ? `Micro (${settings.user_name})` : s.kind === "system" ? "Son du système" : s.name}
                     </motion.span>
                   );
@@ -216,7 +217,7 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
               </IconTile>
               <div>
                 <div className="flex items-center gap-1.5 text-sm font-semibold">
-                  Applications <Info>{"Le son de chaque application cochée (Discord, navigateur, Teams...) est enregistré sur sa propre piste.\n★ : cochée automatiquement à chaque enregistrement.\nClic droit pour plus d'options."}</Info>
+                  Applications <Info>{"Le son de chaque application cochée (appel, navigateur, lecteur...) est enregistré sur sa propre piste.\n★ : cochée automatiquement à chaque enregistrement.\nClic droit pour plus d'options."}</Info>
                 </div>
               </div>
             </div>
@@ -256,8 +257,8 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
                       !a.running && "cursor-default",
                     )}
                   >
-                    <div className={cx("relative grid h-9 w-9 shrink-0 place-items-center rounded-lg text-sm font-bold transition-colors", on ? "bg-gradient-to-br from-accent to-accent-2 text-white" : "bg-panel-2 text-zinc-300")}>
-                      {a.name.charAt(0).toUpperCase()}
+                    <div className={cx("relative grid h-9 w-9 shrink-0 place-items-center rounded-lg text-sm font-bold transition-colors", on ? "bg-gradient-to-br from-accent/30 to-accent-2/30 text-white ring-1 ring-accent/60" : "bg-panel-2 text-zinc-300")}>
+                      <AppIcon exe={a.exe} size={24} fallback={a.name.charAt(0).toUpperCase()} className={cx(!a.running && "grayscale")} />
                       {a.active && <span className="live-dot absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-bg bg-emerald-400" title="Son actif" />}
                     </div>
                     <div className="min-w-0 flex-1">
@@ -378,7 +379,7 @@ function Recording({ status, setStatus, toast, onStopped, busy, setBusy }: Props
             className="rounded-2xl border border-line bg-panel/70 px-5 py-4 backdrop-blur"
           >
             <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
-              {t.kind === "mic" ? <Mic size={16} className="text-violet-300" /> : t.kind === "system" ? <Monitor size={16} className="text-pink-300" /> : <AppWindow size={16} className="text-pink-300" />}
+              <TrackIcon kind={t.kind} exe={t.exe} size={18} />
               <span className="font-medium">{t.label}</span>
               {t.error && (
                 <span className="flex items-center gap-1 text-xs text-amber-300 sm:ml-auto">

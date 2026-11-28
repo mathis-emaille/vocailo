@@ -1,5 +1,5 @@
 import { ReactNode } from "react";
-import { ask } from "@tauri-apps/plugin-dialog";
+import { confirm } from "./Confirm";
 import { Check, Cpu, Download, Gauge, HardDrive, Loader2, Sparkles, Trash2, X, Zap } from "lucide-react";
 import { DownloadProgress, fmtSize, LocalModel, Settings } from "../api";
 import type { LocalEngine } from "../localEngine";
@@ -47,7 +47,7 @@ function ModelRow({ m, engine, selected, onSelect }: { m: LocalModel; engine: Lo
   const dl = engine.progress?.id === m.id ? engine.progress : null;
   const busy = !!engine.progress;
   const remove = async () => {
-    if (await ask(`Supprimer le modèle « ${m.label} » (${fmtSize(m.size_mb)}) ? Il faudra le retélécharger pour l'utiliser.`, { title: "Supprimer", kind: "warning" })) {
+    if (await confirm({ title: `Supprimer ${m.label} ?`, message: `${fmtSize(m.size_mb)} à retélécharger pour l'utiliser.`, confirm: "Supprimer", danger: true })) {
       await engine.remove(m.id);
     }
   };

@@ -34,13 +34,14 @@ Règle d'or : **pas de phrase inutile à l'écran.** L'ergonomie (placement, ic�
 - **Bouton désactivé** : le `title` va sur un élément parent (un bouton `disabled` ne reçoit pas le survol), et dit ce qu'il manque.
 - **États vides** : 2 à 3 mots (« Aucune application audio »), avec le détail au survol.
 - **Statuts** : badges (`REC`, `CPU uniquement`, `transcrit`) plutôt que des phrases.
-- **Restent en texte visible** : les erreurs, les confirmations destructives (`ask`) et le retour d'une action (toasts, « Modifications non enregistrées »). Elles restent courtes.
+- **Restent en texte visible** : les erreurs, les confirmations destructives (`confirm()`) et le retour d'une action (toasts, « Modifications non enregistrées »). Elles restent courtes.
 
 ## 3. Composants maison, jamais ceux du navigateur
 
 - **Listes déroulantes** : `<Select>` (`components/Select.tsx`), jamais `<select>` natif. Libellé principal court, détail dans `hint` (deuxième ligne grise).
 - **Clic droit** : le menu du navigateur est neutralisé partout par `ContextMenuProvider`. Tout élément listé ou manipulable (session, tuile d'application...) doit proposer ses actions via `useContextMenu()` : `onContextMenu={(e) => menu(e, [...])}`. Mettre une action destructive en dernier, `danger: true`, après un `"separator"`.
 - **Infobulles** : `title` ou `<Info>`, rendues par `TooltipProvider`.
+- **Confirmations** : `await confirm({ title, message, confirm: "Supprimer", danger: true })` (`components/Confirm.tsx`), jamais `ask()` du plugin dialog (boîte Windows et son d'alerte). Titre en question courte, conséquence dans `message`, verbe sur le bouton.
 - **Raccourcis** : les indiquer dans le menu (`shortcut`) et les gérer au clavier (F2 renommer, Suppr, Entrée démarrer, Échap fermer).
 
 ## 4. Mouvement et réactivité

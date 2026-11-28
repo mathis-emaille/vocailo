@@ -15,6 +15,7 @@ React (app/src)  --invoke-->  commandes Tauri (lib.rs)  -->  recorder / finalize
 
 | Champ | Rôle |
 |---|---|
+| `icons` | `app_icon(exe)` : icône de l'exécutable (Windows, `SHDefExtractIconW` 64 px) en data URL PNG. Cache disque `icons\<exe>.png` réextrait après 7 jours, pour afficher l'icône d'une appli fermée. `TrackMeta.exe` relie une piste à son appli |
 | `settings` | Réglages en mémoire, sauvegardés dans `%APPDATA%\com.vocailo.app\settings.json`. Clés API et jeton serveur chiffrés par DPAPI (`dpapi:<hex>`, lisibles seulement par le même compte Windows) ; une ancienne valeur en clair est relue puis chiffrée au prochain enregistrement |
 | `recording` | Enregistrement actif (`ActiveRecording`), un seul à la fois |
 | `busy` | Sessions en cours de finalisation ou de transcription (évite les doublons) |
@@ -47,7 +48,7 @@ dans `api.ts`, et la ligne correspondante ci-dessous si elle émet des événeme
 | Emplacement | Contenu |
 |---|---|
 | `Documents\Vocailo\<date>\` (réglable) | Une session : `session.json`, WAV puis MP3 par piste, `mix.mp3`, `transcript.json`, `transcript.md`, cache de forme d'onde `*.peaks<N>.json` |
-| `%APPDATA%\com.vocailo.app\` | `settings.json`, `models\` (modèles Whisper téléchargés) |
+| `%APPDATA%\com.vocailo.app\` | `settings.json`, `models\` (modèles Whisper téléchargés), `icons\` (icônes d'applis en cache) |
 | Ressources de l'app | Modèles ONNX livrés (VAD, segmentation, empreintes) |
 
 `session.json` est réécrit à chaque changement d'état (`recording`, `finalizing`, `ready`, `failed`).

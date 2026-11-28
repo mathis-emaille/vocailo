@@ -22,6 +22,9 @@ pub struct TrackMeta {
     /// mic | app | system
     pub kind: String,
     pub label: String,
+    /// Exécutable d'une piste d'application (icône dans l'interface).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exe: Option<String>,
     pub wav: String,
     #[serde(default)]
     pub mp3: Option<String>,
