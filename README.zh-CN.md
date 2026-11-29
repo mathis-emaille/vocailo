@@ -193,6 +193,10 @@ npm run tauri build   # NSIS 安装程序
 
 在录制和转录通话方面可以，区别在于：所有数据都留在你的电脑上。Vocailo 还提供在任意应用中使用的语音听写，可作为 Wispr Flow 的本地替代方案。
 
+### 会收集我的数据吗？
+
+只有少量可关闭的使用统计，仅用于了解应用是否真的有人在用。Vocailo 每天发送两次应用版本、界面语言和安装时生成的随机 ID。不涉及你的录音、转录或账户，也不保存 IP 地址。关闭方法：设置 > 使用统计。
+
 ## 参与贡献
 
 欢迎提交 issue 和 pull request。可先阅读 [`docs/architecture.md`](docs/architecture.md) 了解代码结构，以及 [`docs/ideas.md`](docs/ideas.md) 了解正在进行的想法（多轨 Discord 机器人、摘要、麦克风回声消除）。

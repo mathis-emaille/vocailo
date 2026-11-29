@@ -61,6 +61,11 @@ pub struct Settings {
     pub deepgram_price: Option<f64>,
     pub elevenlabs_price: Option<f64>,
     pub openai_price: Option<f64>,
+
+    /// Statistiques d'usage (voir `telemetry.rs`). Activé par défaut, désactivable.
+    pub telemetry: bool,
+    /// Identifiant aléatoire de l'installation, généré au premier lancement. Jamais modifié par l'UI.
+    pub install_id: String,
 }
 
 impl Default for Settings {
@@ -99,6 +104,8 @@ impl Default for Settings {
             deepgram_price: None,
             elevenlabs_price: None,
             openai_price: None,
+            telemetry: true,
+            install_id: String::new(),
         }
     }
 }
@@ -116,6 +123,10 @@ impl Settings {
             .unwrap_or_default();
         for v in s.secrets_mut() {
             *v = secret::reveal(v);
+        }
+        if s.install_id.is_empty() {
+            s.install_id = crate::telemetry::new_install_id();
+            let _ = s.save(path);
         }
         s
     }

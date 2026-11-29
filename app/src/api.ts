@@ -60,6 +60,8 @@ export interface Settings {
   deepgram_price: number | null;
   elevenlabs_price: number | null;
   openai_price: number | null;
+  telemetry: boolean;
+  install_id: string;
 }
 
 export type CloudEngine = "deepgram" | "elevenlabs" | "openai";

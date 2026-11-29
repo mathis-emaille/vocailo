@@ -189,6 +189,12 @@ export default function SettingsView({ settings, updateSettings, toast, engine }
           </div>
           <Toggle checked={d.keep_wav} onChange={(v) => set("keep_wav", v)} />
         </div>
+        <div className="mt-3 flex items-center justify-between gap-4 rounded-xl border border-line bg-bg px-4 py-3">
+          <div className="flex items-center gap-1.5 text-sm font-medium">
+            {t("engines.settings.telemetry")} <Info>{t("engines.settings.telemetryHint")}</Info>
+          </div>
+          <Toggle checked={d.telemetry} onChange={(v) => set("telemetry", v)} />
+        </div>
       </Card>
 
       <div className="mt-5">

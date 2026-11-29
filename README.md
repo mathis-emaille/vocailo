@@ -216,6 +216,13 @@ several languages.
 For recording and transcribing calls, yes, with one difference: everything stays on your machine.
 Vocailo also includes voice dictation in any application, like a local alternative to Wispr Flow.
 
+### Is my data collected?
+
+Only a small usage ping, which you can turn off. It only helps me know whether the app is actually
+used. Twice a day, Vocailo sends the app version, the interface language and a random id
+generated at installation. Nothing about your recordings, transcripts or account, and no IP address is stored. To
+turn it off: Settings > Usage statistics.
+
 ## Contributing
 
 Issues and pull requests are welcome. Start with [`docs/architecture.md`](docs/architecture.md) for a

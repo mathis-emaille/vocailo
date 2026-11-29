@@ -218,6 +218,14 @@ Pour enregistrer et transcrire des appels, oui, avec une différence : tout rest
 Vocailo inclut aussi la dictée vocale dans n'importe quelle application, comme une alternative
 locale à Wispr Flow.
 
+### Mes données sont-elles collectées ?
+
+Seulement de petites statistiques d'usage, désactivables, qui servent uniquement à savoir si l'app
+est réellement utilisée. Vocailo envoie deux fois par jour la version de l'app, la langue
+de l'interface et un identifiant aléatoire créé à l'installation. Rien sur vos enregistrements, vos
+transcriptions ou votre compte, et aucune adresse IP n'est conservée.
+Pour les désactiver : Réglages > Statistiques d'usage.
+
 ## Contribuer
 
 Les issues et pull requests sont bienvenues. Commencez par [`docs/architecture.md`](docs/architecture.md)

@@ -219,6 +219,14 @@ Zum Aufnehmen und Transkribieren von Anrufen ja, mit einem Unterschied: alles bl
 Rechner. Vocailo bietet außerdem Diktieren in jeder Anwendung, wie eine lokale Alternative zu
 Wispr Flow.
 
+### Werden meine Daten gesammelt?
+
+Nur eine kleine, abschaltbare Nutzungsstatistik, die zeigen soll, ob die App wirklich genutzt wird.
+Vocailo sendet zweimal täglich die App-Version, die Sprache der
+Oberfläche und eine zufällige ID, die bei der Installation erzeugt wird. Nichts über deine
+Aufnahmen, Transkripte oder dein Konto, und es wird keine IP-Adresse gespeichert.
+Abschalten: Einstellungen > Nutzungsstatistik.
+
 ## Mitwirken
 
 Issues und Pull Requests sind willkommen. Starte mit [`docs/architecture.md`](docs/architecture.md)

@@ -7,6 +7,7 @@ pub mod icons;
 pub mod recorder;
 pub mod session;
 pub mod settings;
+pub mod telemetry;
 pub mod transcribe;
 
 use audio::{AudioApp, InputDevice, SourceSpec};
@@ -93,7 +94,9 @@ fn get_settings(state: State<AppState>) -> Settings {
 }
 
 #[tauri::command(async)]
-fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> R<()> {
+fn save_settings(app: AppHandle, state: State<AppState>, mut settings: Settings) -> R<()> {
+    // L'identifiant d'installation ne vient jamais de l'interface.
+    settings.install_id = state.settings().install_id;
     settings.save(&state.settings_path)?;
     l10n::set(l10n::Lang::parse(&settings.language));
     *state.settings.lock().unwrap() = settings;
@@ -569,6 +572,7 @@ pub fn run() {
             });
             dictation::init(app.handle(), app.path().app_data_dir()?.join("dictation"));
             dictation::register_shortcuts(app.handle());
+            telemetry::spawn(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

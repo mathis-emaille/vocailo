@@ -217,6 +217,14 @@ idiomas.
 Para grabar y transcribir llamadas, sí, con una diferencia: todo se queda en tu equipo. Vocailo
 también incluye dictado por voz en cualquier aplicación, como una alternativa local a Wispr Flow.
 
+### ¿Se recopilan mis datos?
+
+Solo unas pequeñas estadísticas de uso, que puedes desactivar, para saber si la app se usa de
+verdad. Vocailo envía dos veces al día la versión de la app, el idioma de la interfaz y un
+identificador aleatorio creado en la instalación. Nada sobre tus grabaciones, transcripciones o
+cuenta, y no se guarda ninguna dirección IP. Para
+desactivarlas: Ajustes > Estadísticas de uso.
+
 ## Contribuir
 
 Los issues y pull requests son bienvenidos. Empieza por [`docs/architecture.md`](docs/architecture.md)

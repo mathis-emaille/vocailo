@@ -34,6 +34,17 @@ React (app/src)  --invoke-->  commandes Tauri (lib.rs)  -->  recorder / finalize
 - `user_name` vide par défaut : `l10n::user_name()` le remplace par Moi, Me, Yo ou Ich.
 - Annulation d'un téléchargement de modèle : erreur au code stable `cancelled`, traduite par l'interface.
 
+## Statistiques d'usage (`telemetry.rs`)
+
+- Activées par défaut, désactivables (réglage `telemetry`). Interrupteur dans Réglages, ⓘ qui dit ce qui part.
+- Corps envoyé : `{"app": "vocailo", "id", "version", "lang"}`. `id` = `install_id`, UUID v4
+  aléatoire créé au premier chargement des réglages. `save_settings` garde toujours la valeur du
+  backend : l'interface ne peut pas la changer.
+- Une tâche de fond envoie un `POST /ping` 20 s après le lancement, puis toutes les 12 h, si le
+  réglage est actif. Délai de 10 s, erreurs ignorées : ne doit jamais gêner l'app.
+- Le serveur (Worker Cloudflare + D1) et le tableau de bord sont privés, hors de ce dépôt. Une ligne
+  par app, installation et jour, aucune IP conservée.
+
 ## Commandes
 
 Toutes les commandes synchrones sont déclarées `#[tauri::command(async)]` : sans cela, elles

@@ -217,6 +217,14 @@ vários idiomas.
 Para gravar e transcrever chamadas, sim, com uma diferença: tudo fica no seu computador. O Vocailo
 também inclui ditado por voz em qualquer aplicativo, como uma alternativa local ao Wispr Flow.
 
+### Meus dados são coletados?
+
+Apenas pequenas estatísticas de uso, que você pode desativar, para saber se o app é realmente
+usado. O Vocailo envia duas vezes por dia a versão do app, o idioma da interface e um
+identificador aleatório criado na instalação. Nada sobre suas gravações, transcrições ou conta, e
+nenhum endereço IP é armazenado. Para
+desativar: Configurações > Estatísticas de uso.
+
 ## Contribuir
 
 Issues e pull requests são bem-vindos. Comece por [`docs/architecture.md`](docs/architecture.md) para
