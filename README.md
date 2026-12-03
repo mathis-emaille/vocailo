@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/header.svg" alt="Vocailo: open source call recorder with offline Whisper transcription and speaker diarization for Windows" width="100%">
+  <img src="docs/assets/header.svg" alt="Vocailo: free offline voice dictation and call transcription for Windows, powered by Whisper" width="100%">
 </p>
 
 <h1 align="center">Vocailo</h1>
@@ -14,15 +14,17 @@
 </p>
 
 <p align="center">
-  <b>Open source call recorder and offline transcription for Windows.</b><br>
-  Record your microphone and each app (Discord, Teams, Zoom, Google Meet, browser) on separate
-  tracks, then get a local speech-to-text transcript split by speaker, powered by Whisper.<br>
-  Free, no subscription, no account: your audio never leaves your PC.
+  <b>Free, offline voice dictation for Windows.</b><br>
+  Press a shortcut, speak, and your words appear where your cursor is, in any app. Speech
+  recognition runs on your PC with Whisper: your voice never leaves your computer.<br>
+  Also records your calls (Discord, Teams, Zoom, Google Meet) and transcribes them by speaker.
+  No subscription, no account.
 </p>
 
 <p align="center">
   <a href="https://github.com/mathis-emaille/vocailo/releases/latest">Download</a> ·
-  <a href="#features">Features</a> ·
+  <a href="#voice-dictation">Dictation</a> ·
+  <a href="#call-recording">Call recording</a> ·
   <a href="#build-from-source">Build</a> ·
   <a href="docs/">Documentation</a> ·
   <a href="#support">Support</a>
@@ -38,7 +40,27 @@
 
 ---
 
-## Features
+## Voice dictation
+
+Write emails, messages, documents or prompts with your voice, in any Windows application.
+
+- **Works everywhere**: press the shortcut, speak, and the text is pasted at your cursor: browser,
+  Slack, Word, VS Code, ChatGPT...
+- **Two shortcuts**: hold `Ctrl+Shift+Space` while you speak, or press `Ctrl+Alt+Space` once to
+  start and once to stop. `Esc` cancels. Both can be changed.
+- **Instant text**: Vocailo transcribes while you speak, so the text appears as soon as you stop,
+  even after several minutes of dictation.
+- **Private**: speech recognition runs on your PC. Your voice is never sent online, and there is
+  nothing to pay per minute.
+- **Accurate**: Whisper keeps up with fast speech, adds punctuation and understands about 100
+  languages, detected automatically, even mixed in one sentence.
+- **Always ready**: Vocailo starts with Windows, minimized. This can be turned off.
+- **Local history**: your recent dictations stay on your PC, ready to copy again, and are deleted
+  automatically (after 3 days by default).
+
+## Call recording
+
+Record a call and get a transcript that shows who said what.
 
 - **One track per source**: your microphone and the audio of specific applications (Discord, Teams,
   Zoom, browser...) are recorded separately, with no virtual audio cable.
@@ -53,8 +75,6 @@
   renamable speakers.
 - **Engine of your choice**: local, your own GPU server, or a cloud API (Deepgram, ElevenLabs,
   OpenAI) with your own key, stored encrypted.
-- **Dictation anywhere**: a global shortcut (hold or press once), you speak, the text is pasted at
-  the cursor, in any application. Local history, cleared automatically (3 days by default).
 
 ## Installation
 
@@ -71,7 +91,7 @@ Requirements: Windows 10 (version 2004) or Windows 11. The app updates itself.
 > Tell participants before recording: the law requires it in many countries.
 > Use a headset, otherwise your microphone also picks up the other speakers.
 
-## How it works
+## How call recording works
 
 ```mermaid
 flowchart LR
@@ -192,13 +212,19 @@ and [`docs/gotchas.md`](docs/gotchas.md).
 
 ## FAQ
 
+### Is it a free alternative to Wispr Flow or Windows voice typing?
+
+Yes. Like Wispr Flow, Vocailo lets you dictate in any application, but speech recognition runs on
+your PC: free, offline, and your voice is never sent to a server. Unlike Windows voice typing
+(Win+H), it works fully offline with Whisper and understands about 100 languages.
+
 ### Is Vocailo free?
 
 Yes. Vocailo is free and open source (AGPL-3.0), with no account, no subscription and no usage limit.
 
 ### Does it work offline?
 
-Yes. Transcription and speaker diarization run on your PC with whisper.cpp and sherpa-onnx. An
+Yes. Dictation, transcription and speaker diarization run on your PC with whisper.cpp and sherpa-onnx. An
 offline installer includes the model, so nothing is downloaded after installation.
 
 ### Can it record Discord, Teams, Zoom or Google Meet calls?
@@ -214,7 +240,6 @@ several languages.
 ### Is it an alternative to Otter, Fireflies or Krisp?
 
 For recording and transcribing calls, yes, with one difference: everything stays on your machine.
-Vocailo also includes voice dictation in any application, like a local alternative to Wispr Flow.
 
 ### Is my data collected?
 

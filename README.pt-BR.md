@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/header.pt-BR.svg" alt="Vocailo: gravador de chamadas de código aberto com transcrição Whisper offline e separação de falantes para Windows" width="100%">
+  <img src="docs/assets/header.pt-BR.svg" alt="Vocailo: ditado por voz grátis e offline e transcrição de chamadas para Windows, com Whisper" width="100%">
 </p>
 
 <h1 align="center">Vocailo</h1>
@@ -14,15 +14,17 @@
 </p>
 
 <p align="center">
-  <b>Gravador de chamadas de código aberto e transcrição offline para Windows.</b><br>
-  Grave seu microfone e cada aplicativo (Discord, Teams, Zoom, Google Meet, navegador) em faixas
-  separadas e receba uma transcrição local por falante, com tecnologia Whisper.<br>
-  Grátis, sem assinatura, sem conta: seu áudio nunca sai do seu PC.
+  <b>Ditado por voz grátis e offline para Windows.</b><br>
+  Aperte um atalho, fale e suas palavras aparecem onde está o cursor, em qualquer aplicativo. O
+  reconhecimento de voz roda no seu PC com Whisper: sua voz nunca sai do seu computador.<br>
+  Também grava suas chamadas (Discord, Teams, Zoom, Google Meet) e as transcreve por falante.
+  Sem assinatura, sem conta.
 </p>
 
 <p align="center">
   <a href="https://github.com/mathis-emaille/vocailo/releases/latest">Baixar</a> ·
-  <a href="#recursos">Recursos</a> ·
+  <a href="#ditado-por-voz">Ditado</a> ·
+  <a href="#gravação-de-chamadas">Chamadas</a> ·
   <a href="#compilar-a-partir-do-código-fonte">Compilar</a> ·
   <a href="docs/">Documentação</a> ·
   <a href="#apoiar">Apoiar</a>
@@ -38,7 +40,27 @@
 
 ---
 
-## Recursos
+## Ditado por voz
+
+Escreva e-mails, mensagens, documentos ou prompts com a voz, em qualquer aplicativo do Windows.
+
+- **Em qualquer lugar**: aperte o atalho, fale e o texto é colado onde está o cursor: navegador,
+  Slack, Word, VS Code, ChatGPT...
+- **Dois atalhos**: segure `Ctrl+Shift+Space` enquanto fala, ou aperte `Ctrl+Alt+Space` uma vez
+  para começar e outra para terminar. `Esc` cancela. Os dois podem ser alterados.
+- **Texto na hora**: o Vocailo transcreve enquanto você fala, então o texto aparece assim que você
+  para, mesmo depois de vários minutos de ditado.
+- **Privado**: o reconhecimento de voz roda no seu PC. Sua voz nunca é enviada para a internet, e
+  não há cobrança por minuto.
+- **Preciso**: o Whisper acompanha uma fala rápida, coloca pontuação e entende cerca de 100
+  idiomas, detectados automaticamente, mesmo misturados numa frase.
+- **Sempre pronto**: o Vocailo abre com o Windows, minimizado. Pode ser desativado.
+- **Histórico local**: seus ditados recentes ficam no seu PC, prontos para copiar de novo, e são
+  apagados automaticamente (após 3 dias por padrão).
+
+## Gravação de chamadas
+
+Grave uma chamada e receba uma transcrição que mostra quem disse o quê.
 
 - **Uma faixa por fonte**: seu microfone e o áudio de aplicativos específicos (Discord, Teams, Zoom,
   navegador...) são gravados separadamente, sem cabo de áudio virtual.
@@ -53,9 +75,6 @@
   nomes de pessoas editáveis.
 - **Motor à escolha**: local, seu próprio servidor GPU ou uma API na nuvem (Deepgram, ElevenLabs,
   OpenAI) com sua chave, armazenada criptografada.
-- **Ditado em qualquer lugar**: um atalho global (segurar ou apertar uma vez), você fala e o texto é
-  colado onde está o cursor, em qualquer aplicativo. Histórico local, apagado automaticamente
-  (3 dias por padrão).
 
 ## Instalação
 
@@ -72,7 +91,7 @@ Requisitos: Windows 10 (versão 2004) ou Windows 11. O aplicativo se atualiza so
 > Avise os participantes antes de gravar: a lei exige isso em muitos países.
 > Use fone de ouvido, senão seu microfone também capta os outros.
 
-## Como funciona
+## Como funciona a gravação de chamadas
 
 ```mermaid
 flowchart LR
@@ -193,13 +212,19 @@ e [`docs/gotchas.md`](docs/gotchas.md).
 
 ## Perguntas frequentes
 
+### É uma alternativa gratuita ao Wispr Flow ou à digitação por voz do Windows?
+
+Sim. Como no Wispr Flow, você dita em qualquer aplicativo, mas o reconhecimento de voz roda no seu
+PC: grátis, offline, e sua voz nunca é enviada para um servidor. Diferente da digitação por voz do
+Windows (Win+H), funciona totalmente offline com Whisper e entende cerca de 100 idiomas.
+
 ### O Vocailo é gratuito?
 
 Sim. O Vocailo é gratuito e de código aberto (AGPL-3.0), sem conta, sem assinatura e sem limite de uso.
 
 ### Funciona offline?
 
-Sim. A transcrição e a separação de falantes rodam no seu PC com whisper.cpp e sherpa-onnx. Um
+Sim. O ditado, a transcrição e a separação de falantes rodam no seu PC com whisper.cpp e sherpa-onnx. Um
 instalador offline inclui o modelo: nada é baixado depois da instalação.
 
 ### Ele grava chamadas do Discord, Teams, Zoom ou Google Meet?
@@ -214,8 +239,7 @@ vários idiomas.
 
 ### É uma alternativa ao Otter, Fireflies ou Krisp?
 
-Para gravar e transcrever chamadas, sim, com uma diferença: tudo fica no seu computador. O Vocailo
-também inclui ditado por voz em qualquer aplicativo, como uma alternativa local ao Wispr Flow.
+Para gravar e transcrever chamadas, sim, com uma diferença: tudo fica no seu computador.
 
 ### Meus dados são coletados?
 

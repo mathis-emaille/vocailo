@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/header.de.svg" alt="Vocailo: Open-Source-Anrufrekorder mit Offline-Transkription per Whisper und Sprechertrennung für Windows" width="100%">
+  <img src="docs/assets/header.de.svg" alt="Vocailo: kostenloses Offline-Sprachdiktat und Anruftranskription für Windows, mit Whisper" width="100%">
 </p>
 
 <h1 align="center">Vocailo</h1>
@@ -14,15 +14,17 @@
 </p>
 
 <p align="center">
-  <b>Open-Source-Anrufrekorder und Offline-Transkription für Windows.</b><br>
-  Nimm dein Mikrofon und jede App (Discord, Teams, Zoom, Google Meet, Browser) auf getrennten Spuren
-  auf und erhalte ein lokales Transkript nach Sprechern getrennt, angetrieben von Whisper.<br>
-  Kostenlos, ohne Abo, ohne Konto: dein Audio verlässt nie deinen PC.
+  <b>Kostenloses Offline-Sprachdiktat für Windows.</b><br>
+  Tastenkürzel drücken, sprechen, und deine Worte erscheinen an der Cursorposition, in jeder App.
+  Die Spracherkennung läuft mit Whisper auf deinem PC: deine Stimme verlässt nie deinen Rechner.<br>
+  Nimmt außerdem deine Anrufe auf (Discord, Teams, Zoom, Google Meet) und transkribiert sie nach
+  Sprechern. Ohne Abo, ohne Konto.
 </p>
 
 <p align="center">
   <a href="https://github.com/mathis-emaille/vocailo/releases/latest">Download</a> ·
-  <a href="#funktionen">Funktionen</a> ·
+  <a href="#sprachdiktat">Diktat</a> ·
+  <a href="#anrufaufnahme">Anrufe</a> ·
   <a href="#aus-dem-quellcode-bauen">Bauen</a> ·
   <a href="docs/">Dokumentation</a> ·
   <a href="#unterstützen">Unterstützen</a>
@@ -38,7 +40,27 @@
 
 ---
 
-## Funktionen
+## Sprachdiktat
+
+Schreibe E-Mails, Nachrichten, Dokumente oder Prompts mit deiner Stimme, in jeder Windows-Anwendung.
+
+- **Überall**: Tastenkürzel drücken, sprechen, der Text wird an der Cursorposition eingefügt:
+  Browser, Slack, Word, VS Code, ChatGPT...
+- **Zwei Tastenkürzel**: halte `Ctrl+Shift+Space`, während du sprichst, oder drücke
+  `Ctrl+Alt+Space` einmal zum Starten und einmal zum Beenden. `Esc` bricht ab. Beide sind änderbar.
+- **Sofort Text**: Vocailo transkribiert, während du sprichst. Der Text erscheint, sobald du
+  aufhörst, auch nach mehreren Minuten Diktat.
+- **Privat**: die Spracherkennung läuft auf deinem PC. Deine Stimme wird nie ins Internet gesendet,
+  und nichts wird pro Minute berechnet.
+- **Genau**: Whisper kommt auch bei schnellem Sprechen mit, setzt Satzzeichen und versteht rund 100
+  Sprachen, automatisch erkannt, auch gemischt in einem Satz.
+- **Immer bereit**: Vocailo startet mit Windows, minimiert. Abschaltbar.
+- **Lokaler Verlauf**: deine letzten Diktate bleiben auf deinem PC, zum erneuten Kopieren, und
+  werden automatisch gelöscht (standardmäßig nach 3 Tagen).
+
+## Anrufaufnahme
+
+Nimm einen Anruf auf und erhalte ein Transkript, das zeigt, wer was gesagt hat.
 
 - **Eine Spur pro Quelle**: dein Mikrofon und der Ton bestimmter Anwendungen (Discord, Teams, Zoom,
   Browser...) werden getrennt aufgenommen, ohne virtuelles Audiokabel.
@@ -54,9 +76,6 @@
   und umbenennbaren Sprechern.
 - **Engine nach Wahl**: lokal, dein eigener GPU-Server oder eine Cloud-API (Deepgram, ElevenLabs,
   OpenAI) mit deinem eigenen, verschlüsselt gespeicherten Schlüssel.
-- **Diktieren überall**: ein globales Tastenkürzel (halten oder einmal drücken), du sprichst, der
-  Text wird an der Cursorposition eingefügt, in jeder Anwendung. Lokaler Verlauf, automatisch
-  gelöscht (standardmäßig nach 3 Tagen).
 
 ## Installation
 
@@ -73,7 +92,7 @@ Voraussetzungen: Windows 10 (Version 2004) oder Windows 11. Die App aktualisiert
 > Informiere die Teilnehmer vor der Aufnahme: in vielen Ländern ist das gesetzlich vorgeschrieben.
 > Nutze ein Headset, sonst nimmt dein Mikrofon auch die anderen auf.
 
-## So funktioniert es
+## So funktioniert die Anrufaufnahme
 
 ```mermaid
 flowchart LR
@@ -195,13 +214,20 @@ und [`docs/gotchas.md`](docs/gotchas.md).
 
 ## FAQ
 
+### Ist es eine kostenlose Alternative zu Wispr Flow oder der Spracheingabe von Windows?
+
+Ja. Wie mit Wispr Flow diktierst du in jeder Anwendung, aber die Spracherkennung läuft auf deinem
+PC: kostenlos, offline, und deine Stimme wird nie an einen Server gesendet. Anders als die
+Windows-Spracheingabe (Win+H) funktioniert es mit Whisper komplett offline und versteht rund 100
+Sprachen.
+
 ### Ist Vocailo kostenlos?
 
 Ja. Vocailo ist kostenlos und Open Source (AGPL-3.0), ohne Konto, ohne Abo und ohne Nutzungslimit.
 
 ### Funktioniert es offline?
 
-Ja. Transkription und Sprechertrennung laufen mit whisper.cpp und sherpa-onnx auf deinem PC. Ein
+Ja. Diktat, Transkription und Sprechertrennung laufen mit whisper.cpp und sherpa-onnx auf deinem PC. Ein
 Offline-Installer enthält das Modell, nach der Installation wird nichts heruntergeladen.
 
 ### Kann es Anrufe in Discord, Teams, Zoom oder Google Meet aufnehmen?
@@ -216,8 +242,7 @@ Alle Sprachen von Whisper (rund 100), automatisch erkannt, auch in Anrufen mit m
 ### Ist es eine Alternative zu Otter, Fireflies oder Krisp?
 
 Zum Aufnehmen und Transkribieren von Anrufen ja, mit einem Unterschied: alles bleibt auf deinem
-Rechner. Vocailo bietet außerdem Diktieren in jeder Anwendung, wie eine lokale Alternative zu
-Wispr Flow.
+Rechner.
 
 ### Werden meine Daten gesammelt?
 
