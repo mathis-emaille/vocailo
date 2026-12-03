@@ -62,6 +62,8 @@ pub struct Settings {
     pub elevenlabs_price: Option<f64>,
     pub openai_price: Option<f64>,
 
+    /// Lancer l'app à l'ouverture de session Windows (voir `autostart.rs`). Activé par défaut.
+    pub autostart: bool,
     /// Statistiques d'usage (voir `telemetry.rs`). Activé par défaut, désactivable.
     pub telemetry: bool,
     /// Identifiant aléatoire de l'installation, généré au premier lancement. Jamais modifié par l'UI.
@@ -104,6 +106,7 @@ impl Default for Settings {
             deepgram_price: None,
             elevenlabs_price: None,
             openai_price: None,
+            autostart: true,
             telemetry: true,
             install_id: String::new(),
         }

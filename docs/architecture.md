@@ -34,6 +34,18 @@ React (app/src)  --invoke-->  commandes Tauri (lib.rs)  -->  recorder / finalize
 - `user_name` vide par défaut : `l10n::user_name()` le remplace par Moi, Me, Yo ou Ich.
 - Annulation d'un téléchargement de modèle : erreur au code stable `cancelled`, traduite par l'interface.
 
+## Lancement au démarrage de Windows (`autostart.rs`)
+
+- Réglage `autostart`, activé par défaut (aussi pour les réglages existants : champ absent = vrai).
+  Interrupteur en tête du panneau Général des Réglages.
+- Valeur `Vocailo` sous `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` :
+  `"<exe>" --autostart`. Pas de droits administrateur.
+- Écrite ou retirée au lancement et à chaque `save_settings` : suit l'exe s'il change de place,
+  et se rétablit après une mise à jour. Jamais en build de développement (`debug_assertions`).
+- Lancée avec `--autostart`, la fenêtre démarre réduite : pas de zone de notification, la fermer
+  quitte l'app et coupe la dictée.
+- La désinstallation retire la valeur (`src-tauri/installer.nsh`, hook NSIS).
+
 ## Statistiques d'usage (`telemetry.rs`)
 
 - Activées par défaut, désactivables (réglage `telemetry`). Interrupteur dans Réglages, ⓘ qui dit ce qui part.

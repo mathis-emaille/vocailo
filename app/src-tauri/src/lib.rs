@@ -1,6 +1,7 @@
 #[macro_use]
 pub mod l10n;
 pub mod audio;
+pub mod autostart;
 pub mod dictation;
 pub mod finalize;
 pub mod icons;
@@ -99,6 +100,7 @@ fn save_settings(app: AppHandle, state: State<AppState>, mut settings: Settings)
     settings.install_id = state.settings().install_id;
     settings.save(&state.settings_path)?;
     l10n::set(l10n::Lang::parse(&settings.language));
+    autostart::sync(settings.autostart);
     *state.settings.lock().unwrap() = settings;
     dictation::purge(&app);
     dictation::register_shortcuts(&app);
@@ -554,6 +556,14 @@ pub fn run() {
                 .join("Vocailo");
             let settings = Settings::load(&settings_path);
             l10n::set(l10n::Lang::parse(&settings.language));
+            autostart::sync(settings.autostart);
+            // Lancée par Windows à l'ouverture de session : réduite dans la barre des tâches,
+            // les raccourcis de dictée sont déjà actifs.
+            if autostart::launched_at_login() {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.minimize();
+                }
+            }
             let models_dir = app.path().app_data_dir()?.join("models");
             icons::init(app.path().app_data_dir()?.join("icons"));
             native::models::cleanup_partial(&models_dir);

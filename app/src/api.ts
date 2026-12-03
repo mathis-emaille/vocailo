@@ -60,6 +60,7 @@ export interface Settings {
   deepgram_price: number | null;
   elevenlabs_price: number | null;
   openai_price: number | null;
+  autostart: boolean;
   telemetry: boolean;
   install_id: string;
 }

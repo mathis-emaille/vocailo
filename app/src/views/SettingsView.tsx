@@ -161,6 +161,12 @@ export default function SettingsView({ settings, updateSettings, toast, engine }
           </Field>
         </div>
         <div className="mt-4 flex items-center justify-between gap-4 rounded-xl border border-line bg-bg px-4 py-3">
+          <div className="flex items-center gap-1.5 text-sm font-medium">
+            {t("engines.settings.autostart")} <Info>{t("engines.settings.autostartHint")}</Info>
+          </div>
+          <Toggle checked={d.autostart} onChange={(v) => set("autostart", v)} />
+        </div>
+        <div className="mt-3 flex items-center justify-between gap-4 rounded-xl border border-line bg-bg px-4 py-3">
           <div>
             <div className="flex items-center gap-1.5 text-sm font-medium">
               {t("engines.settings.pip")} <Info>{t("engines.settings.pipHint")}</Info>
