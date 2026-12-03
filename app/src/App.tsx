@@ -36,7 +36,7 @@ export interface Jobs {
 
 export default function App() {
   const t = useT();
-  const [view, setView] = useState<View>("record");
+  const [view, setView] = useState<View>("dictation");
   const [settings, setSettings] = useState<Settings | null>(null);
   const [sessions, setSessions] = useState<SessionMeta[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -175,8 +175,8 @@ export default function App() {
   const interrupted = sessions.filter((s) => s.interrupted);
 
   const nav: { id: View; label: string; icon: ReactNode }[] = [
-    { id: "record", label: t("nav.record"), icon: <AudioLines size={18} /> },
     { id: "dictation", label: t("nav.dictation"), icon: <Mic size={18} /> },
+    { id: "record", label: t("nav.record"), icon: <AudioLines size={18} /> },
     { id: "sessions", label: t("nav.sessions"), icon: <Library size={18} /> },
     { id: "settings", label: t("nav.settings"), icon: <SettingsIcon size={18} /> },
   ];

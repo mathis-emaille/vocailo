@@ -8,7 +8,7 @@ React 19, TypeScript, Tailwind 4 (tokens de thème dans `styles.css`), `motion` 
 | Fichier | Rôle |
 |---|---|
 | `main.tsx` | Montage : `ContextMenuProvider`, `TooltipProvider` |
-| `App.tsx` | Coquille : barre de titre, navigation, bandeaux, toasts, écoute des événements, mode PIP |
+| `App.tsx` | Coquille : barre de titre, navigation (Dictée en premier, vue d'accueil), bandeaux, toasts, écoute des événements, mode PIP |
 | `api.ts` | Types et appels aux commandes Rust (source unique côté TS) |
 | `views/RecordView.tsx` | Préparation (sources, micro, applications, 5 sessions récentes au format de l'historique de la Dictée, groupées par jour : un clic ouvre la session dans l'onglet Sessions) et écran d'enregistrement |
 | `views/SessionsView.tsx` | Liste des sessions, détail, lecteur, transcription, renommage des locuteurs |
