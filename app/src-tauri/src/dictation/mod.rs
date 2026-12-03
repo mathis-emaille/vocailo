@@ -77,7 +77,14 @@ struct Active {
     error: Arc<Mutex<Option<String>>>,
     /// Moteur local : empêche l'expiration du modèle de l'écoute à la fin de la transcription.
     hold: Option<native::Hold>,
+    /// Moteur local : transcription au fil de l'eau (`native::Live`). Se termine quand l'écriture
+    /// de l'audio s'arrête. `None` en résultat : annulée ou indisponible.
+    live: Option<JoinHandle<Option<LiveResult>>>,
+    /// Annulation : le thread `live` s'arrête sans transcrire la fin.
+    live_cancel: Arc<AtomicBool>,
 }
+
+type LiveResult = Result<(Vec<crate::transcribe::RawSeg>, native::stats::Timing), String>;
 
 pub struct Dictation {
     pub root: PathBuf,
@@ -313,9 +320,24 @@ fn start(app: &AppHandle, mode: Mode) -> Option<Active> {
     let (ready_tx, ready_rx) = mpsc::channel();
     let started = Instant::now();
 
+    // Moteur local : le modèle ne doit pas expirer pendant l'écoute, et il se charge pendant
+    // que l'utilisateur parle (pas de démarrage à froid à la fin). La parole est transcrite
+    // pendant l'écoute, bloc par bloc.
+    let local = local_settings(&s);
+    let hold = local.as_ref().map(|_| native::hold());
+    let live_cancel = Arc::new(AtomicBool::new(false));
+    let (live_tx, live) = match local {
+        Some(ls) => {
+            let (tx, rx) = mpsc::channel::<Vec<f32>>();
+            let cancel = live_cancel.clone();
+            (Some(tx), Some(std::thread::spawn(move || live_thread(ls, rx, cancel))))
+        }
+        None => (None, None),
+    };
+
     let writer = {
         let (dir, level) = (dir.clone(), level.clone());
-        std::thread::spawn(move || writer_thread(&dir, rx, level))
+        std::thread::spawn(move || writer_thread(&dir, rx, level, live_tx))
     };
     let capture = {
         let (stop, error) = (stop.clone(), error.clone());
@@ -333,6 +355,7 @@ fn start(app: &AppHandle, mode: Mode) -> Option<Active> {
             stop.store(true, Ordering::SeqCst);
             let _ = capture.join();
             let _ = writer.join();
+            live_cancel.store(true, Ordering::SeqCst);
             let _ = std::fs::remove_dir_all(&dir);
             let e = match other {
                 Ok(Err(e)) => e,
@@ -361,14 +384,10 @@ fn start(app: &AppHandle, mode: Mode) -> Option<Active> {
         });
     }
     emit(app, Event { phase: "listening", mode: mode.id(), ..Default::default() });
-    // Moteur local : le modèle ne doit pas expirer pendant l'écoute, et il se charge pendant
-    // que l'utilisateur parle (pas de démarrage à froid à la fin).
-    let hold = local_settings(&s).map(|ls| {
-        let h = native::hold();
+    if let Some(ls) = local_settings(&s) {
         std::thread::spawn(move || native::warm(&ls));
-        h
-    });
-    Some(Active { id, dir, started, mode, target, stop, capture: Some(capture), writer: Some(writer), error, hold })
+    }
+    Some(Active { id, dir, started, mode, target, stop, capture: Some(capture), writer: Some(writer), error, hold, live, live_cancel })
 }
 
 /// Arrête l'écoute. `cancel` : jette l'audio. Sinon transcrit puis colle, en tâche de fond.
@@ -389,6 +408,7 @@ fn finish(app: &AppHandle, mut a: Active, cancel: bool) {
     let capture_err = a.error.lock().unwrap().clone();
 
     if cancel || duration < MIN_AUDIO {
+        a.live_cancel.store(true, Ordering::SeqCst);
         let _ = std::fs::remove_dir_all(&a.dir);
         emit(app, Event { phase: if cancel { "cancelled" } else { "empty" }, mode: a.mode.id(), ..Default::default() });
         hide_later(app, 900);
@@ -409,7 +429,9 @@ fn finish(app: &AppHandle, mut a: Active, cancel: bool) {
 
     let app = app.clone();
     std::thread::spawn(move || {
-        let res = transcribe_entry(&app, &a.dir, &mut entry);
+        let t0 = Instant::now();
+        let live = a.live.take().and_then(|h| h.join().ok().flatten()).map(|r| (r, t0));
+        let res = transcribe_entry(&app, &a.dir, &mut entry, live);
         drop(a.hold.take()); // relance le délai d'expiration
         app.state::<Dictation>().busy.lock().unwrap().remove(&a.id);
         match res {
@@ -440,13 +462,34 @@ fn finish(app: &AppHandle, mut a: Active, cancel: bool) {
 }
 
 /// Transcrit l'audio d'une entrée et enregistre le résultat. Renvoie le texte.
-fn transcribe_entry(app: &AppHandle, dir: &Path, entry: &mut Entry) -> Result<String, String> {
+/// `live` : résultat de la transcription faite pendant l'écoute, et l'instant de fin de l'écoute.
+/// En échec, l'audio enregistré est transcrit d'un bloc.
+fn transcribe_entry(app: &AppHandle, dir: &Path, entry: &mut Entry, live: Option<(LiveResult, Instant)>) -> Result<String, String> {
     let s = app.state::<AppState>().settings();
-    let audio = history::read_audio(dir);
-    if entry.duration_s <= 0.0 {
-        entry.duration_s = audio.len() as f64 / SR as f64;
-    }
-    let res = run_engine(&s, dir, &audio);
+    let live = match live {
+        Some((Ok((segs, t)), t0)) => {
+            native::stats::record_run(native::stats::Kind::Dictation, &t, Some(t0.elapsed().as_millis() as u64));
+            if entry.duration_s <= 0.0 {
+                entry.duration_s = t.audio_s;
+            }
+            Some(segs)
+        }
+        Some((Err(e), _)) => {
+            eprintln!("dictée au fil de l'eau : {e}, reprise depuis l'audio enregistré");
+            None
+        }
+        None => None,
+    };
+    let res = match live {
+        Some(segs) => Ok(segs),
+        None => {
+            let audio = history::read_audio(dir);
+            if entry.duration_s <= 0.0 {
+                entry.duration_s = audio.len() as f64 / SR as f64;
+            }
+            run_engine(&s, dir, &audio)
+        }
+    };
     match res {
         Ok(segs) => {
             let text = join(segs.iter().map(|r| r.text.as_str()));
@@ -513,7 +556,7 @@ pub fn retry(app: &AppHandle, id: &str) -> Result<Entry, String> {
     entry.status = Status::Transcribing;
     let _ = entry.save(&dir);
     history_changed(app);
-    let res = transcribe_entry(app, &dir, &mut entry);
+    let res = transcribe_entry(app, &dir, &mut entry, None);
     d.busy.lock().unwrap().remove(id);
     if matches!(res, Ok(ref t) if t.is_empty()) {
         entry.status = Status::Failed;
@@ -526,8 +569,37 @@ pub fn retry(app: &AppHandle, id: &str) -> Result<Entry, String> {
 
 // ------------------------------------------------------------------ écriture audio
 
+/// Transcrit l'audio reçu pendant l'écoute (`native::Live`). L'audio arrive par le canal jusqu'à
+/// la fin de l'écriture. Une erreur arrête ce suivi : la fin de dictée reprendra depuis le disque.
+fn live_thread(s: crate::settings::Settings, rx: mpsc::Receiver<Vec<f32>>, cancel: Arc<AtomicBool>) -> Option<LiveResult> {
+    let mut live = match native::Live::new(&s) {
+        Ok(l) => Some(l),
+        Err(e) => return Some(Err(e)),
+    };
+    let mut failed = None;
+    for pcm in rx {
+        if cancel.load(Ordering::SeqCst) {
+            return None;
+        }
+        if let Some(l) = live.as_mut() {
+            if let Err(e) = l.push(&pcm) {
+                failed = Some(e);
+                live = None;
+            }
+        }
+    }
+    if cancel.load(Ordering::SeqCst) {
+        return None;
+    }
+    match (live, failed) {
+        (Some(l), _) => Some(l.finish()),
+        (None, e) => Some(Err(e.unwrap_or_default())),
+    }
+}
+
 /// Reçoit l'audio du micro (48 kHz), le ramène à 16 kHz et l'écrit en tranches de 5 s.
-fn writer_thread(dir: &Path, rx: mpsc::Receiver<Chunk>, level: Arc<AtomicU32>) -> Result<(), String> {
+/// `live` reçoit le même audio, tel qu'il est relu du disque (16 bits).
+fn writer_thread(dir: &Path, rx: mpsc::Receiver<Chunk>, level: Arc<AtomicU32>, live: Option<Sender<Vec<f32>>>) -> Result<(), String> {
     let spec = hound::WavSpec { channels: 1, sample_rate: SR as u32, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
     let ratio = (audio::SAMPLE_RATE as u64 / SR) as usize;
     let per_part = SR * PART_SECONDS;
@@ -541,6 +613,7 @@ fn writer_thread(dir: &Path, rx: mpsc::Receiver<Chunk>, level: Arc<AtomicU32>) -
 
     for chunk in rx {
         let mut peak = 0f32;
+        let mut out = Vec::with_capacity(chunk.samples.len() / ratio + 1);
         for &x in &chunk.samples {
             peak = peak.max(x.abs());
             acc += x;
@@ -551,7 +624,9 @@ fn writer_thread(dir: &Path, rx: mpsc::Receiver<Chunk>, level: Arc<AtomicU32>) -
             let v = (acc / ratio as f32).clamp(-1.0, 1.0);
             acc = 0.0;
             acc_n = 0;
-            w.write_sample((v * 32767.0) as i16).map_err(|e| e.to_string())?;
+            let q = (v * 32767.0) as i16;
+            w.write_sample(q).map_err(|e| e.to_string())?;
+            out.push(q as f32 / 32768.0);
             in_part += 1;
             if in_part >= per_part {
                 // Tranche pleine : fermée proprement, la suivante commence.
@@ -561,6 +636,9 @@ fn writer_thread(dir: &Path, rx: mpsc::Receiver<Chunk>, level: Arc<AtomicU32>) -
                 in_part = 0;
                 last_flush = Instant::now();
             }
+        }
+        if let Some(tx) = &live {
+            let _ = tx.send(out);
         }
         level.fetch_max(peak.min(1.0).to_bits(), Ordering::Relaxed);
         if last_flush.elapsed() >= Duration::from_secs(1) {

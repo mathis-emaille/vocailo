@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, Once, OnceLock};
 use std::time::{Duration, Instant};
-use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
+use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState};
 
 const SR: f64 = chunks::SR as f64;
 const PAD: f64 = 0.2;
@@ -223,13 +223,7 @@ struct Region {
 
 /// Transcrit un fichier (appel bloquant : à exécuter hors du runtime async).
 pub fn transcribe(s: &Settings, file: &Path, diarize: bool, speakers: Option<u32>, progress: Progress) -> Result<(Vec<RawSeg>, Timing), String> {
-    let m = resolve_model(s);
-    if !models::installed(m) {
-        return Err({
-            let l = m.label();
-            tr!("Le modèle « {l} » n'est pas téléchargé (Réglages, Transcription locale).", "The \"{l}\" model is not downloaded (Settings, Local transcription).", "El modelo \"{l}\" no está descargado (Ajustes, Transcripción local).", "Das Modell \"{l}\" ist nicht heruntergeladen (Einstellungen, Lokale Transkription).")
-        });
-    }
+    installed_model(s)?;
     progress(0.02, &tr!("décodage audio", "decoding audio", "decodificando audio", "Audio dekodieren"));
     let t0 = Instant::now();
     let audio = chunks::decode_mono_16k(file)?;
@@ -239,16 +233,20 @@ pub fn transcribe(s: &Settings, file: &Path, diarize: bool, speakers: Option<u32
     Ok((segs, timing))
 }
 
+/// Modèle local choisi, s'il est téléchargé.
+fn installed_model(s: &Settings) -> Result<&'static ModelInfo, String> {
+    let m = resolve_model(s);
+    if !models::installed(m) {
+        let l = m.label();
+        return Err(tr!("Le modèle « {l} » n'est pas téléchargé (Réglages, Transcription locale).", "The \"{l}\" model is not downloaded (Settings, Local transcription).", "El modelo \"{l}\" no está descargado (Ajustes, Transcripción local).", "Das Modell \"{l}\" ist nicht heruntergeladen (Einstellungen, Lokale Transkription)."));
+    }
+    Ok(m)
+}
+
 /// Transcrit de l'audio mono 16 kHz déjà en mémoire (dictée, fichiers décodés).
 /// Renvoie aussi les temps mesurés : le chargement du modèle est compté à part.
 pub fn transcribe_pcm(s: &Settings, audio: &[f32], diarize: bool, speakers: Option<u32>, progress: Progress) -> Result<(Vec<RawSeg>, Timing), String> {
-    let m = resolve_model(s);
-    if !models::installed(m) {
-        return Err({
-            let l = m.label();
-            tr!("Le modèle « {l} » n'est pas téléchargé (Réglages, Transcription locale).", "The \"{l}\" model is not downloaded (Settings, Local transcription).", "El modelo \"{l}\" no está descargado (Ajustes, Transcripción local).", "Das Modell \"{l}\" ist nicht heruntergeladen (Einstellungen, Lokale Transkription).")
-        });
-    }
+    let m = installed_model(s)?;
     let duration = audio.len() as f64 / SR;
     let mut timing = Timing { model: m.id, gpu: s.local_use_gpu && hardware().gpu_usable(), audio_s: duration, ..Default::default() };
 
@@ -273,25 +271,49 @@ pub fn transcribe_pcm(s: &Settings, audio: &[f32], diarize: bool, speakers: Opti
     }
 
     progress(0.36, &tr!("chargement du modèle", "loading model", "cargando modelo", "Modell laden"));
+    let blocks = pack(&regions, audio);
+    let mut out = Vec::new();
+    let mut lang_votes: Vec<(String, f64)> = Vec::new();
+    let total: f64 = regions.iter().map(|r| r.end - r.start).sum();
+    let mut done = 0.0;
+    decode(s, m, &blocks, &mut None, &mut lang_votes, &mut out, &mut timing, &mut |speech| {
+        done += speech;
+        progress(0.4 + 0.6 * (done / total) as f32, &tr!("transcription", "transcribing", "transcribiendo", "Transkription"));
+    })?;
+    out.sort_by(|a, b| a.start.total_cmp(&b.start));
+    timing.speech_s = total;
+    timing.words = out.iter().map(|r| stats::count_words(&r.text)).sum();
+    Ok((out, timing))
+}
+
+/// État Whisper gardé d'un appel de `decode` à l'autre, avec le modèle (fichier, GPU) qui l'a créé.
+type KeptState = Option<(PathBuf, bool, WhisperState)>;
+
+/// Passe Whisper sur des blocs, dans l'ordre. `state`, `lang_votes` (langues détectées) et `out`
+/// sont prolongés d'un appel à l'autre : la dictée au fil de l'eau (`Live`) transcrit ses blocs en
+/// plusieurs fois avec le même résultat qu'en une seule. L'état compte : il porte le générateur
+/// aléatoire des nouvelles tentatives à température plus haute, un état neuf change le texte.
+/// `on_block` reçoit la parole de chaque bloc.
+#[allow(clippy::too_many_arguments)]
+fn decode(s: &Settings, m: &'static ModelInfo, blocks: &[Block], state: &mut KeptState, lang_votes: &mut Vec<(String, f64)>, out: &mut Vec<RawSeg>, timing: &mut Timing, on_block: &mut dyn FnMut(f64)) -> Result<(), String> {
     let mut guard = ENGINE.lock().unwrap();
-    timing.load_ms = ensure(&mut guard, s, m)?;
+    if let Some(ms) = ensure(&mut guard, s, m)? {
+        timing.load_ms = Some(timing.load_ms.unwrap_or(0) + ms);
+    }
     *LAST_USED.lock().unwrap() = None; // en cours d'usage : pas d'expiration
     let _touch = Touch; // relance le délai en sortie, même sur erreur
     let loaded = guard.as_ref().unwrap();
     timing.gpu = loaded.gpu;
     // Chrono lancé une fois le modèle chargé : le chargement n'est pas du temps de transcription.
     let t_whisper = Instant::now();
-    let mut state = loaded.ctx.create_state().map_err(|e| format!("Whisper : {e}"))?;
+    if !matches!(state, Some((f, g, _)) if *f == loaded.file && *g == loaded.gpu) {
+        *state = Some((loaded.file.clone(), loaded.gpu, loaded.ctx.create_state().map_err(|e| format!("Whisper : {e}"))?));
+    }
+    let state = &mut state.as_mut().unwrap().2;
     let threads = hardware().threads.clamp(1, 8) as i32;
-
-    let blocks = pack(&regions, audio);
     let eot = loaded.ctx.token_eot();
-    let mut out = Vec::new();
-    let mut lang_votes: Vec<(String, f64)> = Vec::new();
-    let total: f64 = regions.iter().map(|r| r.end - r.start).sum();
-    let mut done = 0.0;
 
-    for blk in &blocks {
+    for blk in blocks {
         let speech: f64 = blk.pieces.iter().map(|p| p.len).sum();
         // Peu de parole : détection de langue peu fiable, on garde la langue dominante.
         let dominant = dominant_lang(&lang_votes);
@@ -374,21 +396,113 @@ pub fn transcribe_pcm(s: &Settings, audio: &[f32], diarize: bool, speakers: Opti
                         c.bytes.extend_from_slice(bytes);
                     }
                     _ => {
-                        flush(cur.take(), &mut out);
+                        flush(cur.take(), out);
                         cur = Some(Cur { speaker: speaker.clone(), start: at, end: at, unsure, bytes: bytes.to_vec() });
                     }
                 }
             }
         }
-        flush(cur, &mut out);
-        done += speech;
-        progress(0.4 + 0.6 * (done / total) as f32, &tr!("transcription", "transcribing", "transcribiendo", "Transkription"));
+        flush(cur, out);
+        on_block(speech);
     }
-    out.sort_by(|a, b| a.start.total_cmp(&b.start));
-    timing.stages.whisper_ms = t_whisper.elapsed().as_millis() as u64;
-    timing.speech_s = total;
-    timing.words = out.iter().map(|r| stats::count_words(&r.text)).sum();
-    Ok((out, timing))
+    timing.stages.whisper_ms += t_whisper.elapsed().as_millis() as u64;
+    Ok(())
+}
+
+/// Transcription au fil de l'eau, pour la dictée : l'audio arrive pendant que l'utilisateur
+/// parle, et chaque bloc est transcrit dès que la suite ne peut plus le changer. Le résultat est
+/// celui de `transcribe_pcm` sur l'audio complet (sans diarisation) : même détection de parole,
+/// mêmes blocs, même choix de langue, mêmes réglages Whisper. À la fin, il ne reste que le
+/// dernier bloc (28 s de parole au plus) à transcrire.
+///
+/// Pourquoi les blocs déjà formés ne bougent plus : un nouveau tour de parole ne peut que
+/// prolonger le dernier tour fusionné (`merge`), qui est dans le dernier bloc. Les blocs
+/// précédents sont donc ceux que `pack` produirait sur l'audio complet.
+pub struct Live {
+    s: Settings,
+    m: &'static ModelInfo,
+    vad: sherpa_rs::silero_vad::SileroVad,
+    /// Tout l'audio reçu, depuis le début.
+    audio: Vec<f32>,
+    /// Échantillons déjà passés à la VAD.
+    fed: usize,
+    /// Tours de parole bruts (VAD) pas encore transcrits.
+    regions: Vec<Region>,
+    state: KeptState,
+    lang_votes: Vec<(String, f64)>,
+    out: Vec<RawSeg>,
+    timing: Timing,
+}
+
+impl Live {
+    pub fn new(s: &Settings) -> Result<Self, String> {
+        let m = installed_model(s)?;
+        let timing = Timing { model: m.id, gpu: s.local_use_gpu && hardware().gpu_usable(), ..Default::default() };
+        Ok(Self { s: s.clone(), m, vad: new_vad()?, audio: Vec::new(), fed: 0, regions: Vec::new(), state: None, lang_votes: Vec::new(), out: Vec::new(), timing })
+    }
+
+    /// Ajoute de l'audio mono 16 kHz. Transcrit les blocs devenus définitifs (bloquant).
+    pub fn push(&mut self, pcm: &[f32]) -> Result<(), String> {
+        self.audio.extend_from_slice(pcm);
+        let t = Instant::now();
+        let mut found = false;
+        while self.fed + VAD_WINDOW <= self.audio.len() {
+            self.vad.accept_waveform(self.audio[self.fed..self.fed + VAD_WINDOW].to_vec());
+            self.fed += VAD_WINDOW;
+            found |= drain_vad(&mut self.vad, &mut self.regions);
+        }
+        self.timing.stages.regions_ms += t.elapsed().as_millis() as u64;
+        if found {
+            self.commit(false)?;
+        }
+        Ok(())
+    }
+
+    /// Transcrit les blocs complets, ou tout ce qui reste si `last`.
+    fn commit(&mut self, last: bool) -> Result<(), String> {
+        let blocks = take_final(&mut self.regions, &self.audio, last);
+        if blocks.is_empty() {
+            return Ok(());
+        }
+        let mut speech = 0.0;
+        decode(&self.s, self.m, &blocks, &mut self.state, &mut self.lang_votes, &mut self.out, &mut self.timing, &mut |sp| speech += sp)?;
+        self.timing.speech_s += speech;
+        Ok(())
+    }
+
+    /// Fin de l'audio : transcrit le reste et renvoie le tout.
+    pub fn finish(mut self) -> Result<(Vec<RawSeg>, Timing), String> {
+        let t = Instant::now();
+        if self.fed < self.audio.len() {
+            self.vad.accept_waveform(self.audio[self.fed..].to_vec());
+            self.fed = self.audio.len();
+        }
+        self.vad.flush();
+        drain_vad(&mut self.vad, &mut self.regions);
+        self.timing.stages.regions_ms += t.elapsed().as_millis() as u64;
+        self.commit(true)?;
+        let mut out = self.out;
+        out.sort_by(|a, b| a.start.total_cmp(&b.start));
+        let mut timing = self.timing;
+        timing.audio_s = self.audio.len() as f64 / SR;
+        timing.words = out.iter().map(|r| stats::count_words(&r.text)).sum();
+        Ok((out, timing))
+    }
+}
+
+/// Blocs définitifs parmi les tours bruts `regions` (tous si `last`), retirés de `regions`.
+/// Le dernier bloc peut encore grandir : ses tours restent en attente.
+fn take_final(regions: &mut Vec<Region>, audio: &[f32], last: bool) -> Vec<Block> {
+    let merged = merge(regions.clone(), audio.len() as f64 / SR);
+    let mut blocks = pack(&merged, audio);
+    if last {
+        regions.clear();
+        return blocks;
+    }
+    let Some(open) = blocks.pop() else { return blocks };
+    let next = open.pieces[0].start;
+    regions.retain(|r| (r.start - PAD).max(0.0) >= next - 1e-6);
+    blocks
 }
 
 /// Passe de chauffe sur les 5 premières secondes de `audio`, avec la même stratégie de décodage
@@ -569,7 +683,10 @@ fn is_hallucination(t: &str) -> bool {
 
 // ------------------------------------------------------------------ découpage
 
-fn vad_regions(audio: &[f32]) -> Result<Vec<Region>, String> {
+/// Fenêtre d'analyse de Silero VAD (échantillons).
+const VAD_WINDOW: usize = 512;
+
+fn new_vad() -> Result<sherpa_rs::silero_vad::SileroVad, String> {
     use sherpa_rs::silero_vad::{SileroVad, SileroVadConfig};
     let cfg = SileroVadConfig {
         model: models::bundled(VAD_MODEL)?.to_string_lossy().into_owned(),
@@ -578,27 +695,36 @@ fn vad_regions(audio: &[f32]) -> Result<Vec<Region>, String> {
         max_speech_duration: 25.0,
         threshold: 0.5,
         sample_rate: chunks::SR,
-        window_size: 512,
+        window_size: VAD_WINDOW as i32,
         provider: None,
         num_threads: Some(1),
         debug: false,
     };
-    let mut vad = SileroVad::new(cfg, 60.0).map_err(|e| format!("VAD : {e}"))?;
+    SileroVad::new(cfg, 60.0).map_err(|e| format!("VAD : {e}"))
+}
+
+/// Ajoute à `out` les tours de parole terminés. Renvoie vrai s'il y en avait.
+fn drain_vad(vad: &mut sherpa_rs::silero_vad::SileroVad, out: &mut Vec<Region>) -> bool {
+    let mut any = false;
+    while !vad.is_empty() {
+        let seg = vad.front();
+        let start = seg.start as f64 / SR;
+        out.push(Region { start, end: start + seg.samples.len() as f64 / SR, speaker: None });
+        vad.pop();
+        any = true;
+    }
+    any
+}
+
+fn vad_regions(audio: &[f32]) -> Result<Vec<Region>, String> {
+    let mut vad = new_vad()?;
     let mut out = Vec::new();
-    let mut drain = |vad: &mut SileroVad| {
-        while !vad.is_empty() {
-            let seg = vad.front();
-            let start = seg.start as f64 / SR;
-            out.push(Region { start, end: start + seg.samples.len() as f64 / SR, speaker: None });
-            vad.pop();
-        }
-    };
-    for w in audio.chunks(512) {
+    for w in audio.chunks(VAD_WINDOW) {
         vad.accept_waveform(w.to_vec());
-        drain(&mut vad);
+        drain_vad(&mut vad, &mut out);
     }
     vad.flush();
-    drain(&mut vad);
+    drain_vad(&mut vad, &mut out);
     Ok(out)
 }
 
@@ -710,5 +836,37 @@ mod tests {
     fn dominant_language_is_weighted() {
         let v = vec![("fr".to_string(), 10.0), ("en".to_string(), 4.0), ("en".to_string(), 5.0)];
         assert_eq!(dominant_lang(&v).as_deref(), Some("fr"));
+    }
+
+    #[test]
+    fn live_blocks_match_whole_audio() {
+        // Tours de parole variés : courts, longs, rapprochés (fusionnés) ou séparés.
+        let mut raw = Vec::new();
+        let mut t = 0.3;
+        let mut seed = 7u32;
+        for _ in 0..60 {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            let len = 0.3 + (seed >> 16) as f64 % 120.0 / 10.0;
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            let gap = 0.5 + (seed >> 16) as f64 % 25.0 / 10.0;
+            raw.push(Region { start: t, end: t + len, speaker: None });
+            t += len + gap;
+        }
+        let total = t + 1.0;
+        let audio = vec![0.0f32; (SR * total) as usize];
+        let sig = |b: &Block| b.pieces.iter().map(|p| ((p.start * 1000.0).round() as i64, (p.len * 1000.0).round() as i64)).collect::<Vec<_>>();
+        let whole: Vec<_> = pack(&merge(raw.clone(), total), &audio).iter().map(sig).collect();
+
+        // La VAD rend un tour 0,5 s après sa fin : l'audio reçu s'arrête là.
+        let mut pending = Vec::new();
+        let mut live = Vec::new();
+        for r in &raw {
+            pending.push(r.clone());
+            let now = ((r.end + 0.5) * SR) as usize;
+            live.extend(take_final(&mut pending, &audio[..now.min(audio.len())], false).iter().map(sig));
+        }
+        live.extend(take_final(&mut pending, &audio, true).iter().map(sig));
+        assert!(whole.len() > 3);
+        assert_eq!(live, whole);
     }
 }

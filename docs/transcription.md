@@ -62,6 +62,24 @@ Réglages Whisper (whisper-rs, whisper.cpp) :
   La langue de l'interface n'intervient jamais dans la transcription.
 - Filtre d'hallucinations (« Sous-titres réalisés par... ») dans `is_hallucination`.
 
+### Au fil de l'eau (`native::Live`, dictée)
+
+L'audio est poussé pendant l'écoute (`push`). Chaque bloc est transcrit dès qu'il est définitif ;
+`finish` transcrit le reste. Attente à la fin : un bloc au plus (28 s de parole), quelle que soit la
+durée de la dictée.
+
+- Résultat identique à `transcribe_pcm` sur l'audio complet : même VAD (fenêtres de 512 depuis le
+  début), mêmes `merge` et `pack`, mêmes votes de langue entre blocs, mêmes réglages Whisper. Rien
+  n'est raccourci pour aller plus vite.
+- Piège : `decode` garde **le même `WhisperState`** d'un appel à l'autre. L'état porte le générateur
+  aléatoire des nouvelles tentatives à température plus haute : un état neuf par bloc change
+  quelques mots (vu sur une dictée de 70 s : « je ne sais » devenu « je sais »).
+- Mesuré (Large v3 Turbo, RTX, dictées de 65 à 70 s) : texte identique, attente à la fin de 4 à
+  4,7 s ramenée à 1,6 à 2,5 s.
+- Bloc définitif (`take_final`) : tous sauf le dernier. Un nouveau tour ne peut que prolonger le
+  dernier tour fusionné, donc seul le dernier bloc peut changer. Test : `live_blocks_match_whole_audio`.
+- Une dictée de moins de 28 s de parole ne gagne rien : elle tient en un bloc, transcrit à la fin.
+
 ### Modèles (`native/models.rs`)
 
 | Modèle | Taille | Choisi quand |
@@ -131,6 +149,12 @@ Commandes : `model_stats` (résumé par modèle), `clear_stats`, `benchmark_mode
 
 ```
 cargo run --release --features gpu --example native_smoke -- %APPDATA%\com.vocailo.app\models <piste.mp3> [diarize]
+```
+
+Dictée au fil de l'eau comparée à la transcription d'un bloc (texte identique, attente à la fin) :
+
+```
+cargo run --release --features gpu --example native_live -- %APPDATA%\com.vocailo.app\models %APPDATA%\com.vocailo.app\dictation\<id> [modèle]
 ```
 
 Repère de performance (piste de 23 s) : environ 37 s sur CPU (Turbo), 8 s sur RTX 3080 (Large v3).

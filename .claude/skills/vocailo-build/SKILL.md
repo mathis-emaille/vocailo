@@ -23,6 +23,7 @@ et SDK Vulkan). Depuis `src-tauri` : `node ..\scripts\vsenv.mjs <commande>`.
 | Rust | `cargo check`, `cargo test --lib` (dans `src-tauri`) |
 | Capture audio | `cargo run --example probe -- <dossier> 4` |
 | Transcription locale | `node ..\scripts\vsenv.mjs cargo run --release --features gpu --example native_smoke -- %APPDATA%\com.vocailo.app\models <piste.mp3> diarize` |
+| Dictée au fil de l'eau | `node ..\scripts\vsenv.mjs cargo run --release --features gpu --example native_live -- %APPDATA%\com.vocailo.app\models %APPDATA%\com.vocailo.app\dictation\<id> [modèle]` |
 
 Un enregistrement réel pour tester : un dossier de `%USERPROFILE%\Documents\Vocailo\` (`mic1.mp3`, `app2.mp3`).
 

@@ -29,9 +29,14 @@ reste juste même si l'ouverture du micro prend 100 à 300 ms.
    choisi dans les réglages d'enregistrement).
 2. Écriture : 48 kHz ramené à 16 kHz (moyenne de 3 échantillons), tranches `part-NNN.wav` de 5 s
    (`PART_SECONDS`), en-tête mis à jour chaque seconde. Un plantage fait perdre au plus 1 s.
+   Moteur local : le même audio (relu en 16 bits, comme sur disque) part aussi vers `live_thread`,
+   qui transcrit pendant l'écoute avec `native::Live` (voir `docs/transcription.md`). Chaque bloc de
+   28 s de parole est transcrit dès qu'il est complet.
 3. Fin : moins de 0,4 s = ignoré. Sinon transcription par le moteur `dictation_engine` :
-   - `local` : `native::transcribe_pcm` (VAD puis Whisper, sans diarisation), avec
-     `dictation_local_model` s'il est défini, sinon le modèle des appels (`local_model`) ;
+   - `local` : `live_thread` transcrit le dernier bloc et rend le texte. Il ne reste donc qu'un bloc
+     à attendre. En cas d'erreur, repli sur `native::transcribe_pcm` sur l'audio relu du disque. Modèle :
+     `dictation_local_model` s'il est défini, sinon le modèle des appels (`local_model`). Annulation :
+     `live_cancel`, le thread s'arrête sans transcrire la fin ;
    - moteur externe (serveur, Deepgram, ElevenLabs, OpenAI) : l'audio est encodé en
      `audio.mp3` 64 kbps dans le dossier de l'entrée (`finalize::write_mp3`), puis envoyé par
      `transcribe::transcribe_dictation`. Modèle : celui réglé pour ce moteur. Moteur déconnecté :
