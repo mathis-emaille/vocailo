@@ -1,6 +1,7 @@
 // Prépare une version : met le numéro partout, commite, crée le tag annoté et pousse.
 // Le push du tag déclenche la CI (.github/workflows/release.yml), approuvée ici, qui compile, signe et publie.
-// Usage (depuis app/) : npm run release -- 0.2.0 [--notes "Texte"]
+// Usage (depuis app/) : npm run release -- 0.2.0 [--notes "Texte" | --notes-file notes.md]
+// Depuis WSL, préférer --notes-file : cmd.exe coupe --notes au premier espace.
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { approveRelease } from "./approve-release.mjs";
@@ -8,9 +9,10 @@ import { approveRelease } from "./approve-release.mjs";
 const args = process.argv.slice(2);
 const version = args.find((a) => /^\d+\.\d+\.\d+$/.test(a));
 const ni = args.indexOf("--notes");
-const notes = ni >= 0 ? args[ni + 1] : `Vocailo ${version}`;
+const nf = args.indexOf("--notes-file");
+const notes = nf >= 0 ? readFileSync(args[nf + 1], "utf8").trim() : ni >= 0 ? args[ni + 1] : `Vocailo ${version}`;
 if (!version) {
-  console.error('Usage : npm run release -- <x.y.z> [--notes "..."]');
+  console.error('Usage : npm run release -- <x.y.z> [--notes "..." | --notes-file notes.md]');
   process.exit(1);
 }
 const git = (...a) => execFileSync("git", a, { stdio: "inherit" });

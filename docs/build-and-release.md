@@ -36,9 +36,10 @@
 
 Deux temps : la version se prépare en local, la CI compile et publie.
 
-1. `npm run release -- x.y.z [--notes "..."]` (`scripts/release.mjs`, depuis `main`, dépôt propre) :
-   met la version dans `package.json`, `tauri.conf.json`, `Cargo.toml`, `Cargo.lock`, commite
-   `Chore: release vx.y.z`, crée le tag annoté `vx.y.z` (son message = les notes) et pousse.
+1. `npm run release -- x.y.z [--notes "..." | --notes-file notes.md]` (`scripts/release.mjs`, depuis
+   `main`, dépôt propre) : met la version dans `package.json`, `tauri.conf.json`, `Cargo.toml`, `Cargo.lock`, commite
+   `Chore: release vx.y.z`, crée le tag annoté `vx.y.z` (son message = les notes) et pousse. Les notes
+   deviennent la page de la release GitHub (Markdown, même plan que les versions précédentes).
 2. Le tag déclenche `.github/workflows/release.yml` (runner `windows-latest`). Le job attend
    l'approbation de l'environnement `release` : `release.mjs` la donne aussitôt avec le compte `gh`
    connecté (`scripts/approve-release.mjs`, utilisable seul : `node scripts/approve-release.mjs vx.y.z`).

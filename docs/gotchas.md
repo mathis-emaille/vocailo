@@ -71,3 +71,9 @@ Sous Windows, le plugin updater lance l'installeur NSIS puis quitte l'app. Si la
 ## CI : `link.exe` de Git au lieu de MSVC
 
 Sur le runner `windows-latest`, `C:\Program Files\Git\usr\bin\link.exe` (outil coreutils) passe devant le `link.exe` de MSVC, même après `vcvars64.bat`. rustc échoue avec `/usr/bin/link: extra operand`. Le workflow supprime ce fichier avant le build.
+
+## Release : notes coupées par cmd.exe
+
+`cmd.exe /c "... --notes \"Texte avec espaces\""` depuis WSL ne transmet que le premier mot (avec son
+guillemet) : la v0.3.0 est sortie avec `"Dictation` comme notes. Passer par `--notes-file`. Page déjà
+publiée : `gh release edit vx.y.z --notes-file notes.md`.
