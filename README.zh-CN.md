@@ -14,10 +14,10 @@
 </p>
 
 <p align="center">
-  <b>适用于 Windows 的免费离线语音听写工具。</b><br>
+  <b>适用于 Windows 的免费语音听写工具，100% 本地运行。</b><br>
   按下快捷键，开口说话，文字就会出现在光标所在位置，适用于任何应用。
-  语音识别由 Whisper 在你的电脑上运行：你的声音永远不会离开你的电脑。<br>
-  还能录制通话（Discord、Teams、Zoom、Google Meet）并按说话人转录。无需订阅，无需账号。
+  语音识别由 Whisper 完全在你的电脑上运行，离线也能用：你的声音永远不会离开你的电脑。<br>
+  还能录制通话（Discord、Teams、Zoom、Google Meet）并按说话人转录，同样在本地完成。无需订阅，无需账号。
 </p>
 
 <p align="center">
@@ -61,7 +61,9 @@
 - **防崩溃**：音频持续写入磁盘。崩溃后可恢复录音。
 - **跟随应用**：被录制的应用关闭后重新打开，录制会自动继续。
 - **输出简单**：一个 `mix.mp3`、每条音轨一个 MP3，以及带时间戳、说话人可重命名的 `transcript.md`。
-- **引擎可选**：本地、你自己的 GPU 服务器，或云端 API（Deepgram、ElevenLabs、OpenAI），使用你自己的密钥并加密保存。
+- **引擎可选**：本地或云端 API（Deepgram、ElevenLabs、OpenAI），使用你自己的密钥并加密保存。
+
+会话保存在 `Documents\Vocailo\<日期>\`（文件夹可修改）。
 
 ## 安装
 
@@ -78,36 +80,16 @@
 > 录音前请告知参与者：许多国家的法律要求这样做。
 > 请使用耳机，否则麦克风也会录到对方的声音。
 
-## 通话录音的工作原理
-
-```mermaid
-flowchart LR
-  A[麦克风] --> R[录音器<br>持续写入 WAV]
-  B[应用] --> R
-  R --> M[每轨 MP3 + mix.mp3]
-  M --> T{引擎}
-  T --> L[本地<br>whisper.cpp + 说话人分离]
-  T --> S[自有服务器]
-  T --> C[云端 API]
-  L & S & C --> MD[transcript.md]
-```
-
-1. **采集**：在 Windows 上，WASAPI 的 *process loopback* 只采集某个进程及其子进程的声音。备选方案：采集全部系统声音。
-2. **写入**：48 kHz 单声道 WAV，文件头每秒更新。各音轨保持对齐，静音部分会被填充。
-3. **收尾**：停止后，每条音轨和一个混音被编码为 MP3。
-4. **转录**：语音检测、说话人分离、Whisper，然后将所有音轨按时间顺序合并到 `transcript.md`。
-
-会话保存在 `Documents\Vocailo\<日期>\`（文件夹可修改）。
-
 ## 转录引擎
 
 | 引擎 | 计算位置 | 说话人分离 | 费用 |
 |---|---|---|---|
 | **本机**（默认） | 你的电脑 | pyannote 3.0 + WeSpeaker | 免费 |
-| 远程服务器 | 你的 GPU 服务器（NVIDIA 或 AMD） | pyannote 3.1 | 免费 |
 | Deepgram | 云端 | 原生 | 你的 API 密钥 |
 | ElevenLabs | 云端 | 原生 | 你的 API 密钥 |
 | OpenAI | 云端 | 原生 | 你的 API 密钥（每轨最大 25 MB） |
+
+实验功能：转录也可以在你自己的 GPU 服务器上运行（[部署说明](transcriber/README.md)，英文）。
 
 ### 本机
 
@@ -119,43 +101,6 @@ flowchart LR
 | 3 至 6 GB 独立显卡 | Large v3（压缩版） | 1 GB |
 | 集成显卡、小显卡，或 8 线程以上 CPU | Large v3 Turbo | 547 MB |
 | 低配 CPU | Small | 181 MB |
-
-### 远程服务器（可选）
-
-如需将转录交给带 GPU 的机器，[`transcriber/`](transcriber/) 文件夹提供了一个受令牌保护的 Python 服务（FastAPI、Whisper large-v3、pyannote 3.1）。
-
-1. 在 [Hugging Face](https://huggingface.co/settings/tokens) 创建只读令牌，并接受 [speaker-diarization-3.1](https://huggingface.co/pyannote/speaker-diarization-3.1) 和 [segmentation-3.0](https://huggingface.co/pyannote/segmentation-3.0) 的条款。没有该令牌时，转录仍可进行，但不区分说话人。
-2. 配置服务：
-
-   ```bash
-   cd transcriber
-   cp .env.example .env   # TRANSCRIBER_TOKEN=$(openssl rand -hex 32), HF_TOKEN=...
-   ```
-
-3. 根据 GPU 启动：
-
-   | GPU | 命令 |
-   |---|---|
-   | AMD（ROCm，Linux） | `docker compose up -d --build` |
-   | NVIDIA（Linux） | `docker build -f Dockerfile.cuda -t vocailo-transcriber . && docker run -d --gpus all --env-file .env -p 8765:8765 vocailo-transcriber` |
-   | NVIDIA（Windows，无 Docker） | `./setup-windows.ps1` 然后 `./run-local.ps1` |
-
-4. 在 Vocailo 中：*设置 > 其他引擎 > 远程服务器*，输入 `http://<服务器>:8765` 和令牌，然后点击"测试连接"。
-
-> [!WARNING]
-> 在局域网之外，请将服务置于 HTTPS 反向代理或 VPN 之后：否则令牌会以明文传输。
-
-<details>
-<summary>服务 API</summary>
-
-```
-GET  /v1/health              -> { ok, device, model, loaded, diarization }
-POST /v1/jobs  (multipart)   file, diarize, min_speakers?, max_speakers?  -> { id }
-GET  /v1/jobs/{id}           -> { status: queued|running|done|error, progress, stage, result?, error? }
-     result = { duration, language, segments: [{ start, end, speaker, text, lang }] }
-```
-
-</details>
 
 ## 从源码构建
 

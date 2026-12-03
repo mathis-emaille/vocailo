@@ -14,11 +14,12 @@
 </p>
 
 <p align="center">
-  <b>Ditado por voz grátis e offline para Windows.</b><br>
+  <b>Ditado por voz grátis para Windows, 100% local.</b><br>
   Aperte um atalho, fale e suas palavras aparecem onde está o cursor, em qualquer aplicativo. O
-  reconhecimento de voz roda no seu PC com Whisper: sua voz nunca sai do seu computador.<br>
-  Também grava suas chamadas (Discord, Teams, Zoom, Google Meet) e as transcreve por falante.
-  Sem assinatura, sem conta.
+  reconhecimento de voz roda inteiramente no seu PC com Whisper, mesmo offline: sua voz nunca sai
+  do seu computador.<br>
+  Também grava suas chamadas (Discord, Teams, Zoom, Google Meet) e as transcreve por falante,
+  também localmente. Sem assinatura, sem conta.
 </p>
 
 <p align="center">
@@ -73,8 +74,10 @@ Grave uma chamada e receba uma transcrição que mostra quem disse o quê.
 - **Acompanha seus aplicativos**: se o aplicativo gravado for fechado e reaberto, a captura continua.
 - **Saídas simples**: um `mix.mp3`, um MP3 por faixa e um `transcript.md` com marcações de tempo e
   nomes de pessoas editáveis.
-- **Motor à escolha**: local, seu próprio servidor GPU ou uma API na nuvem (Deepgram, ElevenLabs,
-  OpenAI) com sua chave, armazenada criptografada.
+- **Motor à escolha**: local ou uma API na nuvem (Deepgram, ElevenLabs, OpenAI) com sua chave,
+  armazenada criptografada.
+
+As sessões ficam em `Documents\Vocailo\<data>\` (pasta configurável).
 
 ## Instalação
 
@@ -91,39 +94,16 @@ Requisitos: Windows 10 (versão 2004) ou Windows 11. O aplicativo se atualiza so
 > Avise os participantes antes de gravar: a lei exige isso em muitos países.
 > Use fone de ouvido, senão seu microfone também capta os outros.
 
-## Como funciona a gravação de chamadas
-
-```mermaid
-flowchart LR
-  A[Microfone] --> R[Gravador<br>WAV contínuo]
-  B[Aplicativo] --> R
-  R --> M[MP3 por faixa + mix.mp3]
-  M --> T{Motor}
-  T --> L[Local<br>whisper.cpp + diarização]
-  T --> S[Servidor próprio]
-  T --> C[API na nuvem]
-  L & S & C --> MD[transcript.md]
-```
-
-1. **Captura**: no Windows, o *process loopback* do WASAPI captura apenas o áudio de um processo e
-   de seus filhos. Opção alternativa: todo o áudio do sistema.
-2. **Gravação**: WAV mono 48 kHz cujo cabeçalho é atualizado a cada segundo. As faixas ficam
-   alinhadas, os silêncios são preenchidos.
-3. **Finalização**: ao parar, cada faixa e uma mixagem são codificadas em MP3.
-4. **Transcrição**: detecção de fala, separação de pessoas, Whisper e depois fusão cronológica de
-   todas as faixas em `transcript.md`.
-
-As sessões ficam em `Documents\Vocailo\<data>\` (pasta configurável).
-
 ## Motores de transcrição
 
 | Motor | Onde roda | Diarização | Custo |
 |---|---|---|---|
 | **Neste PC** (padrão) | Seu computador | pyannote 3.0 + WeSpeaker | Grátis |
-| Servidor remoto | Seu servidor GPU (NVIDIA ou AMD) | pyannote 3.1 | Grátis |
 | Deepgram | Nuvem | Nativa | Sua chave de API |
 | ElevenLabs | Nuvem | Nativa | Sua chave de API |
 | OpenAI | Nuvem | Nativa | Sua chave de API (25 MB máx. por faixa) |
+
+Experimental: a transcrição também pode rodar no seu próprio servidor GPU ([instalação](transcriber/README.md), em inglês).
 
 ### Neste PC
 
@@ -135,49 +115,6 @@ O modelo é escolhido conforme o hardware e pode ser alterado nas Configuraçõe
 | GPU dedicada de 3 a 6 GB | Large v3 (comprimido) | 1 GB |
 | GPU integrada, GPU pequena ou CPU com 8+ threads | Large v3 Turbo | 547 MB |
 | Processador modesto | Small | 181 MB |
-
-### Servidor remoto (opcional)
-
-Para transferir a transcrição para uma máquina com GPU, a pasta [`transcriber/`](transcriber/)
-fornece um serviço Python (FastAPI, Whisper large-v3, pyannote 3.1) protegido por token.
-
-1. Crie um token de leitura no [Hugging Face](https://huggingface.co/settings/tokens) e aceite os
-   termos de [speaker-diarization-3.1](https://huggingface.co/pyannote/speaker-diarization-3.1) e
-   [segmentation-3.0](https://huggingface.co/pyannote/segmentation-3.0). Sem esse token, a
-   transcrição funciona sem separação de pessoas.
-2. Configure o serviço:
-
-   ```bash
-   cd transcriber
-   cp .env.example .env   # TRANSCRIBER_TOKEN=$(openssl rand -hex 32), HF_TOKEN=...
-   ```
-
-3. Inicie conforme sua GPU:
-
-   | GPU | Comando |
-   |---|---|
-   | AMD (ROCm, Linux) | `docker compose up -d --build` |
-   | NVIDIA (Linux) | `docker build -f Dockerfile.cuda -t vocailo-transcriber . && docker run -d --gpus all --env-file .env -p 8765:8765 vocailo-transcriber` |
-   | NVIDIA (Windows, sem Docker) | `./setup-windows.ps1` e depois `./run-local.ps1` |
-
-4. No Vocailo: *Configurações > Outros motores > Servidor remoto*, informe `http://<servidor>:8765` e
-   o token, depois "Testar conexão".
-
-> [!WARNING]
-> Fora da rede local, coloque o serviço atrás de um proxy reverso HTTPS ou de uma VPN: senão o token
-> trafega sem criptografia.
-
-<details>
-<summary>API do serviço</summary>
-
-```
-GET  /v1/health              -> { ok, device, model, loaded, diarization }
-POST /v1/jobs  (multipart)   file, diarize, min_speakers?, max_speakers?  -> { id }
-GET  /v1/jobs/{id}           -> { status: queued|running|done|error, progress, stage, result?, error? }
-     result = { duration, language, segments: [{ start, end, speaker, text, lang }] }
-```
-
-</details>
 
 ## Compilar a partir do código-fonte
 

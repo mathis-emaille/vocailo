@@ -14,11 +14,12 @@
 </p>
 
 <p align="center">
-  <b>Kostenloses Offline-Sprachdiktat für Windows.</b><br>
+  <b>Kostenloses Sprachdiktat für Windows, 100 % lokal.</b><br>
   Tastenkürzel drücken, sprechen, und deine Worte erscheinen an der Cursorposition, in jeder App.
-  Die Spracherkennung läuft mit Whisper auf deinem PC: deine Stimme verlässt nie deinen Rechner.<br>
+  Die Spracherkennung läuft mit Whisper komplett auf deinem PC, auch offline: deine Stimme verlässt
+  nie deinen Rechner.<br>
   Nimmt außerdem deine Anrufe auf (Discord, Teams, Zoom, Google Meet) und transkribiert sie nach
-  Sprechern. Ohne Abo, ohne Konto.
+  Sprechern, ebenfalls lokal. Ohne Abo, ohne Konto.
 </p>
 
 <p align="center">
@@ -74,8 +75,10 @@ Nimm einen Anruf auf und erhalte ein Transkript, das zeigt, wer was gesagt hat.
   Aufnahme weiter.
 - **Einfache Ausgaben**: eine `mix.mp3`, eine MP3 pro Spur und eine `transcript.md` mit Zeitstempeln
   und umbenennbaren Sprechern.
-- **Engine nach Wahl**: lokal, dein eigener GPU-Server oder eine Cloud-API (Deepgram, ElevenLabs,
-  OpenAI) mit deinem eigenen, verschlüsselt gespeicherten Schlüssel.
+- **Engine nach Wahl**: lokal oder eine Cloud-API (Deepgram, ElevenLabs, OpenAI) mit deinem eigenen,
+  verschlüsselt gespeicherten Schlüssel.
+
+Sitzungen werden in `Documents\Vocailo\<Datum>\` gespeichert (Ordner änderbar).
 
 ## Installation
 
@@ -92,39 +95,16 @@ Voraussetzungen: Windows 10 (Version 2004) oder Windows 11. Die App aktualisiert
 > Informiere die Teilnehmer vor der Aufnahme: in vielen Ländern ist das gesetzlich vorgeschrieben.
 > Nutze ein Headset, sonst nimmt dein Mikrofon auch die anderen auf.
 
-## So funktioniert die Anrufaufnahme
-
-```mermaid
-flowchart LR
-  A[Mikrofon] --> R[Recorder<br>fortlaufendes WAV]
-  B[Anwendung] --> R
-  R --> M[MP3 pro Spur + mix.mp3]
-  M --> T{Engine}
-  T --> L[Lokal<br>whisper.cpp + Diarisierung]
-  T --> S[Eigener Server]
-  T --> C[Cloud-API]
-  L & S & C --> MD[transcript.md]
-```
-
-1. **Aufnahme**: unter Windows nimmt das WASAPI-*Process-Loopback* nur den Ton eines Prozesses und
-   seiner Kindprozesse auf. Ausweichoption: der gesamte Systemton.
-2. **Schreiben**: Mono-WAV mit 48 kHz, dessen Header jede Sekunde aktualisiert wird. Die Spuren
-   bleiben synchron, Stille wird aufgefüllt.
-3. **Abschluss**: beim Stoppen wird jede Spur und ein Mix als MP3 kodiert.
-4. **Transkription**: Spracherkennung, Sprechertrennung, Whisper, dann chronologisches Zusammenführen
-   aller Spuren in `transcript.md`.
-
-Sitzungen werden in `Documents\Vocailo\<Datum>\` gespeichert (Ordner änderbar).
-
 ## Transkriptions-Engines
 
 | Engine | Wo gerechnet wird | Diarisierung | Kosten |
 |---|---|---|---|
 | **Auf diesem PC** (Standard) | Dein Rechner | pyannote 3.0 + WeSpeaker | Kostenlos |
-| Remote-Server | Dein GPU-Server (NVIDIA oder AMD) | pyannote 3.1 | Kostenlos |
 | Deepgram | Cloud | Nativ | Dein API-Schlüssel |
 | ElevenLabs | Cloud | Nativ | Dein API-Schlüssel |
 | OpenAI | Cloud | Nativ | Dein API-Schlüssel (max. 25 MB pro Spur) |
+
+Experimentell: die Transkription kann auch auf deinem eigenen GPU-Server laufen ([Einrichtung](transcriber/README.md), auf Englisch).
 
 ### Auf diesem PC
 
@@ -136,50 +116,6 @@ Das Modell wird passend zur Hardware gewählt und kann in den Einstellungen geä
 | Dedizierte GPU mit 3 bis 6 GB | Large v3 (komprimiert) | 1 GB |
 | Integrierte GPU, kleine GPU oder CPU mit 8+ Threads | Large v3 Turbo | 547 MB |
 | Schwache CPU | Small | 181 MB |
-
-### Remote-Server (optional)
-
-Um die Transkription auf einen Rechner mit GPU auszulagern, stellt der Ordner
-[`transcriber/`](transcriber/) einen per Token geschützten Python-Dienst bereit (FastAPI,
-Whisper large-v3, pyannote 3.1).
-
-1. Erstelle ein Lese-Token auf [Hugging Face](https://huggingface.co/settings/tokens) und akzeptiere
-   die Bedingungen von [speaker-diarization-3.1](https://huggingface.co/pyannote/speaker-diarization-3.1)
-   und [segmentation-3.0](https://huggingface.co/pyannote/segmentation-3.0). Ohne dieses Token
-   funktioniert die Transkription ohne Sprechertrennung.
-2. Konfiguriere den Dienst:
-
-   ```bash
-   cd transcriber
-   cp .env.example .env   # TRANSCRIBER_TOKEN=$(openssl rand -hex 32), HF_TOKEN=...
-   ```
-
-3. Starte ihn passend zu deiner GPU:
-
-   | GPU | Befehl |
-   |---|---|
-   | AMD (ROCm, Linux) | `docker compose up -d --build` |
-   | NVIDIA (Linux) | `docker build -f Dockerfile.cuda -t vocailo-transcriber . && docker run -d --gpus all --env-file .env -p 8765:8765 vocailo-transcriber` |
-   | NVIDIA (Windows, ohne Docker) | `./setup-windows.ps1`, dann `./run-local.ps1` |
-
-4. In Vocailo: *Einstellungen > Weitere Engines > Remote-Server*, `http://<server>:8765` und das
-   Token eingeben, dann "Verbindung testen".
-
-> [!WARNING]
-> Außerhalb des lokalen Netzwerks den Dienst hinter einen HTTPS-Reverse-Proxy oder ein VPN stellen:
-> sonst wird das Token im Klartext übertragen.
-
-<details>
-<summary>API des Dienstes</summary>
-
-```
-GET  /v1/health              -> { ok, device, model, loaded, diarization }
-POST /v1/jobs  (multipart)   file, diarize, min_speakers?, max_speakers?  -> { id }
-GET  /v1/jobs/{id}           -> { status: queued|running|done|error, progress, stage, result?, error? }
-     result = { duration, language, segments: [{ start, end, speaker, text, lang }] }
-```
-
-</details>
 
 ## Aus dem Quellcode bauen
 

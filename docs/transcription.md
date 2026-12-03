@@ -164,3 +164,5 @@ Repère de performance (piste de 23 s) : environ 37 s sur CPU (Turbo), 8 s sur R
 FastAPI + transformers (Whisper) + pyannote, conteneurs CUDA et ROCm. Facultatif : sert à déporter la
 transcription sur un serveur. Le pipeline transformers exige `num_beams=1` et pas de `chunk_length_s`
 (sinon blocage). Jeton partagé : `TRANSCRIBER_TOKEN`.
+Expérimental, jamais testé avec les versions récentes de l'app. Guide d'installation pour les
+utilisateurs : `transcriber/README.md` (anglais), cité en une ligne dans les README.
