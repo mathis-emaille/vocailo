@@ -27,6 +27,8 @@
 - L'exe ne dépend que de DLL système : CRT statique partout (voir `docs/gotchas.md`).
 - Installeur NSIS d'environ 36 Mo (modèles ONNX inclus, modèles Whisper téléchargés à l'usage).
   Hooks NSIS : `src-tauri/installer.nsh` (`bundle.windows.nsis.installerHooks`).
+  Icône de l'installeur et du désinstalleur : `installerIcon` et `uninstallerIcon` (`icons/icon.ico`).
+  Sans eux, NSIS met son icône générique.
 - Installeur hors ligne (`--offline`) : `ggml-large-v3-turbo-q5_0.bin` (547 Mo) téléchargé une fois
   dans `src-tauri/offline/`, ajouté aux ressources via `tauri.offline.conf.json`. `models::path_of`
   prend le modèle téléchargé en priorité, sinon celui des ressources. Supprimer le modèle dans
