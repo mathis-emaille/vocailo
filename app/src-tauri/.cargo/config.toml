@@ -3,13 +3,8 @@
 target-dir = "C:\\cst"
 
 [env]
-# libclang pour bindgen (whisper-rs-sys, sherpa-rs-sys) : variable d'environnement LIBCLANG_PATH,
+# libclang pour bindgen (whisper-rs-sys) : variable d'environnement LIBCLANG_PATH,
 # voir docs/build-and-release.md (scripts/vsenv.mjs la définit d'office).
-# whisper.cpp (CMake ≥ 3.15) choisit le CRT via cette variable : statique, comme le reste.
-CMAKE_MSVC_RUNTIME_LIBRARY = "MultiThreaded"
-# whisper-rs-sys compile toujours la configuration Release : on y force /MT.
-CMAKE_C_FLAGS_RELEASE = "/MT /O2 /Ob2 /DNDEBUG"
-CMAKE_CXX_FLAGS_RELEASE = "/MT /O2 /Ob2 /DNDEBUG"
 # whisper.cpp optimise par défaut pour le CPU de la machine de build (GGML_NATIVE) : un build fait
 # sur un CPU AVX-512 plante (instruction illégale) chez les autres. Cible fixe : AVX2, FMA, F16C
 # (Intel Haswell 2013+, AMD Zen), activés d'office quand GGML_NATIVE est OFF.
@@ -17,28 +12,9 @@ GGML_NATIVE = "OFF"
 GGML_AVX512 = "OFF"
 # CMake : variable d'environnement CMAKE, celui de Visual Studio (scripts/vsenv.mjs la définit d'office).
 
-# CRT statique partout : requis par sherpa-onnx statique (onnxruntime compilé en /MT), et
-# l'utilisateur n'a pas besoin du redistribuable Visual C++. On impose le CRT statique *release*
-# dans tous les profils (certaines libs précompilées réclament msvcrtd/ucrtd, d'où des tas mélangés
-# en debug). advapi32 : ETW + registre (onnxruntime). Tauri : build.windows.staticVCRuntime = false.
+# CRT dynamique (/MD) partagé par Rust, whisper-rs-sys et ort-sys (onnxruntime statique).
+# Tauri : build.windows.staticVCRuntime = false. advapi32 : ETW + registre (onnxruntime).
 [target.x86_64-pc-windows-msvc]
 rustflags = [
-    "-C", "target-feature=+crt-static",
     "-C", "link-arg=advapi32.lib",
-    "-C", "link-arg=/NODEFAULTLIB:msvcrt.lib",
-    "-C", "link-arg=/NODEFAULTLIB:msvcrtd.lib",
-    "-C", "link-arg=/NODEFAULTLIB:libcmtd.lib",
-    "-C", "link-arg=/NODEFAULTLIB:vcruntime.lib",
-    "-C", "link-arg=/NODEFAULTLIB:vcruntimed.lib",
-    "-C", "link-arg=/NODEFAULTLIB:libvcruntimed.lib",
-    "-C", "link-arg=/NODEFAULTLIB:ucrt.lib",
-    "-C", "link-arg=/NODEFAULTLIB:ucrtd.lib",
-    "-C", "link-arg=/NODEFAULTLIB:libucrtd.lib",
-    "-C", "link-arg=/NODEFAULTLIB:msvcprt.lib",
-    "-C", "link-arg=/NODEFAULTLIB:msvcprtd.lib",
-    "-C", "link-arg=/NODEFAULTLIB:libcpmtd.lib",
-    "-C", "link-arg=/DEFAULTLIB:libcmt.lib",
-    "-C", "link-arg=/DEFAULTLIB:libvcruntime.lib",
-    "-C", "link-arg=/DEFAULTLIB:libucrt.lib",
-    "-C", "link-arg=/DEFAULTLIB:libcpmt.lib",
 ]

@@ -57,7 +57,7 @@
 
 - **每个音源一条音轨**：麦克风和指定应用（Discord、Teams、Zoom、浏览器...）的声音分开录制，无需虚拟声卡。
 - **按说话人转录**：你的音轨标记为"我"，其他声音自动分离（说话人分离）。自动识别语言，支持多语混说。
-- **默认完全本地**：whisper.cpp 和 sherpa-onnx 内置于应用中。有 GPU 时使用 GPU（Vulkan：NVIDIA、AMD、Intel），否则使用 CPU。
+- **默认完全本地**：whisper.cpp 和 ONNX Runtime 内置于应用中。有 GPU 时使用 GPU（Vulkan：NVIDIA、AMD、Intel），否则使用 CPU。
 - **防崩溃**：音频持续写入磁盘。崩溃后可恢复录音。
 - **跟随应用**：被录制的应用关闭后重新打开，录制会自动继续。
 - **输出简单**：一个 `mix.mp3`、每条音轨一个 MP3，以及带时间戳、说话人可重命名的 `transcript.md`。
@@ -142,7 +142,7 @@ npm run tauri build   # NSIS 安装程序
 
 ### 可以离线使用吗？
 
-可以。听写、转录和说话人分离通过 whisper.cpp 与 sherpa-onnx 在你的电脑上运行。离线安装包已内置模型，安装后无需再下载任何内容。
+可以。听写、转录和说话人分离通过 whisper.cpp 与 ONNX Runtime 在你的电脑上运行。离线安装包已内置模型，安装后无需再下载任何内容。
 
 ### 能录制 Discord、Teams、Zoom 或 Google Meet 通话吗？
 
@@ -171,7 +171,7 @@ Vocailo 免费且开源。如果它为你节省了时间，欢迎通过 [PayPal]
 ## 致谢
 
 [whisper.cpp](https://github.com/ggerganov/whisper.cpp) ·
-[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) ·
+[ONNX Runtime](https://onnxruntime.ai) ·
 [pyannote](https://github.com/pyannote/pyannote-audio) ·
 [Tauri](https://tauri.app) ·
 [LAME](https://lame.sourceforge.io)

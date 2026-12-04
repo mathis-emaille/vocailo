@@ -67,7 +67,7 @@ Record a call and get a transcript that shows who said what.
   Zoom, browser...) are recorded separately, with no virtual audio cable.
 - **Per-speaker transcription**: your track is attributed to "Me", other voices are separated
   automatically (diarization). Language is detected, mixed-language speech is handled.
-- **100% local by default**: whisper.cpp and sherpa-onnx are built into the app. The GPU is used
+- **100% local by default**: whisper.cpp and ONNX Runtime are built into the app. The GPU is used
   when available (Vulkan: NVIDIA, AMD, Intel), otherwise the CPU.
 - **Crash resistant**: audio is written to disk continuously. After a crash, the recording is offered
   for recovery.
@@ -161,8 +161,8 @@ Yes. Vocailo is free and open source (AGPL-3.0), with no account, no subscriptio
 
 ### Does it work offline?
 
-Yes. Dictation, transcription and speaker diarization run on your PC with whisper.cpp and sherpa-onnx. An
-offline installer includes the model, so nothing is downloaded after installation.
+Yes. Dictation, transcription and speaker diarization run on your PC with whisper.cpp and ONNX Runtime. An
+offline installer includes the models, so nothing is downloaded after installation.
 
 ### Can it record Discord, Teams, Zoom or Google Meet calls?
 
@@ -199,7 +199,7 @@ Vocailo is free and open source. If it saves you time, you can support its devel
 ## Acknowledgements
 
 [whisper.cpp](https://github.com/ggerganov/whisper.cpp) ·
-[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) ·
+[ONNX Runtime](https://onnxruntime.ai) ·
 [pyannote](https://github.com/pyannote/pyannote-audio) ·
 [Tauri](https://tauri.app) ·
 [LAME](https://lame.sourceforge.io)

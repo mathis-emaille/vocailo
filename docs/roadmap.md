@@ -36,7 +36,7 @@
 Voir `ideas.md` pour les pistes futures (bot Discord).
 
 ## État (28/11/2026) : moteur local embarqué
-- [x] Transcription locale intégrée au binaire (whisper.cpp + sherpa-onnx), plus de Python côté utilisateur.
+- [x] Transcription locale intégrée au binaire (whisper.cpp + ONNX Runtime), plus de Python côté utilisateur.
       Testée en CPU sur un vrai enregistrement (micro + Discord, diarisation) : texte propre, bons locuteurs.
 - [x] Détection du matériel (DXGI, cœurs, RAM) → modèle recommandé ; téléchargement au premier usage avec progression/annulation.
 - [x] UI : « Sur ce PC » par défaut, bouton « Télécharger le modèle et transcrire », carte Réglages (modèles, GPU), autres moteurs repliés.

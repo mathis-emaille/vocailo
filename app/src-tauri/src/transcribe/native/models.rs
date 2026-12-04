@@ -1,6 +1,7 @@
 //! Catalogue des modèles Whisper (format ggml de whisper.cpp), recommandation selon le
-//! matériel, et téléchargement au premier usage. Les petits modèles (VAD, diarisation) sont
-//! livrés avec l'application (ressources).
+//! matériel, et téléchargement au premier usage. La VAD Silero (630 Ko) est livrée avec
+//! l'application ; les modèles de diarisation (segmentation + empreintes, ~35 Mo) sont
+//! téléchargés automatiquement au premier usage.
 
 use super::hardware::Hardware;
 use serde::Serialize;
@@ -74,9 +75,9 @@ pub fn get(id: &str) -> Option<&'static ModelInfo> {
 
 /// Choisit le meilleur modèle exploitable par cette machine.
 pub fn recommend(hw: &Hardware) -> &'static ModelInfo {
+    // GPU : Turbo partout. Large v3 transcrit 3 à 5 fois plus lentement (32 couches de décodage
+    // contre 4) pour une qualité très proche en français et en anglais ; il reste au choix.
     let id = match (hw.gpu_usable(), hw.best_gpu()) {
-        (true, Some(g)) if !g.integrated && g.vram_mb >= 6000 => "large-v3",
-        (true, Some(g)) if !g.integrated && g.vram_mb >= 3000 => "large-v3-q5",
         (true, Some(_)) => "large-v3-turbo-q5",
         // Processeur seul : Turbo reste raisonnable sur un CPU récent, sinon Small.
         _ if hw.threads >= 8 && hw.ram_mb >= 8000 => "large-v3-turbo-q5",
@@ -139,10 +140,134 @@ pub fn installed(m: &ModelInfo) -> bool {
     path_of(m).is_file()
 }
 
-/// Modèle fourni avec l'application (VAD, segmentation, empreintes vocales).
+/// Modèle fourni avec l'application (Silero VAD).
 pub fn bundled(file: &str) -> Result<PathBuf, String> {
     resource("models", file)
         .ok_or_else(|| tr!("Modèle intégré introuvable : {file}", "Bundled model not found: {file}", "Modelo integrado no encontrado: {file}", "Mitgeliefertes Modell nicht gefunden: {file}"))
+}
+
+// ------------------------------------------------------------------ diarisation à la demande
+
+pub struct DiarAsset {
+    pub file: &'static str,
+    pub url: &'static str,
+    pub size_bytes: u64,
+}
+
+/// Modèles ONNX de diarisation (segmentation pyannote community-1 + empreintes 3D-Speaker CAM++),
+/// téléchargés à la demande dans `<models_dir>/diarize/`.
+pub const DIAR_ASSETS: &[DiarAsset] = &[
+    DiarAsset {
+        file: "segmentation-community-1.onnx",
+        url: "https://huggingface.co/altunenes/speaker-diarization-community-1-onnx/resolve/e2e09da94ae093a56cd5a60a09b138ae3da1959c/segmentation-community-1.onnx",
+        size_bytes: 5_916_375,
+    },
+    DiarAsset {
+        file: "campplus-voxceleb.onnx",
+        url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
+        size_bytes: 29_596_979,
+    },
+];
+
+pub fn diarization_dir() -> PathBuf {
+    models_dir().join("diarize")
+}
+
+/// Emplacement d'un modèle de diarisation : téléchargé, sinon fourni dans `resources/models/`.
+pub fn diarization_path(file: &str) -> Result<PathBuf, String> {
+    let p = diarization_dir().join(file);
+    if p.is_file() {
+        return Ok(p);
+    }
+    resource("models", file).ok_or_else(|| {
+        tr!(
+            "Modèle de séparation des voix introuvable : {file}",
+            "Speaker separation model not found: {file}",
+            "Modelo de separación de voces no encontrado: {file}",
+            "Sprechertrennungsmodell nicht gefunden: {file}"
+        )
+    })
+}
+
+pub fn diarization_installed() -> bool {
+    DIAR_ASSETS.iter().all(|a| diarization_path(a.file).is_ok())
+}
+
+/// Télécharge les modèles de diarisation manquants (écriture atomique `.part`, essais multiples).
+pub async fn ensure_diarization(progress: impl Fn(u64, u64)) -> Result<(), String> {
+    let missing: Vec<&DiarAsset> = DIAR_ASSETS.iter().filter(|a| diarization_path(a.file).is_err()).collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let dir = diarization_dir();
+    tokio::fs::create_dir_all(&dir).await.map_err(|e| e.to_string())?;
+    let total_all: u64 = missing.iter().map(|a| a.size_bytes).sum();
+    let mut done_before = 0u64;
+
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(20))
+        .user_agent("Vocailo")
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    for asset in missing {
+        let dest = dir.join(asset.file);
+        let part = dir.join(format!("{}.part", asset.file));
+        let mut attempt = 0;
+        let mut resp = loop {
+            attempt += 1;
+            match client.get(asset.url).send().await {
+                Ok(r) => break r,
+                Err(e) if attempt < 4 => {
+                    eprintln!("téléchargement {}, essai {attempt} : {}", asset.file, error_chain(&e));
+                    tokio::time::sleep(std::time::Duration::from_millis(800 * attempt)).await;
+                }
+                Err(e) => return Err(error_chain(&e)),
+            }
+        };
+        if !resp.status().is_success() {
+            return Err(format!("{} : HTTP {}", asset.file, resp.status()));
+        }
+        let expected = resp.content_length().unwrap_or(asset.size_bytes);
+        use tokio::io::AsyncWriteExt;
+        let mut f = tokio::fs::File::create(&part).await.map_err(|e| e.to_string())?;
+        let mut received = 0u64;
+        let mut last = std::time::Instant::now();
+        let res: Result<(), String> = async {
+            while let Some(chunk) = resp.chunk().await.map_err(|e| {
+                let e = error_chain(&e);
+                tr!("connexion interrompue : {e}", "connection lost: {e}", "conexión interrumpida: {e}", "Verbindung unterbrochen: {e}")
+            })? {
+                f.write_all(&chunk).await.map_err(|e| e.to_string())?;
+                received += chunk.len() as u64;
+                if last.elapsed().as_millis() > 200 {
+                    last = std::time::Instant::now();
+                    progress((done_before + received).min(total_all), total_all);
+                }
+            }
+            f.flush().await.map_err(|e| e.to_string())?;
+            Ok(())
+        }
+        .await;
+        drop(f);
+        if let Err(e) = res {
+            let _ = tokio::fs::remove_file(&part).await;
+            return Err(e);
+        }
+        if received < expected {
+            let _ = tokio::fs::remove_file(&part).await;
+            return Err(tr!(
+                "Téléchargement incomplet, réessayez.",
+                "Incomplete download, please try again.",
+                "Descarga incompleta, inténtalo de nuevo.",
+                "Download unvollständig, bitte erneut versuchen."
+            ));
+        }
+        tokio::fs::rename(&part, &dest).await.map_err(|e| e.to_string())?;
+        done_before += asset.size_bytes;
+        progress(done_before.min(total_all), total_all);
+    }
+    Ok(())
 }
 
 /// Fichier livré dans `resources/<sub>/` (installé ou, en développement, celui du dépôt).
@@ -267,10 +392,12 @@ pub fn delete(m: &ModelInfo) -> Result<(), String> {
 
 /// Supprime les téléchargements interrompus (ex. fermeture de l'appli).
 pub fn cleanup_partial(dir: &Path) {
-    if let Ok(rd) = std::fs::read_dir(dir) {
-        for e in rd.flatten() {
-            if e.path().extension().is_some_and(|x| x == "part") {
-                let _ = std::fs::remove_file(e.path());
+    for d in [dir.to_path_buf(), dir.join("diarize")] {
+        if let Ok(rd) = std::fs::read_dir(&d) {
+            for e in rd.flatten() {
+                if e.path().extension().is_some_and(|x| x == "part") {
+                    let _ = std::fs::remove_file(e.path());
+                }
             }
         }
     }

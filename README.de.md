@@ -67,7 +67,7 @@ Nimm einen Anruf auf und erhalte ein Transkript, das zeigt, wer was gesagt hat.
   Browser...) werden getrennt aufgenommen, ohne virtuelles Audiokabel.
 - **Transkription nach Sprecher**: deine Spur wird "Ich" zugeordnet, andere Stimmen werden
   automatisch getrennt (Diarisierung). Sprache wird erkannt, gemischte Sprachen werden unterstützt.
-- **Standardmäßig 100 % lokal**: whisper.cpp und sherpa-onnx sind in die App integriert. Die GPU wird
+- **Standardmäßig 100 % lokal**: whisper.cpp und ONNX Runtime sind in die App integriert. Die GPU wird
   genutzt, wenn vorhanden (Vulkan: NVIDIA, AMD, Intel), sonst die CPU.
 - **Absturzsicher**: das Audio wird fortlaufend auf die Festplatte geschrieben. Nach einem Absturz
   wird die Aufnahme zur Wiederherstellung angeboten.
@@ -163,8 +163,8 @@ Ja. Vocailo ist kostenlos und Open Source (AGPL-3.0), ohne Konto, ohne Abo und o
 
 ### Funktioniert es offline?
 
-Ja. Diktat, Transkription und Sprechertrennung laufen mit whisper.cpp und sherpa-onnx auf deinem PC. Ein
-Offline-Installer enthält das Modell, nach der Installation wird nichts heruntergeladen.
+Ja. Diktat, Transkription und Sprechertrennung laufen mit whisper.cpp und ONNX Runtime auf deinem PC. Ein
+Offline-Installer enthält die Modelle, nach der Installation wird nichts heruntergeladen.
 
 ### Kann es Anrufe in Discord, Teams, Zoom oder Google Meet aufnehmen?
 
@@ -202,7 +202,7 @@ Vocailo ist kostenlos und Open Source. Wenn es dir Zeit spart, kannst du die Ent
 ## Danksagungen
 
 [whisper.cpp](https://github.com/ggerganov/whisper.cpp) ·
-[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) ·
+[ONNX Runtime](https://onnxruntime.ai) ·
 [pyannote](https://github.com/pyannote/pyannote-audio) ·
 [Tauri](https://tauri.app) ·
 [LAME](https://lame.sourceforge.io)

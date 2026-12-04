@@ -67,7 +67,7 @@ Grave uma chamada e receba uma transcrição que mostra quem disse o quê.
   navegador...) são gravados separadamente, sem cabo de áudio virtual.
 - **Transcrição por pessoa**: sua faixa é atribuída a "Eu", as outras vozes são separadas
   automaticamente (diarização). Idioma detectado, mistura de idiomas suportada.
-- **100% local por padrão**: whisper.cpp e sherpa-onnx vêm integrados ao aplicativo. A GPU é usada
+- **100% local por padrão**: whisper.cpp e ONNX Runtime vêm integrados ao aplicativo. A GPU é usada
   quando disponível (Vulkan: NVIDIA, AMD, Intel), senão o processador.
 - **Resistente a falhas**: o áudio é gravado no disco continuamente. Após uma falha, a gravação é
   oferecida para recuperação.
@@ -161,8 +161,8 @@ Sim. O Vocailo é gratuito e de código aberto (AGPL-3.0), sem conta, sem assina
 
 ### Funciona offline?
 
-Sim. O ditado, a transcrição e a separação de falantes rodam no seu PC com whisper.cpp e sherpa-onnx. Um
-instalador offline inclui o modelo: nada é baixado depois da instalação.
+Sim. O ditado, a transcrição e a separação de falantes rodam no seu PC com whisper.cpp e ONNX Runtime. Um
+instalador offline inclui os modelos: nada é baixado depois da instalação.
 
 ### Ele grava chamadas do Discord, Teams, Zoom ou Google Meet?
 
@@ -200,7 +200,7 @@ desenvolvimento no [PayPal](https://paypal.me/MathisEma). Obrigado!
 ## Agradecimentos
 
 [whisper.cpp](https://github.com/ggerganov/whisper.cpp) ·
-[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) ·
+[ONNX Runtime](https://onnxruntime.ai) ·
 [pyannote](https://github.com/pyannote/pyannote-audio) ·
 [Tauri](https://tauri.app) ·
 [LAME](https://lame.sourceforge.io)

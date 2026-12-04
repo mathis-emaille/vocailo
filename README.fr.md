@@ -68,7 +68,7 @@ Enregistrez un appel et obtenez une transcription qui montre qui a dit quoi.
   navigateur...) sont enregistrés séparément, sans câble audio virtuel.
 - **Transcription par locuteur** : votre piste est attribuée à « Moi », les autres voix sont
   séparées automatiquement (diarisation). Langue détectée, franglais compris.
-- **100 % local par défaut** : whisper.cpp et sherpa-onnx sont intégrés à l'application.
+- **100 % local par défaut** : whisper.cpp et ONNX Runtime sont intégrés à l'application.
   Le GPU est utilisé s'il est disponible (Vulkan : NVIDIA, AMD, Intel), sinon le processeur.
 - **Résiste aux plantages** : l'audio est écrit en continu sur le disque. Après un crash,
   l'enregistrement est proposé à la récupération.
@@ -164,7 +164,7 @@ Oui. Vocailo est gratuit et open source (AGPL-3.0), sans compte, sans abonnement
 ### Fonctionne-t-il hors ligne ?
 
 Oui. La dictée, la transcription et la séparation des locuteurs tournent sur votre PC avec whisper.cpp et
-sherpa-onnx. Un installeur hors ligne inclut le modèle : rien n'est téléchargé après l'installation.
+ONNX Runtime. Un installeur hors ligne inclut les modèles : rien n'est téléchargé après l'installation.
 
 ### Peut-il enregistrer les appels Discord, Teams, Zoom ou Google Meet ?
 
@@ -202,7 +202,7 @@ développement sur [PayPal](https://paypal.me/MathisEma). Merci !
 ## Remerciements
 
 [whisper.cpp](https://github.com/ggerganov/whisper.cpp) ·
-[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) ·
+[ONNX Runtime](https://onnxruntime.ai) ·
 [pyannote](https://github.com/pyannote/pyannote-audio) ·
 [Tauri](https://tauri.app) ·
 [LAME](https://lame.sourceforge.io)

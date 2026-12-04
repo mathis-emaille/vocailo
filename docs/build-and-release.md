@@ -29,10 +29,11 @@
   Hooks NSIS : `src-tauri/installer.nsh` (`bundle.windows.nsis.installerHooks`).
   Icône de l'installeur et du désinstalleur : `installerIcon` et `uninstallerIcon` (`icons/icon.ico`).
   Sans eux, NSIS met son icône générique.
-- Installeur hors ligne (`--offline`) : `ggml-large-v3-turbo-q5_0.bin` (547 Mo) téléchargé une fois
-  dans `src-tauri/offline/`, ajouté aux ressources via `tauri.offline.conf.json`. `models::path_of`
-  prend le modèle téléchargé en priorité, sinon celui des ressources. Supprimer le modèle dans
-  l'app ne touche pas celui de l'installeur.
+- Installeur hors ligne (`--offline`) : `ggml-large-v3-turbo-q5_0.bin` (547 Mo) et les modèles de
+  diarisation (`segmentation-community-1.onnx`, `campplus-voxceleb.onnx`, 35,5 Mo) téléchargés une
+  fois dans `src-tauri/offline/`, ajoutés aux ressources via `tauri.offline.conf.json`.
+  `models::path_of` et `models::diarization_path` prennent les fichiers téléchargés en priorité,
+  sinon ceux des ressources. Supprimer un modèle dans l'app ne touche pas celui de l'installeur.
 
 ## Release et mises à jour automatiques
 

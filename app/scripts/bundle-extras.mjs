@@ -26,17 +26,30 @@ export function prepareVulkanLoader() {
   chmodSync(dest, 0o666);
 }
 
-// Modèle Whisper embarqué dans l'installeur hors ligne (téléchargé une fois, gardé en cache).
+// Modèles embarqués dans l'installeur hors ligne (Whisper Turbo + diarisation, gardés en cache).
 export const OFFLINE_MODEL = "ggml-large-v3-turbo-q5_0.bin";
+const OFFLINE_ASSETS = [
+  { file: OFFLINE_MODEL, url: `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${OFFLINE_MODEL}` },
+  {
+    file: "segmentation-community-1.onnx",
+    url: "https://huggingface.co/altunenes/speaker-diarization-community-1-onnx/resolve/e2e09da94ae093a56cd5a60a09b138ae3da1959c/segmentation-community-1.onnx",
+  },
+  {
+    file: "campplus-voxceleb.onnx",
+    url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
+  },
+];
+
 export async function prepareOfflineModel() {
   const dir = join(ROOT, "offline");
-  const dest = join(dir, OFFLINE_MODEL);
-  if (existsSync(dest)) return;
   mkdirSync(dir, { recursive: true });
-  const url = `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${OFFLINE_MODEL}`;
-  console.log(`Téléchargement de ${OFFLINE_MODEL}...`);
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Téléchargement impossible : HTTP ${res.status}`);
-  await pipeline(Readable.fromWeb(res.body), createWriteStream(`${dest}.part`));
-  renameSync(`${dest}.part`, dest);
+  for (const { file, url } of OFFLINE_ASSETS) {
+    const dest = join(dir, file);
+    if (existsSync(dest)) continue;
+    console.log(`Téléchargement de ${file}...`);
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`Téléchargement impossible (${file}) : HTTP ${res.status}`);
+    await pipeline(Readable.fromWeb(res.body), createWriteStream(`${dest}.part`));
+    renameSync(`${dest}.part`, dest);
+  }
 }

@@ -1,13 +1,15 @@
 //! Moteur local embarqué : aucune installation côté utilisateur.
-//! - détection de parole : Silero VAD (sherpa-onnx) ;
-//! - diarisation : pyannote segmentation 3.0 + empreintes WeSpeaker (sherpa-onnx) ;
+//! - détection de parole : Silero VAD (ONNX Runtime) ;
+//! - diarisation : segmentation pyannote 3.0 + empreintes CAM++ + AHC (ONNX Runtime) ;
 //! - transcription : whisper.cpp, sur GPU via Vulkan si disponible, sinon CPU.
 //! L'audio est découpé en tours de parole, chacun transcrit séparément : pas d'hallucination
 //! sur les silences, et la langue est détectée par tour (franglais).
 
+pub mod diarize;
 pub mod hardware;
 pub mod models;
 pub mod stats;
+pub mod vad;
 
 use super::{chunks, RawSeg};
 use crate::settings::Settings;
@@ -15,8 +17,9 @@ use hardware::Hardware;
 use models::ModelInfo;
 use stats::Timing;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, Once, OnceLock};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, Once, OnceLock};
 use std::time::{Duration, Instant};
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState};
 
@@ -26,10 +29,6 @@ const MAX_GAP: f64 = 1.0;
 const MAX_REGION: f64 = 30.0;
 /// En dessous, la langue d'un tour est celle dominante de la piste (détection peu fiable).
 const SHORT_REGION: f64 = 4.0;
-
-const VAD_MODEL: &str = "silero_vad.onnx";
-const SEG_MODEL: &str = "segmentation-3.0.onnx";
-const EMB_MODEL: &str = "wespeaker-resnet34.onnx";
 
 type Progress<'a> = &'a (dyn Fn(f32, &str) + Send + Sync);
 
@@ -221,14 +220,61 @@ struct Region {
     speaker: Option<String>,
 }
 
+/// Diarisation d'une piste.
+pub enum Diar {
+    Off,
+    /// Lancée avec la transcription (nombre de locuteurs imposé ou non).
+    Run(Option<u32>),
+    /// Déjà lancée en fond (`prefetch_diarization`).
+    Pre(Prefetch),
+}
+
+/// Diarisation lancée à l'avance, pendant la transcription d'une autre piste. Abandonnée
+/// entre deux lots/fenêtres si elle est lâchée (transcription en erreur).
+pub struct Prefetch {
+    done: Arc<AtomicU32>,
+    cancel: Arc<AtomicBool>,
+    handle: Option<std::thread::JoinHandle<Result<Vec<diarize::Turn>, String>>>,
+}
+
+impl Drop for Prefetch {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Une diarisation à la fois : les pistes d'une session ne se disputent pas le CPU.
+static DIAR_QUEUE: Mutex<()> = Mutex::new(());
+
+/// Lance la diarisation d'un fichier en fond. Une session la lance pour chaque piste
+/// d'application dès le début : elle tourne pendant la transcription des pistes précédentes.
+pub fn prefetch_diarization(file: &Path, speakers: Option<u32>) -> Prefetch {
+    let (done, cancel) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicBool::new(false)));
+    let (d, c, file) = (done.clone(), cancel.clone(), file.to_path_buf());
+    let handle = std::thread::spawn(move || {
+        let _queue = DIAR_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+        if c.load(Ordering::Relaxed) {
+            return Err("diarisation annulée".to_string());
+        }
+        let audio = chunks::decode_mono_16k(&file)?;
+        diarize::turns(&audio, speakers, &c, &|f| d.store((f * 1000.0) as u32, Ordering::Relaxed))
+    });
+    Prefetch { done, cancel, handle: Some(handle) }
+}
+
 /// Transcrit un fichier (appel bloquant : à exécuter hors du runtime async).
 pub fn transcribe(s: &Settings, file: &Path, diarize: bool, speakers: Option<u32>, progress: Progress) -> Result<(Vec<RawSeg>, Timing), String> {
+    transcribe_with(s, file, if diarize { Diar::Run(speakers) } else { Diar::Off }, progress)
+}
+
+/// Comme `transcribe`, avec une diarisation éventuellement déjà lancée.
+pub fn transcribe_with(s: &Settings, file: &Path, diar: Diar, progress: Progress) -> Result<(Vec<RawSeg>, Timing), String> {
     installed_model(s)?;
     progress(0.02, &tr!("décodage audio", "decoding audio", "decodificando audio", "Audio dekodieren"));
     let t0 = Instant::now();
     let audio = chunks::decode_mono_16k(file)?;
     let decode_ms = t0.elapsed().as_millis() as u64;
-    let (segs, mut timing) = transcribe_pcm(s, &audio, diarize, speakers, progress)?;
+    let (segs, mut timing) = run_pcm(s, &audio, diar, progress)?;
     timing.stages.decode_ms = decode_ms;
     Ok((segs, timing))
 }
@@ -245,41 +291,87 @@ fn installed_model(s: &Settings) -> Result<&'static ModelInfo, String> {
 
 /// Transcrit de l'audio mono 16 kHz déjà en mémoire (dictée, fichiers décodés).
 /// Renvoie aussi les temps mesurés : le chargement du modèle est compté à part.
+///
+/// Avec diarisation, la séparation des voix (ONNX Runtime CPU) tourne en même temps que Whisper,
+/// qui transcrit les tours de la détection de parole. Chaque mot reçoit ensuite la voix qui parlait
+/// à son instant. Durée d'une piste : la plus longue des deux étapes au lieu de leur somme.
 pub fn transcribe_pcm(s: &Settings, audio: &[f32], diarize: bool, speakers: Option<u32>, progress: Progress) -> Result<(Vec<RawSeg>, Timing), String> {
+    run_pcm(s, audio, if diarize { Diar::Run(speakers) } else { Diar::Off }, progress)
+}
+
+fn run_pcm(s: &Settings, audio: &[f32], diar: Diar, progress: Progress) -> Result<(Vec<RawSeg>, Timing), String> {
     let m = installed_model(s)?;
+    let diarize = !matches!(diar, Diar::Off);
     let duration = audio.len() as f64 / SR;
     let mut timing = Timing { model: m.id, gpu: s.local_use_gpu && hardware().gpu_usable(), audio_s: duration, ..Default::default() };
 
     let t_regions = Instant::now();
-    let regions = if diarize {
-        progress(0.05, &tr!("séparation des voix", "separating voices", "separando voces", "Stimmen trennen"));
-        match diarize_regions(audio, speakers, &|f| progress(0.05 + 0.3 * f, &tr!("séparation des voix", "separating voices", "separando voces", "Stimmen trennen"))) {
-            Ok(r) => r,
-            Err(e) => {
-                eprintln!("diarisation indisponible ({e}), repli sur la détection de parole");
-                vad_regions(audio)?
-            }
-        }
-    } else {
-        progress(0.05, &tr!("détection de la parole", "detecting speech", "detectando voz", "Sprache erkennen"));
-        vad_regions(audio)?
-    };
-    let regions = merge(regions, duration);
+    progress(0.05, &tr!("détection de la parole", "detecting speech", "detectando voz", "Sprache erkennen"));
+    let regions = merge(vad_regions(audio)?, duration);
     timing.stages.regions_ms = t_regions.elapsed().as_millis() as u64;
     if regions.is_empty() {
         return Ok((vec![], timing));
     }
-
-    progress(0.36, &tr!("chargement du modèle", "loading model", "cargando modelo", "Modell laden"));
-    let blocks = pack(&regions, audio);
-    let mut out = Vec::new();
-    let mut lang_votes: Vec<(String, f64)> = Vec::new();
     let total: f64 = regions.iter().map(|r| r.end - r.start).sum();
-    let mut done = 0.0;
-    decode(s, m, &blocks, &mut None, &mut lang_votes, &mut out, &mut timing, &mut |speech| {
-        done += speech;
-        progress(0.4 + 0.6 * (done / total) as f32, &tr!("transcription", "transcribing", "transcribiendo", "Transkription"));
+
+    // Avancement des deux calculs (millièmes), combiné en une seule progression.
+    let (run, mut pre) = match diar {
+        Diar::Off => (None, None),
+        Diar::Run(n) => (Some(n), None),
+        Diar::Pre(p) => (None, Some(p)),
+    };
+    let whisper_done = AtomicU32::new(0);
+    let diar_done = pre.as_ref().map_or_else(|| Arc::new(AtomicU32::new(if diarize { 0 } else { 1000 })), |p| p.done.clone());
+    let report = || {
+        let (w, d) = (whisper_done.load(Ordering::Relaxed) as f32 / 1000.0, diar_done.load(Ordering::Relaxed) as f32 / 1000.0);
+        let f = if diarize { 0.6 * w + 0.4 * d } else { w };
+        let stage = if w < 1.0 { tr!("transcription", "transcribing", "transcribiendo", "Transkription") } else { tr!("séparation des voix", "separating voices", "separando voces", "Stimmen trennen") };
+        progress(0.08 + 0.92 * f, &stage);
+    };
+
+    let cancel = AtomicBool::new(false);
+    let (words, turns) = std::thread::scope(|sc| {
+        let (report_ref, diar_ref, cancel_ref) = (&report, &diar_done, &cancel);
+        let diar = run.map(|speakers| {
+            sc.spawn(move || {
+                diarize::turns(audio, speakers, cancel_ref, &|f| {
+                    diar_ref.store((f * 1000.0) as u32, Ordering::Relaxed);
+                    report_ref();
+                })
+            })
+        });
+        let blocks = pack(&regions, audio);
+        let mut words = Vec::new();
+        let mut done = 0.0;
+        let res = decode(s, m, &blocks, &mut None, &mut Vec::new(), &mut words, &mut timing, &mut |speech| {
+            done += speech;
+            whisper_done.store((done / total * 1000.0) as u32, Ordering::Relaxed);
+            report();
+        });
+        if res.is_err() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        let t_wait = Instant::now();
+        let turns = match diar {
+            Some(h) => Some(h.join().unwrap_or_else(|_| Err("diarisation interrompue".into()))),
+            None => pre.as_mut().and_then(|p| p.handle.take()).map(|h| h.join().unwrap_or_else(|_| Err("diarisation interrompue".into()))),
+        };
+        report();
+        timing.stages.regions_ms += t_wait.elapsed().as_millis() as u64;
+        res.map(|_| (words, turns))
     })?;
+    let turns = match turns {
+        Some(Ok(t)) => Some(t),
+        Some(Err(e)) => {
+            eprintln!("diarisation indisponible ({e}), transcription sans locuteurs");
+            None
+        }
+        None => None,
+    };
+    let mut out = group(words, |w| match &turns {
+        Some(t) => diarize::speaker_at(t, w.at),
+        None => None,
+    });
     out.sort_by(|a, b| a.start.total_cmp(&b.start));
     timing.speech_s = total;
     timing.words = out.iter().map(|r| stats::count_words(&r.text)).sum();
@@ -289,13 +381,13 @@ pub fn transcribe_pcm(s: &Settings, audio: &[f32], diarize: bool, speakers: Opti
 /// État Whisper gardé d'un appel de `decode` à l'autre, avec le modèle (fichier, GPU) qui l'a créé.
 type KeptState = Option<(PathBuf, bool, WhisperState)>;
 
-/// Passe Whisper sur des blocs, dans l'ordre. `state`, `lang_votes` (langues détectées) et `out`
+/// Passe Whisper sur des blocs, dans l'ordre. `state`, `lang_votes` (langues détectées) et `words`
 /// sont prolongés d'un appel à l'autre : la dictée au fil de l'eau (`Live`) transcrit ses blocs en
 /// plusieurs fois avec le même résultat qu'en une seule. L'état compte : il porte le générateur
 /// aléatoire des nouvelles tentatives à température plus haute, un état neuf change le texte.
 /// `on_block` reçoit la parole de chaque bloc.
 #[allow(clippy::too_many_arguments)]
-fn decode(s: &Settings, m: &'static ModelInfo, blocks: &[Block], state: &mut KeptState, lang_votes: &mut Vec<(String, f64)>, out: &mut Vec<RawSeg>, timing: &mut Timing, on_block: &mut dyn FnMut(f64)) -> Result<(), String> {
+fn decode(s: &Settings, m: &'static ModelInfo, blocks: &[Block], state: &mut KeptState, lang_votes: &mut Vec<(String, f64)>, words: &mut Vec<Word>, timing: &mut Timing, on_block: &mut dyn FnMut(f64)) -> Result<(), String> {
     let mut guard = ENGINE.lock().unwrap();
     if let Some(ms) = ensure(&mut guard, s, m)? {
         timing.load_ms = Some(timing.load_ms.unwrap_or(0) + ms);
@@ -312,6 +404,7 @@ fn decode(s: &Settings, m: &'static ModelInfo, blocks: &[Block], state: &mut Kep
     let state = &mut state.as_mut().unwrap().2;
     let threads = hardware().threads.clamp(1, 8) as i32;
     let eot = loaded.ctx.token_eot();
+    let mut block_id = words.last().map_or(0, |w| w.block + 1);
 
     for blk in blocks {
         let speech: f64 = blk.pieces.iter().map(|p| p.len).sum();
@@ -357,25 +450,7 @@ fn decode(s: &Settings, m: &'static ModelInfo, blocks: &[Block], state: &mut Kep
             }
         }
 
-        // Chaque mot est rendu au tour de parole d'où il vient (horodatage DTW) ; le texte
-        // n'est coupé que lorsque le locuteur change.
-        // Les segments Whisper sont fusionnés tant que le locuteur ne change pas et que
-        // la parole est continue (pause < 1,5 s).
-        let mut cur: Option<Cur> = None;
-        let flush = |c: Option<Cur>, out: &mut Vec<RawSeg>| {
-            let Some(c) = c else { return };
-            let text = String::from_utf8_lossy(&c.bytes).trim().to_string();
-            if text.is_empty() || is_hallucination(&text) || (c.unsure && text.len() < 12) {
-                return;
-            }
-            out.push(RawSeg {
-                start: (c.start * 100.0).round() / 100.0,
-                end: (c.end.max(c.start) * 100.0).round() / 100.0,
-                speaker: c.speaker,
-                text,
-                lang: detected.clone(),
-            });
-        };
+        // Chaque mot est rendu à l'instant de la piste d'où il vient (horodatage DTW).
         for seg in state.as_iter() {
             let unsure = seg.no_speech_probability() > 0.8;
             for i in 0..seg.n_tokens() {
@@ -386,23 +461,11 @@ fn decode(s: &Settings, m: &'static ModelInfo, blocks: &[Block], state: &mut Kep
                 let d = tok.token_data();
                 let t = if d.t_dtw >= 0 { d.t_dtw as f64 / 100.0 } else { (d.t0 + d.t1) as f64 / 200.0 };
                 let pi = blk.piece_at(t);
-                let at = blk.to_source(pi, t);
-                let speaker = &blk.pieces[pi].speaker;
-                let bytes = tok.to_bytes().unwrap_or_default();
-                match &mut cur {
-                    Some(c) if &c.speaker == speaker && at - c.end < MERGE_PAUSE => {
-                        c.end = at;
-                        c.unsure &= unsure;
-                        c.bytes.extend_from_slice(bytes);
-                    }
-                    _ => {
-                        flush(cur.take(), out);
-                        cur = Some(Cur { speaker: speaker.clone(), start: at, end: at, unsure, bytes: bytes.to_vec() });
-                    }
-                }
+                let bytes = tok.to_bytes().unwrap_or_default().to_vec();
+                words.push(Word { block: block_id, at: blk.to_source(pi, t), speaker: blk.pieces[pi].speaker.clone(), unsure, lang: detected.clone(), bytes });
             }
         }
-        flush(cur, out);
+        block_id += 1;
         on_block(speech);
     }
     timing.stages.whisper_ms += t_whisper.elapsed().as_millis() as u64;
@@ -421,7 +484,7 @@ fn decode(s: &Settings, m: &'static ModelInfo, blocks: &[Block], state: &mut Kep
 pub struct Live {
     s: Settings,
     m: &'static ModelInfo,
-    vad: sherpa_rs::silero_vad::SileroVad,
+    vad: vad::SileroVad,
     /// Tout l'audio reçu, depuis le début.
     audio: Vec<f32>,
     /// Échantillons déjà passés à la VAD.
@@ -430,7 +493,7 @@ pub struct Live {
     regions: Vec<Region>,
     state: KeptState,
     lang_votes: Vec<(String, f64)>,
-    out: Vec<RawSeg>,
+    words: Vec<Word>,
     timing: Timing,
 }
 
@@ -438,7 +501,7 @@ impl Live {
     pub fn new(s: &Settings) -> Result<Self, String> {
         let m = installed_model(s)?;
         let timing = Timing { model: m.id, gpu: s.local_use_gpu && hardware().gpu_usable(), ..Default::default() };
-        Ok(Self { s: s.clone(), m, vad: new_vad()?, audio: Vec::new(), fed: 0, regions: Vec::new(), state: None, lang_votes: Vec::new(), out: Vec::new(), timing })
+        Ok(Self { s: s.clone(), m, vad: vad::SileroVad::new()?, audio: Vec::new(), fed: 0, regions: Vec::new(), state: None, lang_votes: Vec::new(), words: Vec::new(), timing })
     }
 
     /// Ajoute de l'audio mono 16 kHz. Transcrit les blocs devenus définitifs (bloquant).
@@ -446,9 +509,9 @@ impl Live {
         self.audio.extend_from_slice(pcm);
         let t = Instant::now();
         let mut found = false;
-        while self.fed + VAD_WINDOW <= self.audio.len() {
-            self.vad.accept_waveform(self.audio[self.fed..self.fed + VAD_WINDOW].to_vec());
-            self.fed += VAD_WINDOW;
+        while self.fed + vad::WINDOW <= self.audio.len() {
+            self.vad.accept_waveform(&self.audio[self.fed..self.fed + vad::WINDOW])?;
+            self.fed += vad::WINDOW;
             found |= drain_vad(&mut self.vad, &mut self.regions);
         }
         self.timing.stages.regions_ms += t.elapsed().as_millis() as u64;
@@ -465,7 +528,7 @@ impl Live {
             return Ok(());
         }
         let mut speech = 0.0;
-        decode(&self.s, self.m, &blocks, &mut self.state, &mut self.lang_votes, &mut self.out, &mut self.timing, &mut |sp| speech += sp)?;
+        decode(&self.s, self.m, &blocks, &mut self.state, &mut self.lang_votes, &mut self.words, &mut self.timing, &mut |sp| speech += sp)?;
         self.timing.speech_s += speech;
         Ok(())
     }
@@ -474,14 +537,14 @@ impl Live {
     pub fn finish(mut self) -> Result<(Vec<RawSeg>, Timing), String> {
         let t = Instant::now();
         if self.fed < self.audio.len() {
-            self.vad.accept_waveform(self.audio[self.fed..].to_vec());
+            self.vad.accept_waveform(&self.audio[self.fed..])?;
             self.fed = self.audio.len();
         }
-        self.vad.flush();
+        self.vad.flush()?;
         drain_vad(&mut self.vad, &mut self.regions);
         self.timing.stages.regions_ms += t.elapsed().as_millis() as u64;
         self.commit(true)?;
-        let mut out = self.out;
+        let mut out = group(self.words, |w| w.speaker.clone());
         out.sort_by(|a, b| a.start.total_cmp(&b.start));
         let mut timing = self.timing;
         timing.audio_s = self.audio.len() as f64 / SR;
@@ -571,12 +634,64 @@ fn prompt_for(lang: &str) -> Option<&'static str> {
     })
 }
 
+/// Jeton Whisper placé dans la piste.
+struct Word {
+    /// Bloc Whisper d'origine : un segment ne déborde jamais d'un bloc.
+    block: usize,
+    /// Instant dans la piste (s).
+    at: f64,
+    /// Voix du tour d'où vient le mot (`None` sans diarisation).
+    speaker: Option<String>,
+    unsure: bool,
+    lang: Option<String>,
+    bytes: Vec<u8>,
+}
+
 struct Cur {
+    block: usize,
     speaker: Option<String>,
     start: f64,
     end: f64,
     unsure: bool,
+    lang: Option<String>,
     bytes: Vec<u8>,
+}
+
+/// Regroupe les mots en segments : un segment est coupé quand le bloc ou la voix change, ou après
+/// une pause de plus de `MERGE_PAUSE`. `speaker` donne la voix de chaque mot.
+fn group(words: Vec<Word>, speaker: impl Fn(&Word) -> Option<String>) -> Vec<RawSeg> {
+    let mut out = Vec::new();
+    let flush = |c: Option<Cur>, out: &mut Vec<RawSeg>| {
+        let Some(c) = c else { return };
+        let text = String::from_utf8_lossy(&c.bytes).trim().to_string();
+        if text.is_empty() || is_hallucination(&text) || (c.unsure && text.len() < 12) {
+            return;
+        }
+        out.push(RawSeg {
+            start: (c.start * 100.0).round() / 100.0,
+            end: (c.end.max(c.start) * 100.0).round() / 100.0,
+            speaker: c.speaker,
+            text,
+            lang: c.lang,
+        });
+    };
+    let mut cur: Option<Cur> = None;
+    for w in words {
+        let spk = speaker(&w);
+        match &mut cur {
+            Some(c) if c.block == w.block && c.speaker == spk && w.at - c.end < MERGE_PAUSE => {
+                c.end = w.at;
+                c.unsure &= w.unsure;
+                c.bytes.extend_from_slice(&w.bytes);
+            }
+            _ => {
+                flush(cur.take(), &mut out);
+                cur = Some(Cur { block: w.block, speaker: spk, start: w.at, end: w.at, unsure: w.unsure, lang: w.lang, bytes: w.bytes });
+            }
+        }
+    }
+    flush(cur, &mut out);
+    out
 }
 
 /// Morceau de parole placé dans un bloc : `at` = position dans le bloc, `start` = dans la piste.
@@ -683,98 +798,26 @@ fn is_hallucination(t: &str) -> bool {
 
 // ------------------------------------------------------------------ découpage
 
-/// Fenêtre d'analyse de Silero VAD (échantillons).
-const VAD_WINDOW: usize = 512;
-
-fn new_vad() -> Result<sherpa_rs::silero_vad::SileroVad, String> {
-    use sherpa_rs::silero_vad::{SileroVad, SileroVadConfig};
-    let cfg = SileroVadConfig {
-        model: models::bundled(VAD_MODEL)?.to_string_lossy().into_owned(),
-        min_silence_duration: 0.5,
-        min_speech_duration: 0.25,
-        max_speech_duration: 25.0,
-        threshold: 0.5,
-        sample_rate: chunks::SR,
-        window_size: VAD_WINDOW as i32,
-        provider: None,
-        num_threads: Some(1),
-        debug: false,
-    };
-    SileroVad::new(cfg, 60.0).map_err(|e| format!("VAD : {e}"))
-}
-
 /// Ajoute à `out` les tours de parole terminés. Renvoie vrai s'il y en avait.
-fn drain_vad(vad: &mut sherpa_rs::silero_vad::SileroVad, out: &mut Vec<Region>) -> bool {
+fn drain_vad(vad: &mut vad::SileroVad, out: &mut Vec<Region>) -> bool {
     let mut any = false;
-    while !vad.is_empty() {
-        let seg = vad.front();
-        let start = seg.start as f64 / SR;
-        out.push(Region { start, end: start + seg.samples.len() as f64 / SR, speaker: None });
-        vad.pop();
+    while let Some((start, end)) = vad.pop() {
+        out.push(Region { start, end, speaker: None });
         any = true;
     }
     any
 }
 
 fn vad_regions(audio: &[f32]) -> Result<Vec<Region>, String> {
-    let mut vad = new_vad()?;
+    let mut vad = vad::SileroVad::new()?;
     let mut out = Vec::new();
-    for w in audio.chunks(VAD_WINDOW) {
-        vad.accept_waveform(w.to_vec());
+    for w in audio.chunks(vad::WINDOW) {
+        vad.accept_waveform(w)?;
         drain_vad(&mut vad, &mut out);
     }
-    vad.flush();
+    vad.flush()?;
     drain_vad(&mut vad, &mut out);
     Ok(out)
-}
-
-fn diarize_regions(audio: &[f32], speakers: Option<u32>, progress: &dyn Fn(f32)) -> Result<Vec<Region>, String> {
-    use sherpa_rs::diarize::{Diarize, DiarizeConfig};
-    // Nombre imposé pour cette transcription, sinon regroupement par seuil de similarité.
-    let clusters = speakers.map_or(-1, |n| n as i32);
-    let cfg = DiarizeConfig {
-        num_clusters: Some(clusters),
-        threshold: Some(0.6),
-        min_duration_on: Some(0.3),
-        min_duration_off: Some(0.5),
-        provider: None,
-        debug: false,
-    };
-    let seg = models::bundled(SEG_MODEL)?;
-    let emb = models::bundled(EMB_MODEL)?;
-    let mut d = Diarize::new(&seg, &emb, cfg).map_err(|e| format!("diarisation : {e}"))?;
-
-    // Le calcul est synchrone : il tourne dans un thread, la progression remonte par un canal.
-    let (tx, rx) = std::sync::mpsc::channel::<f32>();
-    let samples = audio.to_vec();
-    let segs = std::thread::scope(|sc| {
-        let h = sc.spawn(move || {
-            d.compute(
-                samples,
-                Some(Box::new(move |done, total| {
-                    if total > 0 {
-                        let _ = tx.send(done as f32 / total as f32);
-                    }
-                    0
-                })),
-            )
-        });
-        for f in rx {
-            progress(f);
-        }
-        h.join()
-    })
-    .map_err(|_| "diarisation interrompue".to_string())?;
-    let segs = match segs {
-        Ok(s) => s,
-        // Aucune parole détectée dans la piste.
-        Err(e) if e.to_string().contains("No segments") => return Ok(vec![]),
-        Err(e) => return Err(format!("diarisation : {e}")),
-    };
-    Ok(segs
-        .into_iter()
-        .map(|g| Region { start: g.start as f64, end: g.end as f64, speaker: Some(format!("spk{}", g.speaker)) })
-        .collect())
 }
 
 /// Élargit légèrement chaque tour, puis fusionne les tours proches d'un même locuteur.

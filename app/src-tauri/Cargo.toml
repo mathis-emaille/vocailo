@@ -27,9 +27,12 @@ tokio = { version = "1", features = ["time", "fs", "rt", "rt-multi-thread", "io-
 base64 = "0.22"
 png = "0.18"
 symphonia = { version = "0.5", default-features = false, features = ["mp3"] }
-# Moteur local embarqué : whisper.cpp (transcription) + sherpa-onnx (VAD, diarisation).
+# Moteur local embarqué : whisper.cpp (transcription) + ONNX Runtime (VAD Silero, diarisation).
 whisper-rs = "0.16"
-sherpa-rs = { version = "0.6.8", default-features = false, features = ["download-binaries", "static"] }
+ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "download-binaries", "tls-native", "copy-dylibs", "api-31"] }
+ndarray = "0.17"
+kodama = "0.3"
+rustfft = "6.4"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 tauri-plugin-global-shortcut = "2"
@@ -63,8 +66,3 @@ gpu = ["whisper-rs/vulkan"]
 [profile.release]
 opt-level = 3
 lto = "thin"
-
-# sherpa-rs-sys ajoute msvcrtd (CRT debug) quand son script de build est compilé avec
-# debug_assertions : incompatible avec notre CRT statique release → plantage du tas en dev.
-[profile.dev.build-override]
-debug-assertions = false

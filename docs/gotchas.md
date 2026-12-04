@@ -4,13 +4,10 @@ Chaque entrée : symptôme, cause, solution. Ajouter ici tout problème qui a co
 
 ## Build Windows
 
-**Liens en échec, symboles CRT en double (`/MD` contre `/MT`).** whisper-rs-sys compile en `/MD`,
-sherpa-rs en `/MT`. Solution : CRT statique partout : `+crt-static`, `CMAKE_MSVC_RUNTIME_LIBRARY`,
-`CMAKE_C_FLAGS_RELEASE=/MT` (whisper-rs-sys compile toujours en Release), `/NODEFAULTLIB` des CRT
-dynamiques, `staticVCRuntime: false` dans `tauri.conf.json`. Après un changement : `cargo clean -p whisper-rs-sys`.
-
-**« Debug Assertion Failed » (`debug_heap.cpp`) au lancement en dev.** `sherpa-rs-sys/build.rs` lie
-`msvcrtd` quand `debug_assertions` est actif. Solution : `[profile.dev.build-override] debug-assertions = false`.
+**Liens en échec, symboles CRT en double (`/MD` contre `/MT`).** `whisper-rs-sys` et `ort-sys`
+(binaries précompilés pyke) compilent tous deux en `/MD` (CRT dynamique). Ne pas activer `+crt-static`
+ni forcer `/MT` (l'ancien réglage venait de `sherpa-rs`, retiré). `staticVCRuntime: false` dans
+`tauri.conf.json`. Après un changement de drapeaux CRT : `cargo clean -p whisper-rs-sys`.
 
 **`__imp_EventWriteTransfer` non résolu.** Ajouter `advapi32.lib` aux `rustflags`.
 

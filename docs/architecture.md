@@ -87,8 +87,8 @@ dans `api.ts`, et la ligne correspondante ci-dessous si elle émet des événeme
 | Emplacement | Contenu |
 |---|---|
 | `Documents\Vocailo\<date>\` (réglable) | Une session, voir ci-dessous |
-| `%APPDATA%\com.vocailo.app\` | `settings.json`, `models\` (modèles Whisper téléchargés), `stats.json` (performances du moteur local), `icons\` (icônes d'applis en cache), `dictation\` (historique de dictée) |
-| Ressources de l'app | Modèles ONNX livrés (VAD, segmentation, empreintes) |
+| `%APPDATA%\com.vocailo.app\` | `settings.json`, `models\` (modèles Whisper et diarisation `diarize\` téléchargés), `stats.json` (performances du moteur local), `icons\` (icônes d'applis en cache), `dictation\` (historique de dictée) |
+| Ressources de l'app | Silero VAD (`silero_vad.onnx`, 630 Ko) ; modèles Whisper + diarisation ajoutés seulement dans l'installeur hors ligne |
 
 Structure d'une session (`session.rs`) :
 

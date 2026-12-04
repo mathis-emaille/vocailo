@@ -119,13 +119,20 @@ async fn transcribe_file(
     diarize: bool,
     speakers: Option<u32>,
     audio_seconds: f64,
+    // Moteur local : diarisation déjà lancée en fond pour cette piste.
+    pre: Option<native::Prefetch>,
     progress: &(dyn Fn(f32, &str) + Send + Sync),
 ) -> Result<(Vec<RawSeg>, Option<pricing::Cost>, Option<native::stats::Timing>), String> {
     let none = |(r, c)| (r, c, None);
     match engine {
         // Calcul lourd et bloquant : on libère le thread async le temps du traitement.
         Engine::Local => {
-            let (r, t) = tokio::task::block_in_place(|| native::transcribe(s, file, diarize, speakers, progress))?;
+            let diar = match pre {
+                Some(p) => native::Diar::Pre(p),
+                None if diarize => native::Diar::Run(speakers),
+                None => native::Diar::Off,
+            };
+            let (r, t) = tokio::task::block_in_place(|| native::transcribe_with(s, file, diar, progress))?;
             native::stats::record_run(native::stats::Kind::Session, &t, None);
             Ok((r, None, Some(t)))
         }
@@ -143,7 +150,7 @@ async fn transcribe_file(
 
 /// Transcrit une dictée (MP3 mono, une seule voix) avec un moteur externe.
 pub async fn transcribe_dictation(engine: Engine, s: &Settings, file: &Path, seconds: f64) -> Result<Vec<RawSeg>, String> {
-    transcribe_file(engine, s, file, false, None, seconds, &|_, _| {}).await.map(|(r, _, _)| r)
+    transcribe_file(engine, s, file, false, None, seconds, None, &|_, _| {}).await.map(|(r, _, _)| r)
 }
 
 pub async fn list_models(engine: Engine, s: &Settings) -> Result<Vec<String>, String> {
@@ -185,6 +192,35 @@ pub async fn transcribe_session(
     let n = tracks.len() as f32;
     let started = std::time::Instant::now();
     let mut run = RunStats::default();
+    // Moteur local : téléchargement à la demande des modèles de diarisation (au premier usage),
+    // puis lancement de la diarisation des pistes d'application en fond pendant le micro.
+    let mut pre: HashMap<String, native::Prefetch> = HashMap::new();
+    if engine == Engine::Local && native::status(s).is_ok() {
+        let app_tracks: Vec<_> = tracks.iter().filter(|t| t.kind != "mic").collect();
+        if !app_tracks.is_empty() && !native::models::diarization_installed() {
+            let label = tr!(
+                "téléchargement des modèles de voix",
+                "downloading voice models",
+                "descargando modelos de voz",
+                "Stimmmodelle werden heruntergeladen"
+            );
+            progress(0.01, &label);
+            if let Err(e) = native::models::ensure_diarization(|done, total| {
+                let frac = if total > 0 { (done as f32 / total as f32).clamp(0.0, 1.0) } else { 0.0 };
+                let pct = (frac * 100.0).round() as u32;
+                progress(0.01 + 0.04 * frac, &format!("{label} ({pct} %)"));
+            })
+            .await
+            {
+                eprintln!("téléchargement diarisation impossible ({e}), transcription sans locuteurs");
+            }
+        }
+        if native::models::diarization_installed() {
+            for t in app_tracks {
+                pre.insert(t.id.clone(), native::prefetch_diarization(&dir.join(t.mp3.as_ref().unwrap()), num_speakers));
+            }
+        }
+    }
 
     for (i, t) in tracks.iter().enumerate() {
         let file = dir.join(t.mp3.as_ref().unwrap());
@@ -193,7 +229,7 @@ pub async fn transcribe_session(
         let label = t.label.clone();
         let p = move |f: f32, stage: &str| progress(base + f / n, &format!("{label} · {stage}"));
         p(0.0, &tr!("envoi", "uploading", "enviando", "Hochladen"));
-        let (raw, cost, timing) = transcribe_file(engine, s, &file, !is_mic, num_speakers, meta.duration_s, &p)
+        let (raw, cost, timing) = transcribe_file(engine, s, &file, !is_mic, num_speakers, meta.duration_s, pre.remove(&t.id), &p)
             .await
             .map_err(|e| {
                 let l = &t.label;

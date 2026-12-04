@@ -13,7 +13,7 @@ le bon nombre change d'une réunion à l'autre.
 
 | Moteur | Effet de `speakers` |
 |---|---|
-| Local | `num_clusters` de sherpa-onnx. Sans valeur : seuil de similarité 0,6. Pas de fourchette possible. |
+| Local | nombre exact de groupes forcé dans le dendrogramme AHC. Sans valeur : seuil 0,70 et rattachement des petits groupes. |
 | Serveur distant | envoyé en `min_speakers` = `max_speakers` à pyannote |
 | ElevenLabs | `num_speakers` |
 | Deepgram, OpenAI | ignoré (champ masqué) |
@@ -43,14 +43,47 @@ enregistrés) : l'interface vérifie les identifiants avant de les enregistrer.
 
 Pipeline de `native::transcribe()` (fichier) et `native::transcribe_pcm()` (audio 16 kHz en mémoire, utilisé par la dictée) :
 1. décodage en mono 16 kHz ;
-2. régions de parole : diarisation sherpa-onnx (segmentation pyannote 3.0 + empreintes WeSpeaker
-   ResNet34), ou Silero VAD si la diarisation est désactivée ou échoue ;
-3. fusion des régions proches d'un même locuteur (`PAD` 0,2 s, écart max 1 s, région max 30 s) ;
-4. **mise en blocs** : les régions sont collées dans des blocs de 28 s au plus, séparées par 1 s de
+2. régions de parole : Silero VAD v4 (`native/vad.rs`, ONNX Runtime), puis fusion des régions proches (`PAD` 0,2 s, écart max 1 s,
+   région max 30 s) ;
+3. **mise en blocs** : les régions sont collées dans des blocs de 28 s au plus, séparées par 1 s de
    silence. Whisper encode toujours une fenêtre de 30 s : une passe par bloc au lieu d'une par tour,
    environ 4 fois plus rapide ;
-5. chaque mot est rendu à sa région d'origine grâce aux horodatages DTW (`t_dtw`). Le texte n'est
-   coupé que si le locuteur change ou après une pause de plus de 1,5 s (`MERGE_PAUSE`).
+4. Whisper rend chaque mot (jeton) à son instant dans la piste grâce aux horodatages DTW (`t_dtw`) ;
+5. pistes d'application : **diarisation en parallèle de Whisper** (`native/diarize.rs`, pipeline Rust
+   sur ONNX Runtime : segmentation pyannote 3.0 + empreintes 3D-Speaker CAM++ + regroupement AHC par
+   centroïdes style pyannote 3.1). Chaque mot reçoit la voix qui parlait à son instant (`speaker_at` :
+   le tour le plus court qui le contient, sinon le plus proche). Diarisation en échec : transcription
+   sans locuteurs ;
+6. regroupement (`group`) : le texte n'est coupé que si le bloc ou la voix change, ou après une
+   pause de plus de 1,5 s (`MERGE_PAUSE`).
+
+Diarisation (`native/diarize.rs`, ONNX Runtime CPU) :
+- **Modèles à la demande** (`native/models.rs`, `DIAR_ASSETS`) : `segmentation-community-1.onnx` (5,9 Mo) et
+  `campplus-voxceleb.onnx` (29,6 Mo) sont téléchargés automatiquement dans `<models_dir>/diarize/` à
+  la première transcription locale diarisée (barre de progression existante). Seul `silero_vad.onnx`
+  (630 Ko) reste embarqué dans l'installeur pour que la dictée fonctionne hors ligne immédiatement.
+- **Segmentation par lots** : fenêtres de 10 s décalées de 2 s, passées par lots de 16 à pyannote 3.0
+  (décodage powerset 7 classes vers 3 locuteurs locaux).
+- **Empreintes CAM++ et CMN actif** : banc de filtres Kaldi (80 bandes mel) extrait uniquement sur les
+  trames de parole propres (un seul locuteur actif), puis soustraction de la moyenne (CMN) sur ces
+  seules trames actives. Évite la dérive due aux silences numériques exacts (`0.0`) des applis VoIP
+  (Discord, Teams) qui découpait sinon une seule voix en plusieurs locuteurs.
+- **Regroupement AHC style pyannote 3.1** : liaison par centroïdes (`kodama::Method::Centroid`) sur
+  empreintes normalisées L2 (seuil 0,70, taille minimale de groupe 12 ramenée à 10 % sur les pistes
+  courtes), rattachement des petits groupes au centroïde le plus proche, puis affectation contrainte
+  sans doublon par fenêtre et reconstruction exclusive par superposition avec lissage temporel.
+- **Threads et parallélisme** : moitié des cœurs (8 au plus) pendant que Whisper tourne sur GPU.
+  Mesuré sur serveur (8 threads CPU) : ~18 s pour 15 min (52x temps réel), ~64 s pour 31 min (30x),
+  environ 3 fois plus rapide que l'ancien pipeline sherpa-onnx.
+- **Session** (`transcribe_session`, moteur local) : la diarisation de chaque piste d'application est
+  lancée en fond dès le début (`native::prefetch_diarization`), pendant la transcription des pistes
+  précédentes (le micro, sans diarisation). Une seule à la fois (`DIAR_QUEUE`). La piste la reçoit
+  par `Diar::Pre` (`transcribe_with`). Si la transcription échoue avant, la diarisation est annulée
+  proprement entre deux lots ou fenêtres (`cancel`).
+- Avant, Whisper transcrivait les tours de la diarisation : un passage où deux tours se chevauchent
+  était transcrit deux fois, sous deux locuteurs.
+- Ne pas découper la piste en tranches diarisées en parallèle : sur une tranche courte (3 min), des
+  voix proches passées par le même codec d'appel sont confondues.
 
 Réglages Whisper (whisper-rs, whisper.cpp) :
 - GPU : beam search 5 ; CPU : greedy `best_of` 5.
@@ -84,10 +117,14 @@ durée de la dictée.
 
 | Modèle | Taille | Choisi quand |
 |---|---|---|
-| Large v3 | 2,9 Go | GPU dédié avec 6 Go de VRAM ou plus |
-| Large v3 (compressé) | 1,0 Go | GPU dédié avec 3 Go ou plus |
-| Large v3 Turbo | 547 Mo | Autre GPU, ou CPU d'au moins 8 threads avec 8 Go de RAM |
+| Large v3 | 2,9 Go | Jamais automatiquement (au choix) |
+| Large v3 (compressé) | 1,0 Go | Jamais automatiquement (au choix) |
+| Large v3 Turbo | 547 Mo | Tout GPU, ou CPU d'au moins 8 threads avec 8 Go de RAM |
 | Small | 181 Mo | Petites configurations |
+
+Turbo est recommandé même sur un gros GPU : Large v3 (32 couches de décodage contre 4) transcrit
+3 à 5 fois plus lentement pour une qualité très proche. Mesuré sur 31 min d'appel (RTX 3080,
+Large v3, beam search 5) : 465 s de Whisper. Avant, Large v3 était choisi dès 6 Go de VRAM.
 
 - Téléchargés au premier usage depuis `huggingface.co/ggerganov/whisper.cpp` vers
   `%APPDATA%\com.vocailo.app\models` (fichier `.part` puis renommage, annulable).
@@ -119,7 +156,8 @@ dernier benchmark par modèle, GPU/CPU et source).
 - **Chargement** : mesuré dans `ensure()` à chaque chargement réel du modèle (transcription,
   préchargement de la dictée, benchmark).
 - **Transcription** : `transcribe_pcm` renvoie un `Timing` à côté des segments. Trois étapes :
-  `decode_ms` (MP3 vers PCM, 0 pour la dictée), `regions_ms` (diarisation ou VAD), `whisper_ms`.
+  `decode_ms` (MP3 vers PCM, 0 pour la dictée), `regions_ms` (VAD, plus l'attente de la diarisation
+  après Whisper), `whisper_ms`. Leur somme reste le temps réel écoulé.
   Le chrono Whisper démarre une fois le modèle chargé : le chargement n'entre jamais dans les vitesses.
 - Vitesse = secondes d'audio / secondes de calcul (x temps réel). Mots/s = mots produits / secondes
   de calcul (`count_words` : un mot par caractère CJK).

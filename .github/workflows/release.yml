@@ -76,7 +76,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: app\src-tauri\offline
-          key: offline-ggml-large-v3-turbo-q5_0
+          key: offline-turbo-diarize-v1
 
       - name: Install dependencies
         working-directory: app
