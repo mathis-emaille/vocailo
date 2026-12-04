@@ -1,0 +1,65 @@
+# Build et tests macOS à la demande (sans clé de signature ni publication).
+# Utile pour vérifier la compilation et récupérer un DMG de test sur macos-latest.
+name: macOS Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/app/src-tauri/target
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Cache cargo and build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            app/src-tauri/target
+          key: cargo-macos-${{ hashFiles('app/src-tauri/Cargo.lock') }}
+          restore-keys: cargo-macos-
+
+      - name: Install dependencies
+        working-directory: app
+        run: npm install --no-audit --no-fund
+
+      - name: TypeScript check
+        working-directory: app
+        run: npx tsc --noEmit
+
+      - name: Rust unit tests
+        working-directory: app/src-tauri
+        run: cargo test --lib
+
+      - name: Build unsigned DMG
+        working-directory: app
+        run: node scripts/ci-release-macos.mjs --unsigned
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vocailo-macos-dmg
+          path: app/src-tauri/target/release-out/*.dmg
+          if-no-files-found: error
+
+      - name: Trim build cache
+        if: always()
+        run: rm -rf app/src-tauri/target/release/bundle app/src-tauri/target/release-out

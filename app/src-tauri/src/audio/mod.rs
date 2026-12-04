@@ -6,7 +6,7 @@
 //! - `capture_loop()` : boucle bloquante qui livre de l'audio mono f32 @ 48 kHz
 //!
 //! Windows : WASAPI (process loopback). Linux : PulseAudio / PipeWire via `pactl` et `parec`.
-//! macOS (ScreenCaptureKit / Core Audio Taps) reste à faire.
+//! macOS : Core Audio + Core Audio Process Taps (macOS 14.2+).
 
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::AtomicBool;
@@ -18,20 +18,25 @@ mod windows;
 #[cfg(windows)]
 pub use self::windows::{capture_loop, exe_path, list_apps, list_input_devices};
 
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+pub use self::macos::{capture_loop, exe_path, list_apps, list_input_devices};
+
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
 pub use self::linux::{capture_loop, list_apps, list_input_devices};
 
-/// Pas d'extraction d'icône hors Windows pour l'instant.
-#[cfg(not(windows))]
+/// Pas d'extraction d'icône hors Windows et macOS pour l'instant.
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn exe_path(_exe: &str) -> Option<std::path::PathBuf> {
     None
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 mod unsupported;
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub use self::unsupported::{capture_loop, list_apps, list_input_devices};
 
 /// Fréquence d'échantillonnage interne de toutes les pistes.

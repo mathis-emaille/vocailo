@@ -16,7 +16,7 @@ pub struct Hardware {
     pub gpus: Vec<Gpu>,
     pub threads: usize,
     pub ram_mb: u64,
-    /// Ce binaire a été compilé avec l'accélération GPU (Vulkan).
+    /// Ce binaire a été compilé avec l'accélération GPU (Vulkan sur Windows, Metal sur macOS).
     pub gpu_build: bool,
 }
 
@@ -36,7 +36,7 @@ pub fn detect() -> Hardware {
         gpus: gpus(),
         threads: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4),
         ram_mb: ram_mb(),
-        gpu_build: cfg!(feature = "gpu"),
+        gpu_build: cfg!(any(feature = "gpu", target_os = "macos")),
     }
 }
 
@@ -76,7 +76,38 @@ fn gpus() -> Vec<Gpu> {
     out
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn gpus() -> Vec<Gpu> {
+    use std::ffi::CStr;
+    let mut buf = [0u8; 256];
+    let mut vram_mb = 0u64;
+    let mut integrated = false;
+    let ok = unsafe {
+        crate::macos::vocailo_mac_gpu_info(buf.as_mut_ptr().cast(), buf.len(), &mut vram_mb, &mut integrated)
+    };
+    if !ok {
+        return Vec::new();
+    }
+    let name = unsafe { CStr::from_ptr(buf.as_ptr().cast()) }.to_string_lossy().trim().to_string();
+    if name.is_empty() {
+        return Vec::new();
+    }
+    let lower = name.to_lowercase();
+    let vendor = if lower.contains("apple") {
+        "Apple"
+    } else if lower.contains("amd") || lower.contains("radeon") {
+        "AMD"
+    } else if lower.contains("intel") {
+        "Intel"
+    } else if lower.contains("nvidia") {
+        "NVIDIA"
+    } else {
+        "Autre"
+    };
+    vec![Gpu { name, vendor, vram_mb, integrated }]
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn gpus() -> Vec<Gpu> {
     Vec::new()
 }
@@ -92,7 +123,12 @@ fn ram_mb() -> u64 {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn ram_mb() -> u64 {
+    unsafe { crate::macos::vocailo_mac_ram_mb() }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn ram_mb() -> u64 {
     0
 }

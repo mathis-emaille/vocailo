@@ -13,6 +13,7 @@
     }
   },
   "app": {
+    "macOSPrivateApi": true,
     "windows": [
       {
         "title": "Vocailo",
@@ -59,6 +60,15 @@
         "installerHooks": "./installer.nsh",
         "installerIcon": "icons/icon.ico",
         "uninstallerIcon": "icons/icon.ico"
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "14.2",
+      "dmg": {
+        "windowSize": {
+          "width": 660,
+          "height": 400
+        }
       }
     }
   },

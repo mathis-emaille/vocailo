@@ -2,8 +2,8 @@
 
 ## Capture (`src-tauri/src/audio/`)
 
-`audio/mod.rs` définit l'interface commune. `windows.rs` (WASAPI) et `linux.rs` (PulseAudio /
-PipeWire) l'implémentent, `unsupported.rs` sert de bouche-trou pour macOS.
+`audio/mod.rs` définit l'interface commune. `windows.rs` (WASAPI), `macos.rs` (Core Audio + Process
+Taps) et `linux.rs` (PulseAudio / PipeWire) l'implémentent ; `unsupported.rs` sert de repli ailleurs.
 
 | Source | Technique WASAPI |
 |---|---|
@@ -18,6 +18,24 @@ PipeWire) l'implémentent, `unsupported.rs` sert de bouche-trou pour macOS.
   les 2 s (`WATCH_EVERY`) que le pid existe encore, sinon rouvre le flux sur la nouvelle instance.
   La piste contient du silence pendant l'absence. Une erreur de flux d'application déclenche aussi
   une reconnexion au lieu d'arrêter la piste.
+
+### macOS (`macos.rs` + `src/macos/bridge.m`)
+
+Passe par Core Audio et Core Audio Process Taps (macOS 14.2+), via un pont Objective-C (`bridge.m`,
+compilé par `build.rs` avec `cc`). Aucun pilote virtuel nécessaire.
+
+| Source | Technique Core Audio |
+|---|---|
+| Micro | Périphérique d'entrée Core Audio (`AudioDeviceCreateIOProcID`), rééchantillonné en mono f32 48 kHz si besoin |
+| Tout le système | `CATapDescription` global excluant les processus de Vocailo, encapsulé dans un périphérique agrégé privé |
+| Une application | `CATapDescription` mixant tous les processus Core Audio de l'appli (y compris ses helpers Electron / navigateur) |
+
+- Clé d'application : bundle ID en minuscules (`com.hnc.discord`, etc.), résolu en remontant la
+  hiérarchie de processus jusqu'à l'application `.app` propriétaire.
+- Surveillance toutes les 2 s (`WATCH_EVERY`) : une empreinte des objets processus Core Audio permet
+  de rouvrir le tap si l'application redémarre ou lance un nouveau helper audio.
+- Permissions : `NSMicrophoneUsageDescription` et `NSAudioCaptureUsageDescription` dans
+  `src-tauri/Info.plist`.
 
 ### Linux (`linux.rs`)
 

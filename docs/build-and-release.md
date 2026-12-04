@@ -29,6 +29,11 @@
   Hooks NSIS : `src-tauri/installer.nsh` (`bundle.windows.nsis.installerHooks`).
   Icône de l'installeur et du désinstalleur : `installerIcon` et `uninstallerIcon` (`icons/icon.ico`).
   Sans eux, NSIS met son icône générique.
+- macOS (Apple Silicon / Intel, macOS 14.2+) : `whisper-rs/metal` est activé automatiquement dans
+  `Cargo.toml` (aucun SDK externe). Définir `CARGO_TARGET_DIR` (sinon `.cargo/config.toml` utilise
+  `C:\cst`) et compiler avec `--config src-tauri/tauri.macos.conf.json` (`targets: ["app", "dmg"]`).
+  Les permissions audio sont déclarées dans `src-tauri/Info.plist`. En CI headless, `CI=true` évite
+  les appels AppleScript/Finder de `bundle_dmg.sh`.
 - Installeur hors ligne (`--offline`) : `ggml-large-v3-turbo-q5_0.bin` (547 Mo) et les modèles de
   diarisation (`segmentation-community-1.onnx`, `campplus-voxceleb.onnx`, 35,5 Mo) téléchargés une
   fois dans `src-tauri/offline/`, ajoutés aux ressources via `tauri.offline.conf.json`.
@@ -43,13 +48,21 @@ Deux temps : la version se prépare en local, la CI compile et publie.
    `main`, dépôt propre) : met la version dans `package.json`, `tauri.conf.json`, `Cargo.toml`, `Cargo.lock`, commite
    `Chore: release vx.y.z`, crée le tag annoté `vx.y.z` (son message = les notes) et pousse. Les notes
    deviennent la page de la release GitHub (Markdown, même plan que les versions précédentes).
-2. Le tag déclenche `.github/workflows/release.yml` (runner `windows-latest`). Le job attend
-   l'approbation de l'environnement `release` : `release.mjs` la donne aussitôt avec le compte `gh`
-   connecté (`scripts/approve-release.mjs`, utilisable seul : `node scripts/approve-release.mjs vx.y.z`).
-   Seul un reviewer de l'environnement (le propriétaire) peut approuver : pour un autre compte, le run reste bloqué.
-3. `scripts/ci-release.mjs` : build GPU signée, `latest.json`, installeur hors ligne
-   (`Vocailo_x.y.z_x64-offline-setup.exe`, hors auto-update), puis `gh release create`.
-   Fichiers rassemblés dans `<target>/release-out/` car les deux installeurs sortent sous le même nom.
+2. Le tag déclenche `.github/workflows/release.yml` (jobs parallèles `build-windows` sur
+   `windows-latest` et `build-macos` sur `macos-latest`, puis `publish` sur `ubuntu-latest`). Les
+   deux jobs de build partagent l'environnement `release` : `release.mjs` l'approuve aussitôt avec
+   le compte `gh` connecté (`scripts/approve-release.mjs`, utilisable seul :
+   `node scripts/approve-release.mjs vx.y.z`). Seul un reviewer de l'environnement (le propriétaire)
+   peut approuver : pour un autre compte, le run reste bloqué.
+3. `build-windows` (`scripts/ci-release.mjs --stage-only`) produit `Vocailo_x.y.z_x64-setup.exe`,
+   `.sig`, `Vocailo_x.y.z_x64-offline-setup.exe` et `platform-windows-x86_64.json`.
+   `build-macos` (`scripts/ci-release-macos.mjs --stage-only`) produit `Vocailo_x.y.z_aarch64.dmg`,
+   `Vocailo_x.y.z_aarch64.app.tar.gz`, `.sig`, `Vocailo_x.y.z_aarch64-offline.dmg` et
+   `platform-darwin-aarch64.json`.
+   `publish` (`scripts/ci-publish.mjs`) fusionne les plateformes dans `latest.json` et exécute
+   `gh release create`.
+   Le workflow manuel `.github/workflows/macos-build.yml` (`workflow_dispatch`, sans secrets) permet
+   de lancer `cargo test --lib` et un DMG non signé sur `macos-latest` à tout moment.
 
 Runner CI : SDK Vulkan installé depuis LunarG (version dans le workflow, en cache), libclang du LLVM
 préinstallé, CMake de Visual Studio trouvé par `vsenv.mjs`. Loader `vulkan-1.dll` pris dans le SDK

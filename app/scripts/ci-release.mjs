@@ -1,5 +1,7 @@
-// Compile, signe et publie la version de package.json (lancé par la CI sur un tag vX.Y.Z).
-// Produit l'installeur GPU (auto-update), sa signature, latest.json et l'installeur hors ligne.
+// Compile et signe la version Windows de package.json (lancé par la CI sur un tag vX.Y.Z).
+// Produit l'installeur GPU (auto-update), sa signature et l'installeur hors ligne.
+// Avec --stage-only (CI multi-OS) : écrit platform-windows-x86_64.json sans publier la release.
+// Sans --stage-only (secours local) : écrit latest.json et publie directement via gh release create.
 // Prérequis : TAURI_SIGNING_PRIVATE_KEY(_PASSWORD), gh connecté (GH_TOKEN en CI).
 import { execSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -8,6 +10,7 @@ import { vsenvCommand } from "./vsenv.mjs";
 import { prepareOfflineModel, prepareVulkanLoader } from "./bundle-extras.mjs";
 
 const REPO = "mathis-emaille/vocailo";
+const stageOnly = process.argv.includes("--stage-only");
 const version = JSON.parse(readFileSync("package.json", "utf8")).version;
 const tag = `v${version}`;
 if (!process.env.TAURI_SIGNING_PRIVATE_KEY) throw new Error("TAURI_SIGNING_PRIVATE_KEY manquante");
@@ -28,6 +31,25 @@ mkdirSync(out, { recursive: true });
 const exe = `Vocailo_${version}_x64-setup.exe`;
 copyFileSync(join(dir, exe), join(out, exe));
 copyFileSync(join(dir, `${exe}.sig`), join(out, `${exe}.sig`));
+
+const platformEntry = {
+  platform: "windows-x86_64",
+  signature: readFileSync(join(out, `${exe}.sig`), "utf8"),
+  url: `https://github.com/${REPO}/releases/download/${tag}/${exe}`,
+};
+writeFileSync(join(out, "platform-windows-x86_64.json"), JSON.stringify(platformEntry, null, 2));
+
+// Installeur hors ligne : même app, modèle Turbo et diarisation inclus. Hors auto-update.
+await prepareOfflineModel();
+build("--config src-tauri/tauri.offline.conf.json");
+const offExe = `Vocailo_${version}_x64-offline-setup.exe`;
+copyFileSync(join(dir, exe), join(out, offExe));
+
+if (stageOnly) {
+  console.log(`\nArtefacts Windows prêts dans ${out}`);
+  process.exit(0);
+}
+
 const latest = join(out, "latest.json");
 writeFileSync(
   latest,
@@ -37,22 +59,13 @@ writeFileSync(
       notes,
       pub_date: new Date().toISOString(),
       platforms: {
-        "windows-x86_64": {
-          signature: readFileSync(join(out, `${exe}.sig`), "utf8"),
-          url: `https://github.com/${REPO}/releases/download/${tag}/${exe}`,
-        },
+        [platformEntry.platform]: { signature: platformEntry.signature, url: platformEntry.url },
       },
     },
     null,
     2,
   ),
 );
-
-// Installeur hors ligne : même app, modèle Turbo inclus. Hors auto-update.
-await prepareOfflineModel();
-build("--config src-tauri/tauri.offline.conf.json");
-const offExe = `Vocailo_${version}_x64-offline-setup.exe`;
-copyFileSync(join(dir, exe), join(out, offExe));
 
 const notesFile = join(out, "notes.md");
 writeFileSync(notesFile, notes + "\n");

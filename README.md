@@ -85,10 +85,13 @@ Download the installer from the [latest release](https://github.com/mathis-email
 
 | File | Size | For whom |
 |---|---|---|
-| `Vocailo_x.y.z_x64-setup.exe` | ~40 MB | The transcription model is downloaded on first use, chosen for your hardware |
-| `Vocailo_x.y.z_x64-offline-setup.exe` | ~590 MB | Offline machines: Whisper Turbo model included |
+| `Vocailo_x.y.z_x64-setup.exe` | ~40 MB | Windows: the transcription model is downloaded on first use, chosen for your hardware |
+| `Vocailo_x.y.z_x64-offline-setup.exe` | ~590 MB | Windows offline machines: Whisper Turbo and diarization models included |
+| `Vocailo_x.y.z_aarch64.dmg` | ~30 MB | macOS (Apple Silicon): Metal GPU enabled, models downloaded on first use |
+| `Vocailo_x.y.z_aarch64-offline.dmg` | ~600 MB | macOS offline machines: Whisper Turbo and diarization models included |
 
-Requirements: Windows 10 (version 2004) or Windows 11. The app updates itself.
+Requirements: Windows 10 (version 2004) / Windows 11, or macOS 14.2+ (Apple Silicon). The app updates itself.
+On macOS (unsigned build): run `xattr -cr /Applications/Vocailo.app` once after copying to Applications, and allow Microphone, System Audio Recording, and Accessibility (for auto-paste).
 
 > [!IMPORTANT]
 > Tell participants before recording: the law requires it in many countries.
@@ -145,7 +148,7 @@ and [`docs/gotchas.md`](docs/gotchas.md).
 |---|---|
 | Windows 10 2004+ / 11 | Supported |
 | Linux (PulseAudio, PipeWire) | Capture written, not yet built or tested |
-| macOS | Not supported yet |
+| macOS 14.2+ (Apple Silicon) | Supported (Core Audio Process Taps, Metal GPU, DMG release) |
 
 ## FAQ
 

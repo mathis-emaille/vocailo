@@ -45,4 +45,4 @@ Voir `ideas.md` pour les pistes futures (bot Discord).
 - [x] Livrer le loader Vulkan avec l'exe (machines sans pilote GPU).
 - [x] Reconnexion quand l'appli capturée est relancée, clés API chiffrées (DPAPI), installeur hors ligne.
 - [x] Backend de capture Linux (`pactl`/`parec`) : compilé, non testé.
-- [ ] Backend macOS (ScreenCaptureKit / Core Audio Taps).
+- [x] Backend macOS (Core Audio + Process Taps 14.2+, Metal, dictée, CI DMG) : écrit, à valider sur un Mac.

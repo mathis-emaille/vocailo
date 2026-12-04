@@ -15,7 +15,7 @@ React (app/src)  --invoke-->  commandes Tauri (lib.rs)  -->  recorder / finalize
 
 | Champ | Rôle |
 |---|---|
-| `icons` | `app_icon(exe)` : icône de l'exécutable (Windows, `SHDefExtractIconW` 64 px) en data URL PNG. Cache disque `icons\<exe>.png` réextrait après 7 jours, pour afficher l'icône d'une appli fermée. `TrackMeta.exe` relie une piste à son appli |
+| `icons` | `app_icon(exe)` : icône de l'application (Windows : `SHDefExtractIconW`, macOS : `NSWorkspace iconForFile:`, 64 px) en data URL PNG. Cache disque `icons/<exe>.png` réextrait après 7 jours, pour afficher l'icône d'une appli fermée. `TrackMeta.exe` relie une piste à son appli |
 | `settings` | Réglages en mémoire, sauvegardés dans `%APPDATA%\com.vocailo.app\settings.json`. Clés API et jeton serveur chiffrés par DPAPI (`dpapi:<hex>`, lisibles seulement par le même compte Windows) ; une ancienne valeur en clair est relue puis chiffrée au prochain enregistrement |
 | `recording` | Enregistrement actif (`ActiveRecording`), un seul à la fois |
 | `busy` | Sessions en cours de finalisation ou de transcription (évite les doublons) |
@@ -34,17 +34,17 @@ React (app/src)  --invoke-->  commandes Tauri (lib.rs)  -->  recorder / finalize
 - `user_name` vide par défaut : `l10n::user_name()` le remplace par Moi, Me, Yo ou Ich.
 - Annulation d'un téléchargement de modèle : erreur au code stable `cancelled`, traduite par l'interface.
 
-## Lancement au démarrage de Windows (`autostart.rs`)
+## Lancement au démarrage (`autostart.rs`)
 
 - Réglage `autostart`, activé par défaut (aussi pour les réglages existants : champ absent = vrai).
   Interrupteur en tête du panneau Général des Réglages.
-- Valeur `Vocailo` sous `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` :
-  `"<exe>" --autostart`. Pas de droits administrateur.
-- Écrite ou retirée au lancement et à chaque `save_settings` : suit l'exe s'il change de place,
+- Windows : valeur `Vocailo` sous `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
+  (`"<exe>" --autostart`), retirée à la désinstallation (`src-tauri/installer.nsh`).
+- macOS : LaunchAgent `~/Library/LaunchAgents/com.vocailo.app.plist` (`RunAtLoad = true`).
+- Écrit ou retiré au lancement et à chaque `save_settings` : suit l'exe s'il change de place,
   et se rétablit après une mise à jour. Jamais en build de développement (`debug_assertions`).
 - Lancée avec `--autostart`, la fenêtre démarre réduite : pas de zone de notification, la fermer
   quitte l'app et coupe la dictée.
-- La désinstallation retire la valeur (`src-tauri/installer.nsh`, hook NSIS).
 
 ## Statistiques d'usage (`telemetry.rs`)
 

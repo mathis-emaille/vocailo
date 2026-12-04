@@ -86,10 +86,13 @@ Téléchargez l'installeur depuis la [dernière release](https://github.com/math
 
 | Fichier | Taille | Pour qui |
 |---|---|---|
-| `Vocailo_x.y.z_x64-setup.exe` | ~40 Mo | Le modèle de transcription est téléchargé au premier usage, choisi selon votre matériel |
-| `Vocailo_x.y.z_x64-offline-setup.exe` | ~590 Mo | Machine sans Internet : modèle Whisper Turbo inclus |
+| `Vocailo_x.y.z_x64-setup.exe` | ~40 Mo | Windows : le modèle de transcription est téléchargé au premier usage, choisi selon votre matériel |
+| `Vocailo_x.y.z_x64-offline-setup.exe` | ~590 Mo | Windows sans Internet : modèle Whisper Turbo et diarisation inclus |
+| `Vocailo_x.y.z_aarch64.dmg` | ~30 Mo | macOS (Apple Silicon) : GPU Metal activé, modèles téléchargés au premier usage |
+| `Vocailo_x.y.z_aarch64-offline.dmg` | ~600 Mo | macOS sans Internet : modèle Whisper Turbo et diarisation inclus |
 
-Configuration requise : Windows 10 (version 2004) ou Windows 11. L'application se met à jour toute seule.
+Configuration requise : Windows 10 (version 2004) / Windows 11, ou macOS 14.2+ (Apple Silicon). L'application se met à jour toute seule.
+Sous macOS (build non signée) : lancer une fois `xattr -cr /Applications/Vocailo.app` après copie dans Applications, et autoriser Micro, Enregistrement audio système et Accessibilité (collage auto).
 
 > [!IMPORTANT]
 > Prévenez les participants avant d'enregistrer : la loi de nombreux pays l'impose.
@@ -146,7 +149,7 @@ et [`docs/gotchas.md`](docs/gotchas.md).
 |---|---|
 | Windows 10 2004+ / 11 | Pris en charge |
 | Linux (PulseAudio, PipeWire) | Capture écrite, pas encore de build ni de test |
-| macOS | Pas encore pris en charge |
+| macOS 14.2+ (Apple Silicon) | Pris en charge (Core Audio Process Taps, GPU Metal, DMG) |
 
 ## FAQ
 

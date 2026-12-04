@@ -1,5 +1,5 @@
-//! Interactions avec le système pour la dictée : presse-papiers, collage (Ctrl+V simulé),
-//! position du curseur de saisie. Windows uniquement pour l'instant.
+//! Interactions avec le système pour la dictée : presse-papiers, collage (Ctrl+V / Cmd+V simulé),
+//! position du curseur de saisie, baisse temporaire du volume. Windows et macOS.
 
 /// Point d'ancrage de l'overlay, en pixels physiques écran.
 #[derive(Debug, Clone, Copy)]
@@ -282,7 +282,89 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+mod imp {
+    use super::Anchor;
+    use crate::macos;
+    use std::ffi::{c_void, CString};
+    use std::time::Duration;
+
+    pub struct Duck {
+        handle: usize,
+    }
+
+    impl Duck {
+        pub fn start(factor: f32) -> Option<Duck> {
+            let p = unsafe { macos::vocailo_mac_duck_start(factor) };
+            (!p.is_null()).then_some(Duck { handle: p as usize })
+        }
+    }
+
+    impl Drop for Duck {
+        fn drop(&mut self) {
+            if self.handle != 0 {
+                unsafe { macos::vocailo_mac_duck_stop(self.handle as *mut c_void) };
+                self.handle = 0;
+            }
+        }
+    }
+
+    pub fn foreground() -> isize {
+        unsafe { macos::vocailo_mac_foreground_pid() as isize }
+    }
+
+    pub fn restore_foreground(pid: isize) {
+        if pid > 0 {
+            unsafe { macos::vocailo_mac_restore_foreground(pid as i32) };
+        }
+    }
+
+    pub fn anchor() -> Option<Anchor> {
+        let (mut x, mut y, mut caret) = (0i32, 0i32, false);
+        let ok = unsafe { macos::vocailo_mac_anchor(&mut x, &mut y, &mut caret) };
+        ok.then_some(Anchor { x, y, caret })
+    }
+
+    pub fn set_text(text: &str) -> Result<(), String> {
+        let c = CString::new(text).map_err(|_| "NUL byte in clipboard text".to_string())?;
+        if unsafe { macos::vocailo_mac_clipboard_set_text(c.as_ptr()) } {
+            Ok(())
+        } else {
+            Err(tr!("Presse-papiers indisponible", "Clipboard unavailable", "Portapapeles no disponible", "Zwischenablage nicht verfügbar"))
+        }
+    }
+
+    pub fn paste(text: &str, restore: bool) -> Result<(), String> {
+        unsafe { macos::vocailo_mac_wait_modifiers_up() };
+        let snap = if restore { unsafe { macos::vocailo_mac_clipboard_snapshot() as usize } } else { 0 };
+        if let Err(e) = set_text(text) {
+            if snap != 0 {
+                unsafe { macos::vocailo_mac_clipboard_drop_snapshot(snap as *mut c_void) };
+            }
+            return Err(e);
+        }
+        if !unsafe { macos::vocailo_mac_send_cmd_v() } {
+            if snap != 0 {
+                unsafe { macos::vocailo_mac_clipboard_drop_snapshot(snap as *mut c_void) };
+            }
+            return Err(tr!(
+                "Collage bloqué par macOS (autoriser Accessibilité ; texte copié)",
+                "Paste blocked by macOS (enable Accessibility; text copied)",
+                "Pegado bloqueado por macOS (habilitar Accesibilidad; texto copiado)",
+                "Einfügen von macOS blockiert (Bedienungshilfen aktivieren; Text kopiert)"
+            ));
+        }
+        if snap != 0 {
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(700));
+                unsafe { macos::vocailo_mac_clipboard_restore(snap as *mut c_void) };
+            });
+        }
+        Ok(())
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     use super::Anchor;
 

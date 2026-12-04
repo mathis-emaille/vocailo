@@ -12,8 +12,11 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[target.'cfg(target_os = "macos")'.build-dependencies]
+cc = "1"
+
 [dependencies]
-tauri = { version = "2.12", features = ["protocol-asset"] }
+tauri = { version = "2.12", features = ["protocol-asset", "macos-private-api"] }
 tauri-plugin-dialog = "2.8"
 tauri-plugin-opener = "2.7"
 serde = { version = "1", features = ["derive"] }
@@ -57,6 +60,10 @@ windows = { version = "0.62", features = [
     "Win32_Media_Audio",
     "Win32_Media_Audio_Endpoints",
 ] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Metal est intégré à macOS : accélération GPU active par défaut sans SDK externe.
+whisper-rs = { version = "0.16", features = ["metal"] }
 
 [features]
 # Accélération GPU via Vulkan (NVIDIA, AMD, Intel) : nécessite le SDK Vulkan pour compiler,

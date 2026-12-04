@@ -41,18 +41,19 @@ reste juste même si l'ouverture du micro prend 100 à 300 ms.
      `audio.mp3` 64 kbps dans le dossier de l'entrée (`finalize::write_mp3`), puis envoyé par
      `transcribe::transcribe_dictation`. Modèle : celui réglé pour ce moteur. Moteur déconnecté :
      l'interface retombe sur `local`.
-4. Collage : attente du relâchement des modificateurs (sinon Ctrl+V devient Ctrl+Alt+V), focus rendu
-   à la fenêtre d'origine, texte mis dans le presse-papiers, Ctrl+V simulé (`SendInput`). Si
+4. Collage : attente du relâchement des modificateurs (sinon Ctrl+V / Cmd+V devient Ctrl+Alt+V),
+   focus rendu à la fenêtre d'origine, texte mis dans le presse-papiers, Ctrl+V (Windows,
+   `SendInput`) ou Cmd+V (macOS, `CGEventPost`, permission Accessibilité requise) simulé. Si
    `dictation_restore_clipboard`, l'ancien contenu du presse-papiers (tous ses formats : texte, image,
-   fichiers...) est copié avant et remis 700 ms après. Les formats à handle GDI sont ignorés,
-   Windows les recrée depuis `CF_DIB`.
+   fichiers...) est copié avant et remis 700 ms après (Windows : handles GDI ignorés, recréés depuis
+   `CF_DIB` ; macOS : `NSPasteboardItem`).
    Collage refusé : le texte reste copié et l'overlay le dit.
 
 Volume : si `dictation_duck` (actif par défaut), le son des applications passe à 20 % pendant
-l'écoute et revient à la fin (`os::Duck`). Volume par session (`ISimpleAudioVolume`), sur toutes
-les sorties actives, sur un thread COM dédié. Le volume général de la sortie n'est pas utilisé :
-les cartes son virtuelles (SteelSeries Sonar, Voicemeeter) l'ignorent. Les sessions de ces
-mélangeurs, les sons système et Vocailo sont exclus. Un volume changé par l'utilisateur pendant
+l'écoute et revient à la fin (`os::Duck`). Sous Windows : volume par session (`ISimpleAudioVolume`)
+sur toutes les sorties actives (les mélangeurs SteelSeries Sonar, Voicemeeter, AudioRelay, les sons
+système et Vocailo sont exclus). Sous macOS : volume principal de la sortie par défaut
+(`kAudioHardwareServiceDeviceProperty_VirtualMainVolume`). Un volume changé par l'utilisateur pendant
 l'écoute n'est pas remis.
 
 Une seule dictée à la fois : un raccourci pendant une transcription ne démarre rien.
@@ -64,9 +65,10 @@ plan, `focusable(false)`, traversée par les clics (`set_ignore_cursor_events`).
 `index.html#dictation` ; `main.tsx` n'y monte que `DictationOverlay`. Capability dédiée :
 `capabilities/dictation.json` (événements seulement).
 
-Position : sous le curseur de saisie (`GetGUIThreadInfo`), sinon centrée au bas de la fenêtre active
-(Chrome, Electron et la plupart des applis modernes n'exposent pas leur curseur). Bornée à la zone
-de travail de l'écran. Après `show()`, le focus est rendu à la fenêtre cible au cas où.
+Position : sous le curseur de saisie (`GetGUIThreadInfo` sous Windows, `AXUIElement` sous macOS si
+Accessibilité est autorisée), sinon centrée au bas de la fenêtre active (Chrome, Electron et la
+plupart des applis modernes n'exposent pas leur curseur). Bornée à la zone de travail de l'écran.
+Après `show()`, le focus est rendu à la fenêtre cible au cas où.
 
 Événement `dictation` : `phase` parmi `starting`, `listening`, `transcribing`, `done`, `empty`,
 `cancelled`, `error`, `hidden`. Pendant l'écoute, une mise à jour toutes les 40 ms avec `level` et
@@ -88,6 +90,6 @@ Commandes : `dictation_list`, `dictation_delete`, `dictation_clear`, `dictation_
 
 ## Limites
 
-- Windows seulement pour le collage et la position du curseur. Ailleurs, le texte est copié.
+- Windows et macOS pour le collage et la position du curseur (Accessibilité requise sous macOS). Ailleurs, le texte est copié.
 - Collage dans une appli lancée en administrateur impossible depuis Vocailo non élevé (UIPI).
 - Un raccourci déjà pris par une autre appli échoue à l'enregistrement : erreur affichée en toast.

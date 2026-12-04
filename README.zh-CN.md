@@ -71,10 +71,13 @@
 
 | 文件 | 大小 | 适用 |
 |---|---|---|
-| `Vocailo_x.y.z_x64-setup.exe` | ~40 MB | 首次使用时根据硬件下载转录模型 |
-| `Vocailo_x.y.z_x64-offline-setup.exe` | ~590 MB | 无网络的电脑：内置 Whisper Turbo 模型 |
+| `Vocailo_x.y.z_x64-setup.exe` | ~40 MB | Windows：首次使用时根据硬件下载转录模型 |
+| `Vocailo_x.y.z_x64-offline-setup.exe` | ~590 MB | 无网络的 Windows 电脑：内置 Whisper Turbo 与说话人分离模型 |
+| `Vocailo_x.y.z_aarch64.dmg` | ~30 MB | macOS（Apple Silicon）：启用 Metal GPU，首次使用时下载模型 |
+| `Vocailo_x.y.z_aarch64-offline.dmg` | ~600 MB | 无网络的 macOS 电脑：内置 Whisper Turbo 与说话人分离模型 |
 
-系统要求：Windows 10（2004 版）或 Windows 11。应用会自动更新。
+系统要求：Windows 10（2004 版）/ Windows 11，或 macOS 14.2+（Apple Silicon）。应用会自动更新。
+在 macOS（未签名构建）上：复制到「应用程序」后运行一次 `xattr -cr /Applications/Vocailo.app`，并允许麦克风、系统音频录制和辅助功能（自动粘贴）权限。
 
 > [!IMPORTANT]
 > 录音前请告知参与者：许多国家的法律要求这样做。
@@ -128,7 +131,7 @@ npm run tauri build   # NSIS 安装程序
 |---|---|
 | Windows 10 2004+ / 11 | 已支持 |
 | Linux（PulseAudio、PipeWire） | 采集代码已写，尚未构建和测试 |
-| macOS | 暂不支持 |
+| macOS 14.2+（Apple Silicon） | 已支持（Core Audio Process Taps、Metal GPU、DMG 安装包） |
 
 ## 常见问题
 

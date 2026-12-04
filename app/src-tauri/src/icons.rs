@@ -95,7 +95,21 @@ fn extract(path: &Path) -> Option<Vec<u8>> {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn extract(path: &Path) -> Option<Vec<u8>> {
+    use std::ffi::CString;
+    let c_path = CString::new(path.to_str()?).ok()?;
+    let mut len: usize = 0;
+    let ptr = unsafe { crate::macos::vocailo_mac_extract_icon_png(c_path.as_ptr(), &mut len) };
+    if ptr.is_null() || len == 0 {
+        return None;
+    }
+    let out = unsafe { std::slice::from_raw_parts(ptr, len).to_vec() };
+    unsafe { crate::macos::vocailo_mac_free(ptr.cast()) };
+    Some(out)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn extract(_: &Path) -> Option<Vec<u8>> {
     None
 }

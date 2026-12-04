@@ -1,5 +1,7 @@
 #[macro_use]
 pub mod l10n;
+#[cfg(target_os = "macos")]
+pub mod macos;
 pub mod audio;
 pub mod autostart;
 pub mod dictation;
