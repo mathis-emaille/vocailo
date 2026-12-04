@@ -22,8 +22,8 @@ React 19, TypeScript, Tailwind 4 (tokens de thème dans `styles.css`), `motion` 
 | `localEngine.ts`, `components/LocalEngine.tsx` | État du moteur local, choix et téléchargement des modèles, mémoire du modèle (VRAM, déchargement) |
 | `components/ModelStats.tsx` | Stats par modèle (pastilles sous chaque modèle), bouton de benchmark, comparatif de tous les modèles, ligne de mesures d'une transcription (`RunStatsLine`) |
 | `updater.tsx` | Mises à jour automatiques (bandeau, vérification manuelle) |
-| `windowing.ts` | Passage en mode PIP : taille, toujours au premier plan, effet acrylique Windows (fenêtre `transparent`, classe `html.pip` qui retire le fond) |
-| `theme.ts` | Thème (`dark`, `light`, `blur-dark`, `blur-light`) : attribut `html[data-theme]` et effet acrylique Windows pour les thèmes flous |
+| `windowing.ts` | Passage en mode PIP : taille, toujours au premier plan, effet acrylique (Windows) / HUD (macOS) |
+| `theme.ts` | Thème (`dark`, `light`, `blur-dark`, `blur-light`) : attribut `html[data-theme]` et effet de fenêtre (`Acrylic` Windows / `UnderWindowBackground` macOS) |
 | `i18n/` | Langues de l'interface (fr, en, es, de) : `t()`, `useT()`, `locale()`, textes dans `i18n/strings/` |
 | `splash.ts` + `index.html` | Écran de chargement HTML pur, retiré quand les réglages sont chargés |
 | `windowing.ts` | Passage en mode PIP (taille, toujours au premier plan) |
@@ -62,8 +62,8 @@ React 19, TypeScript, Tailwind 4 (tokens de thème dans `styles.css`), `motion` 
   assombries. Les classes `text-zinc-200`, `text-red-300`... restent donc lisibles sans variante.
 - Texte principal : `text-fg`, jamais `text-white`. Voile de survol : `bg-fg/10`, pas `bg-white/10`.
   `text-white` reste réservé au texte posé sur un aplat saturé (dégradé d'accent, bouton rouge).
-- Thèmes flous : fenêtre `transparent`, fond semi-opaque, `Effect.Acrylic` posé par `theme.ts`.
-  `exitPip` réapplique l'effet du thème au lieu de l'effacer.
+- Barre de titre (`TitleBar.tsx`) : boutons Windows à droite sous Windows/Linux ; feux tricolores à gauche (grisés hors focus, icônes au survol), titre centré, double-clic pour agrandir et coins arrondis 12 px (`html.mac`) sous macOS.
+- Thèmes flous : fenêtre `transparent`, fond semi-opaque, `Effect.Acrylic` (Windows) ou `Effect.UnderWindowBackground` (macOS) posé par `theme.ts`. `exitPip` réapplique l'effet du thème au lieu de l'effacer.
 - Verre des thèmes flous (`styles.css`, bloc « Verre ») : les classes `bg-panel*` reçoivent flou,
   saturation, liseré lumineux et reflet. `.ambient` y ajoute des taches de couleur sous le verre.
 

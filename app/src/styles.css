@@ -190,9 +190,29 @@ body {
   overflow: hidden;
 }
 
-/* Mode PIP : fenêtre transparente sur l'effet acrylique de Windows. */
+/* Mode PIP : fenêtre transparente sur l'effet acrylique (Windows) / vibrancy (macOS). */
 html.pip body {
   background: transparent;
+}
+
+/* macOS (fenêtre sans décorations) : coins arrondis natifs et bordure fine. */
+html.mac,
+html.mac body {
+  background: transparent;
+}
+html.mac #root {
+  background: var(--c-bg);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--c-line);
+}
+html.mac.maximized #root {
+  border-radius: 0;
+  box-shadow: none;
+}
+html.mac.pip #root {
+  background: transparent;
+  box-shadow: none;
 }
 .pip-card {
   background:

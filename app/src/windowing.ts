@@ -1,4 +1,4 @@
-import { applyWindowEffect } from "./theme";
+import { applyWindowEffect, isMac } from "./theme";
 import { currentMonitor, Effect, getCurrentWindow, LogicalSize, PhysicalPosition, PhysicalSize } from "@tauri-apps/api/window";
 
 export const MIN_SIZE = { w: 480, h: 400 };
@@ -30,7 +30,11 @@ export async function enterPip() {
   }
   await w.setAlwaysOnTop(true);
   document.documentElement.classList.add("pip");
-  await w.setEffects({ effects: [Effect.Acrylic] });
+  try {
+    await w.setEffects({ effects: [Effect.Acrylic, Effect.HudWindow], radius: isMac ? 12 : undefined });
+  } catch {
+    // Effet indisponible sur cet OS.
+  }
 }
 
 /** Restaure la fenêtre telle qu'elle était avant le mode PIP. */
