@@ -3,7 +3,7 @@
 // Avec --stage-only (CI multi-OS) : écrit platform-windows-x86_64.json sans publier la release.
 // Sans --stage-only (secours local) : écrit latest.json et publie directement via gh release create.
 // Prérequis : TAURI_SIGNING_PRIVATE_KEY(_PASSWORD), gh connecté (GH_TOKEN en CI).
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { vsenvCommand } from "./vsenv.mjs";
@@ -17,7 +17,7 @@ if (!process.env.TAURI_SIGNING_PRIVATE_KEY) throw new Error("TAURI_SIGNING_PRIVA
 // Un secret lu depuis un fichier garde son saut de ligne final : il fausserait le mot de passe.
 process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD = (process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ?? "").trim();
 const sh = (c) => execSync(c, { stdio: "inherit", shell: "cmd.exe" });
-const notes = execSync(`git tag -l --format=%(contents) ${tag}`).toString().trim() || `Vocailo ${version}`;
+const notes = execFileSync("git", ["tag", "-l", "--format=%(contents)", tag], { encoding: "utf8" }).trim() || `Vocailo ${version}`;
 
 const build = (extra = "") => sh(vsenvCommand(`npm run tauri build -- --features gpu --config src-tauri/tauri.gpu.conf.json ${extra}`));
 prepareVulkanLoader();

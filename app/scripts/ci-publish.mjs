@@ -1,6 +1,6 @@
 // Assemble les artefacts de chaque plateforme, génère latest.json et publie la release GitHub.
 // Usage (depuis la racine du dépôt) : node app/scripts/ci-publish.mjs <dossier-artefacts>
-import { execFileSync, execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
@@ -8,7 +8,7 @@ const REPO = "mathis-emaille/vocailo";
 const outDir = resolve(process.argv[2] ?? "release-out");
 const version = JSON.parse(readFileSync("app/package.json", "utf8")).version;
 const tag = `v${version}`;
-const notes = execSync(`git tag -l --format=%(contents) ${tag}`).toString().trim() || `Vocailo ${version}`;
+const notes = execFileSync("git", ["tag", "-l", "--format=%(contents)", tag], { encoding: "utf8" }).trim() || `Vocailo ${version}`;
 
 const files = readdirSync(outDir).filter((f) => statSync(join(outDir, f)).isFile());
 const platforms = {};
