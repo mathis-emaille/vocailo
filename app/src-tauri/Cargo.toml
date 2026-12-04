@@ -1,6 +1,6 @@
 [package]
 name = "vocailo"
-version = "0.3.0"
+version = "0.4.0"
 description = "Enregistreur d'appels (micro + applications) avec transcription diarisée"
 edition = "2021"
 license = "AGPL-3.0-only"
