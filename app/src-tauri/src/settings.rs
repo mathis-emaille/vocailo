@@ -39,6 +39,8 @@ pub struct Settings {
     pub dictation_retention_min: u32,
     /// Remettre le contenu précédent du presse-papiers après le collage.
     pub dictation_restore_clipboard: bool,
+    /// Baisser le volume du PC pendant l'écoute.
+    pub dictation_duck: bool,
     /// Moteur de transcription de la dictée (local, remote, deepgram, elevenlabs, openai).
     pub dictation_engine: String,
     /// Modèle Whisper local propre à la dictée (vide = celui des appels).
@@ -91,6 +93,7 @@ impl Default for Settings {
             dictation_toggle_on: true,
             dictation_retention_min: 3 * 24 * 60,
             dictation_restore_clipboard: true,
+            dictation_duck: true,
             dictation_engine: "local".into(),
             dictation_local_model: String::new(),
             local_model: "auto".into(),

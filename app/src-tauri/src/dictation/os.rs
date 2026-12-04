@@ -17,7 +17,7 @@ mod imp {
     use std::time::{Duration, Instant};
     use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, POINT, RECT};
     use windows::Win32::Graphics::Gdi::ClientToScreen;
-    use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard, SetClipboardData};
+    use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, OpenClipboard, SetClipboardData};
     use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
@@ -25,6 +25,98 @@ mod imp {
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetGUIThreadInfo, GetWindowRect, GetWindowThreadProcessId, SetForegroundWindow, GUITHREADINFO};
 
     const CF_UNICODETEXT: u32 = 13;
+
+    /// Baisse le son des applications pendant l'écoute, le remet à la destruction.
+    /// Volume de chaque session audio (par appli), sur toutes les sorties actives : fonctionne aussi
+    /// avec les cartes son virtuelles (SteelSeries Sonar, Voicemeeter) qui ignorent le volume général.
+    /// Tout se passe sur un thread COM dédié : les interfaces y restent.
+    pub struct Duck {
+        stop: Option<std::sync::mpsc::Sender<()>>,
+    }
+
+    /// Mélangeurs audio : leur flux transporte déjà le son des applis baissées, on n'y touche pas.
+    const ROUTERS: [&str; 3] = ["steelseries", "voicemeeter", "audiorelay"];
+
+    fn process_name(pid: u32) -> String {
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+        unsafe {
+            let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return String::new() };
+            let mut buf = [0u16; 512];
+            let mut len = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
+            let _ = CloseHandle(h);
+            if ok { String::from_utf16_lossy(&buf[..len as usize]).to_lowercase() } else { String::new() }
+        }
+    }
+
+    type Ducked = Vec<(windows::Win32::Media::Audio::ISimpleAudioVolume, f32, f32)>;
+
+    fn duck_sessions(factor: f32) -> Ducked {
+        use windows::core::Interface;
+        use windows::Win32::Media::Audio::{eRender, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, DEVICE_STATE_ACTIVE};
+        use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+        let me = std::process::id();
+        let mut out = Vec::new();
+        unsafe {
+            let Ok(e) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) else { return out };
+            let Ok(devs) = e.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) else { return out };
+            for i in 0..devs.GetCount().unwrap_or(0) {
+                let Ok(dev) = devs.Item(i) else { continue };
+                let Ok(mgr) = dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else { continue };
+                let Ok(list) = mgr.GetSessionEnumerator() else { continue };
+                for j in 0..list.GetCount().unwrap_or(0) {
+                    let Ok(ctl) = list.GetSession(j) else { continue };
+                    let Ok(ctl2) = ctl.cast::<IAudioSessionControl2>() else { continue };
+                    let pid = ctl2.GetProcessId().unwrap_or(0);
+                    if pid == me || ctl2.IsSystemSoundsSession().0 == 0 {
+                        continue;
+                    }
+                    if pid != 0 && ROUTERS.iter().any(|r| process_name(pid).contains(r)) {
+                        continue;
+                    }
+                    let Ok(v) = ctl.cast::<ISimpleAudioVolume>() else { continue };
+                    let Ok(before) = v.GetMasterVolume() else { continue };
+                    let set = before * factor;
+                    if v.SetMasterVolume(set, std::ptr::null()).is_ok() {
+                        out.push((v, before, set));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    impl Duck {
+        /// `factor` : part du volume conservée (0.2 = 20 %).
+        pub fn start(factor: f32) -> Option<Duck> {
+            use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+            let (tx, rx) = std::sync::mpsc::channel::<()>();
+            std::thread::spawn(move || unsafe {
+                let init = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+                let ducked = duck_sessions(factor);
+                let _ = rx.recv(); // fin de l'écoute (ou Duck détruit)
+                for (v, before, set) in ducked {
+                    // Volume changé par l'utilisateur entre-temps : on le laisse.
+                    if v.GetMasterVolume().is_ok_and(|now| (now - set).abs() < 0.01) {
+                        let _ = v.SetMasterVolume(before, std::ptr::null());
+                    }
+                }
+                if init {
+                    CoUninitialize();
+                }
+            });
+            Some(Duck { stop: Some(tx) })
+        }
+    }
+
+    impl Drop for Duck {
+        fn drop(&mut self) {
+            if let Some(tx) = self.stop.take() {
+                let _ = tx.send(());
+            }
+        }
+    }
 
     pub fn foreground() -> isize {
         unsafe { GetForegroundWindow().0 as isize }
@@ -85,25 +177,59 @@ mod imp {
         Err(tr!("Presse-papiers indisponible", "Clipboard unavailable", "Portapapeles no disponible", "Zwischenablage nicht verfügbar"))
     }
 
-    fn get_text() -> Option<String> {
+    /// Formats qui ne sont pas des blocs mémoire (handles GDI, rendu par l'appli) : impossibles à
+    /// copier tels quels. Windows recrée CF_BITMAP à partir de CF_DIB, présent aussi pour une image.
+    const NOT_HGLOBAL: [u32; 7] = [2, 3, 9, 14, 0x80, 0x82, 0x83];
+
+    /// Contenu complet du presse-papiers (texte, image, fichiers...) : chaque format avec ses octets.
+    type Snapshot = Vec<(u32, Vec<u8>)>;
+
+    fn snapshot() -> Option<Snapshot> {
         unsafe {
-            IsClipboardFormatAvailable(CF_UNICODETEXT).ok()?;
             open().ok()?;
-            let out = (|| {
-                let h = GetClipboardData(CF_UNICODETEXT).ok()?;
-                let g = HGLOBAL(h.0);
-                let p = GlobalLock(g) as *const u16;
-                if p.is_null() {
-                    return None;
+            let mut out = Vec::new();
+            let mut f = 0;
+            loop {
+                f = EnumClipboardFormats(f);
+                if f == 0 {
+                    break;
                 }
-                let max = GlobalSize(g) / 2;
-                let len = (0..max).take_while(|&i| *p.add(i) != 0).count();
-                let s = String::from_utf16_lossy(std::slice::from_raw_parts(p, len));
+                if NOT_HGLOBAL.contains(&f) {
+                    continue;
+                }
+                let Ok(h) = GetClipboardData(f) else { continue };
+                let g = HGLOBAL(h.0);
+                let p = GlobalLock(g) as *const u8;
+                if p.is_null() {
+                    continue;
+                }
+                out.push((f, std::slice::from_raw_parts(p, GlobalSize(g)).to_vec()));
                 let _ = GlobalUnlock(g);
-                Some(s)
+            }
+            let _ = CloseClipboard();
+            (!out.is_empty()).then_some(out)
+        }
+    }
+
+    fn put_back(snap: &Snapshot) -> Result<(), String> {
+        unsafe {
+            open()?;
+            let res = (|| {
+                EmptyClipboard().map_err(|e| e.to_string())?;
+                for (f, data) in snap {
+                    let Ok(g) = GlobalAlloc(GMEM_MOVEABLE, data.len().max(1)) else { continue };
+                    let p = GlobalLock(g) as *mut u8;
+                    if p.is_null() {
+                        continue;
+                    }
+                    std::ptr::copy_nonoverlapping(data.as_ptr(), p, data.len());
+                    let _ = GlobalUnlock(g);
+                    let _ = SetClipboardData(*f, Some(HANDLE(g.0)));
+                }
+                Ok(())
             })();
             let _ = CloseClipboard();
-            out
+            res
         }
     }
 
@@ -138,7 +264,7 @@ mod imp {
 
     pub fn paste(text: &str, restore: bool) -> Result<(), String> {
         wait_modifiers_up();
-        let previous = if restore { get_text() } else { None };
+        let previous = if restore { snapshot() } else { None };
         set_text(text)?;
         let inputs = [key(VK_CONTROL, false), key(VK_V, false), key(VK_V, true), key(VK_CONTROL, true)];
         let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
@@ -149,7 +275,7 @@ mod imp {
             // Laisse le temps à l'appli cible de lire le presse-papiers avant de le restaurer.
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(700));
-                let _ = set_text(&prev);
+                let _ = put_back(&prev);
             });
         }
         Ok(())
@@ -159,6 +285,13 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     use super::Anchor;
+
+    pub struct Duck;
+    impl Duck {
+        pub fn start(_: f32) -> Option<Duck> {
+            None
+        }
+    }
 
     pub fn foreground() -> isize {
         0
@@ -175,4 +308,4 @@ mod imp {
     }
 }
 
-pub use imp::{anchor, foreground, paste, restore_foreground, set_text};
+pub use imp::{anchor, Duck, foreground, paste, restore_foreground, set_text};

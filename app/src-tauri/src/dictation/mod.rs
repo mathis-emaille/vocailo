@@ -65,6 +65,9 @@ enum Cmd {
     Cancel,
 }
 
+/// Part du volume du PC conservée pendant l'écoute.
+const DUCK_LEVEL: f32 = 0.2;
+
 struct Active {
     id: String,
     dir: PathBuf,
@@ -82,6 +85,8 @@ struct Active {
     live: Option<JoinHandle<Option<LiveResult>>>,
     /// Annulation : le thread `live` s'arrête sans transcrire la fin.
     live_cancel: Arc<AtomicBool>,
+    /// Volume du PC baissé pendant l'écoute (réglage `dictation_duck`), remis à la destruction.
+    duck: Option<os::Duck>,
 }
 
 type LiveResult = Result<(Vec<crate::transcribe::RawSeg>, native::stats::Timing), String>;
@@ -387,7 +392,8 @@ fn start(app: &AppHandle, mode: Mode) -> Option<Active> {
     if let Some(ls) = local_settings(&s) {
         std::thread::spawn(move || native::warm(&ls));
     }
-    Some(Active { id, dir, started, mode, target, stop, capture: Some(capture), writer: Some(writer), error, hold, live, live_cancel })
+    let duck = if s.dictation_duck { os::Duck::start(DUCK_LEVEL) } else { None };
+    Some(Active { id, dir, started, mode, target, stop, capture: Some(capture), writer: Some(writer), error, hold, live, live_cancel, duck })
 }
 
 /// Arrête l'écoute. `cancel` : jette l'audio. Sinon transcrit puis colle, en tâche de fond.
@@ -395,6 +401,7 @@ fn finish(app: &AppHandle, mut a: Active, cancel: bool) {
     let d = app.state::<Dictation>();
     let duration = a.started.elapsed().as_secs_f64();
     a.stop.store(true, Ordering::SeqCst);
+    drop(a.duck.take());
     if let Some(h) = a.capture.take() {
         let _ = h.join();
     }

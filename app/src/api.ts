@@ -45,6 +45,7 @@ export interface Settings {
   dictation_toggle_on: boolean;
   dictation_retention_min: number;
   dictation_restore_clipboard: boolean;
+  dictation_duck: boolean;
   dictation_engine: string;
   dictation_local_model: string;
   local_model: string;

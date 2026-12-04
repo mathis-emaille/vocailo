@@ -1,7 +1,7 @@
 import { KeyboardEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, ClipboardCheck, Copy, Cpu, Layers, Hand, Keyboard, Loader2, Mic, MousePointerClick, RotateCcw, Search, SlidersHorizontal, Square, Timer, Trash2, TriangleAlert } from "lucide-react";
+import { Check, ClipboardCheck, VolumeX, Copy, Cpu, Layers, Hand, Keyboard, Loader2, Mic, MousePointerClick, RotateCcw, Search, SlidersHorizontal, Square, Timer, Trash2, TriangleAlert } from "lucide-react";
 import { api, availableEngines, DictationEntry, DictationEvent, EngineId, errMsg, fmtDuration, fmtSize, isCloud, Settings } from "../api";
 import { EngineLogo } from "../components/Icons";
 import type { LocalEngine } from "../localEngine";
@@ -456,6 +456,9 @@ export default function DictationView({ settings, updateSettings, toast, local }
           <div className="flex flex-col divide-y divide-line border-t border-line">
             <InlineRow icon={<ClipboardCheck size={15} />} label={t("dict.restore")} hint={t("dict.restoreHint")}>
               <Toggle checked={settings.dictation_restore_clipboard} onChange={(v) => set("dictation_restore_clipboard", v)} />
+            </InlineRow>
+            <InlineRow icon={<VolumeX size={15} />} label={t("dict.duck")} hint={t("dict.duckHint")}>
+              <Toggle checked={settings.dictation_duck} onChange={(v) => set("dictation_duck", v)} />
             </InlineRow>
             <InlineRow icon={<Timer size={15} />} label={t("dict.retention")} hint={t("dict.retentionHint")}>
               <Select

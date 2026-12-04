@@ -43,8 +43,17 @@ reste juste même si l'ouverture du micro prend 100 à 300 ms.
      l'interface retombe sur `local`.
 4. Collage : attente du relâchement des modificateurs (sinon Ctrl+V devient Ctrl+Alt+V), focus rendu
    à la fenêtre d'origine, texte mis dans le presse-papiers, Ctrl+V simulé (`SendInput`). Si
-   `dictation_restore_clipboard`, l'ancien texte du presse-papiers est remis 700 ms après.
+   `dictation_restore_clipboard`, l'ancien contenu du presse-papiers (tous ses formats : texte, image,
+   fichiers...) est copié avant et remis 700 ms après. Les formats à handle GDI sont ignorés,
+   Windows les recrée depuis `CF_DIB`.
    Collage refusé : le texte reste copié et l'overlay le dit.
+
+Volume : si `dictation_duck` (actif par défaut), le son des applications passe à 20 % pendant
+l'écoute et revient à la fin (`os::Duck`). Volume par session (`ISimpleAudioVolume`), sur toutes
+les sorties actives, sur un thread COM dédié. Le volume général de la sortie n'est pas utilisé :
+les cartes son virtuelles (SteelSeries Sonar, Voicemeeter) l'ignorent. Les sessions de ces
+mélangeurs, les sons système et Vocailo sont exclus. Un volume changé par l'utilisateur pendant
+l'écoute n'est pas remis.
 
 Une seule dictée à la fois : un raccourci pendant une transcription ne démarre rien.
 
