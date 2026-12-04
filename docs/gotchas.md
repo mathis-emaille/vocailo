@@ -20,6 +20,13 @@ environnement MSVC absent (lancer via `scripts/vsenv.mjs`) et chemin trop long (
 **`cargo` lancé avec `--manifest-path` depuis `app/` ignore `.cargo/config.toml`.** Lancer cargo
 depuis `src-tauri`.
 
+## Build macOS
+
+**`Undefined symbols for architecture arm64: "___isPlatformVersionAtLeast"` en build release.**
+`whisper-rs-sys` (Metal) et `ort-sys` (CoreML) utilisent `@available(...)`, qui dépend de
+`libclang_rt.osx.a`. En release, `rustc` passe `-nodefaultlibs` à l'éditeur de liens et omet ce
+runtime. `build.rs` interroge `clang --print-resource-dir` et lie `lib/darwin/libclang_rt.osx.a`.
+
 ## Environnement
 
 **`npm install` depuis WSL casse les dépendances natives.** Toujours passer par `cmd.exe`.
