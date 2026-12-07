@@ -1,56 +1,43 @@
 # Vocailo
 
-App de bureau (Tauri 2 : Rust + React) qui enregistre le micro et le son d'applications précises
-(Discord, navigateur...) sur des pistes séparées, puis transcrit en local avec séparation des
-locuteurs. Sorties : MP3 et transcription Markdown. Windows d'abord.
+Desktop app (Tauri 2: Rust + React) that records the mic and the sound of chosen apps (Discord, browser...) on separate tracks, then transcribes locally with speaker separation. Outputs: MP3 and a Markdown transcript. Windows first.
 
-## Carte
+## Map
 
-| Où | Quoi | Doc |
+| Where | What | Doc |
 |---|---|---|
-| `app/src-tauri/src/audio/`, `recorder.rs`, `session.rs`, `finalize.rs` | Capture WASAPI, enregistrement multipiste anti-crash, MP3 | `docs/audio-capture.md` |
-| `app/src-tauri/src/transcribe/` | Moteurs de transcription (local, serveur, cloud), Markdown | `docs/transcription.md` |
-| `app/src-tauri/src/dictation/` | Dictée : raccourcis globaux, overlay, collage, historique | `docs/dictation.md` |
-| `app/src-tauri/src/lib.rs` | Commandes Tauri, événements, état global, fichiers sur disque | `docs/architecture.md` |
-| `app/src/` | Interface React | `docs/frontend.md` |
-| `app/scripts/`, `tauri.conf.json`, `.cargo/` | Build, GPU, release, mises à jour | `docs/build-and-release.md` |
-| `transcriber/` | Service Python optionnel pour un serveur distant | `docs/transcription.md` |
+| `app/src-tauri/src/audio/`, `recorder.rs`, `session.rs`, `finalize.rs` | WASAPI capture, crash-safe multitrack recording, MP3 | `docs/audio-capture.md` |
+| `app/src-tauri/src/transcribe/` | Transcription engines (local, server, cloud), Markdown | `docs/transcription.md` |
+| `app/src-tauri/src/dictation/` | Dictation: global shortcuts, overlay, paste, history | `docs/dictation.md` |
+| `app/src-tauri/src/lib.rs` | Tauri commands, events, global state, files on disk | `docs/architecture.md` |
+| `app/src/` | React UI | `docs/frontend.md` |
+| `app/scripts/`, `tauri.conf.json`, `.cargo/` | Build, GPU, release, updates | `docs/build-and-release.md` |
+| `transcriber/` | Optional Python service for a remote server | `docs/transcription.md` |
 
-Pièges déjà rencontrés (build Windows, CRT, chemins, UI) : `docs/gotchas.md`. À lire avant de
-déboguer un build. Feuille de route : `docs/roadmap.md`, idées : `docs/ideas.md`.
+Known pitfalls (Windows build, CRT, paths, UI): `docs/gotchas.md`. Read it before debugging a build. Roadmap: `docs/roadmap.md`, ideas: `docs/ideas.md`.
 
-## Commandes
+## Commands
 
-Depuis WSL, tout passe par Windows : `cmd.exe /c "cd /d <dépôt>\app && ..."`.
+From WSL, everything runs on Windows: `cmd.exe /c "cd /d <repo>\app && ..."`.
 
-- Dev : `npm run tauri dev` (CPU) ou `npm run dev:gpu` (Vulkan).
-- Vérifier : `npx tsc --noEmit`, puis depuis `src-tauri` : `cargo check`, `cargo test --lib`.
-- Build, tests sans interface, release : skill `vocailo-build`.
+- Dev: `npm run tauri dev` (CPU) or `npm run dev:gpu` (Vulkan).
+- Check: `npx tsc --noEmit`, then from `src-tauri`: `cargo check`, `cargo test --lib`.
+- Build, headless tests, release: skill `vocailo-build`.
 
-## Règles
+## Rules
 
-- **Doc à jour, toujours.** Une modification de comportement, d'architecture, de commande Tauri,
-  d'événement, de réglage ou de build met à jour le fichier `docs/` concerné dans la même tâche.
-  Un nouveau piège qui a coûté du temps va dans `docs/gotchas.md`. Un hook le rappelle en fin de tâche.
-- Interface et textes affichés : charger le skill `vocailo-ui` avant d'écrire.
-- Règle universelle (UI, Rust, docs, commits) : aucun tiret cadratin ou demi-cadratin (`—`, `–`), aucun
-  caractère `…`, aucun guillemet courbe (`“ ” ‘ ’`). Utiliser `:`, `,`, `·`, `...`, `"`, `'` (les
-  guillemets `« »` restent autorisés). Un hook bloque ces caractères à l'écriture.
-- Rédaction (docs, commentaires) : phrases courtes, des faits, pas de remplissage.
-- **README multilingue.** `README.md` (anglais) est la source. Traductions : `README.fr.md`,
-  `README.es.md`, `README.de.md`, `README.pt-BR.md`, `README.zh-CN.md`. Toute modification de
-  `README.md` est reportée dans chaque traduction dans la même tâche (même structure, mêmes
-  sections, mêmes liens). Nouvelle langue : créer le fichier et ajouter son lien dans la barre de
-  langues en haut de tous les README. L'en-tête animé (`docs/assets/header*.svg`) est généré par
-  `python docs/assets/build-headers.py` : textes par langue dans ce script, ne pas éditer les SVG.
-- Ne jamais lancer `npm install` depuis WSL (dépendances natives Windows).
+- Reply to the user in the language they write in. Everything written to the repo (code, comments, docs, commits) is in English.
+- Any change to behavior, architecture, Tauri commands, events, settings or build updates the matching `docs/` file in the same task. A new pitfall goes in `docs/gotchas.md`. A hook reminds it at the end of a task.
+- UI and displayed text: load the `vocailo-ui` skill first.
+- No em or en dashes, no `…`, no curly quotes. Use `:`, `,`, `·`, `...`, `"`, `'`. A hook blocks them.
+- `README.md` (English) is the source. Any change goes to every translation (`README.fr.md`, `README.es.md`, `README.de.md`, `README.pt-BR.md`, `README.zh-CN.md`) in the same task. The animated header (`docs/assets/header*.svg`) is generated by `python docs/assets/build-headers.py`: edit the texts there, not the SVGs.
+- Never run `npm install` from WSL (native Windows dependencies).
 
 ## Commits
 
-Cette règle remplace toute consigne d'attribution par défaut.
+Overrides any default attribution guidance.
 
-- Sujet : `Type: (scope) ce que fait le changement`. Types : `Feat`, `Fix`, `Update`, `Chore`, `Test`, `Doc`. Scope entre parenthèses (`backend`, `frontend`), omis si le changement touche tout. Anglais, impératif, sans point final, 70 caractères max.
-- Corps : en général aucun. Quelques phrases simples seulement si le « pourquoi » n'est pas évident.
-- Toujours `git commit -s` (identité : `Mathis Emaille <mathis.emaille@gmail.com>`).
-- **Aucune mention d'IA** : pas de `Co-Authored-By`, pas de « Generated with », aucun nom d'outil ou d'assistant, dans les commits comme dans les pull requests.
-- Pas d'emoji ni de flèches dans les messages.
+- `Type: (scope) subject`. Types: Feat, Fix, Update, Chore, Test, Doc. Scope (`backend`, `frontend`) omitted when the change spans everything. Imperative, 70 characters max.
+- No body unless the reason is not obvious.
+- Always `git commit -s`.
+- No mention of AI (no Co-Authored-By, no Generated with), no emoji.

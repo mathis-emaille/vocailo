@@ -4,12 +4,10 @@ paths:
   - "app/index.html"
 ---
 
-# Travail sur l'interface
+# UI
 
-- Charger le skill `vocailo-ui` avant d'écrire du code ou du texte d'interface.
-- Carte des fichiers et composants maison : `docs/frontend.md`. Réutiliser `Select`, `useContextMenu`,
-  `title`/`<Info>`, `AudioPlayer`, et les primitives de `components/ui.tsx` avant d'en créer.
-- Un nouvel appel au backend se déclare dans `api.ts` (types compris), jamais d'`invoke` direct ailleurs.
-- Un nouveau réglage : champ dans `settings.rs` (avec valeur par défaut) et dans `Settings` de `api.ts`.
-- Après modification : `npx tsc --noEmit`, puis mettre à jour `docs/frontend.md` si la structure,
-  un composant partagé ou une convention change.
+- Load the `vocailo-ui` skill before writing UI code or text.
+- File and component map: `docs/frontend.md`. Reuse `Select`, `useContextMenu`, `title`/`<Info>`, `AudioPlayer` and the primitives in `components/ui.tsx` before creating new ones.
+- A new backend call is declared in `api.ts` (with types), never a direct `invoke` elsewhere.
+- A new setting: field in `settings.rs` (with default) and in `Settings` in `api.ts`.
+- After: `npx tsc --noEmit`, then update `docs/frontend.md` if the structure, a shared component or a convention changes.

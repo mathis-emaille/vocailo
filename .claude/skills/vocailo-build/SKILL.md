@@ -1,53 +1,42 @@
 ---
 name: vocailo-build
-description: Compiler, lancer, tester ou publier Vocailo depuis WSL (dev CPU ou GPU, tests Rust, tests sans interface de la capture et de la transcription, installeur, release signée). À charger avant toute commande de build, de test ou de release, et pour déboguer une erreur de compilation.
+description: Build, run, test or release Vocailo from WSL (CPU or GPU dev, Rust tests, headless capture and transcription tests, installer, signed release). Load before any build, test or release command, or to debug a compile error.
 ---
 
-# Build, tests et release de Vocailo
+# Build, tests and release
 
-Toutes les commandes tournent sous Windows. Depuis WSL :
+Every command runs on Windows. From WSL:
 
 ```bash
-cmd.exe /c "cd /d <dépôt>\app && <commande>"
+cmd.exe /c "cd /d <repo>\app && <command>"
 ```
 
-Cargo se lance depuis `app\src-tauri`, jamais avec `--manifest-path` (sinon `.cargo/config.toml`
-est ignoré). Une commande GPU passe par `node scripts\vsenv.mjs <commande>` (environnement MSVC
-et SDK Vulkan). Depuis `src-tauri` : `node ..\scripts\vsenv.mjs <commande>`.
+Run cargo from `app\src-tauri`, never with `--manifest-path` (otherwise `.cargo/config.toml` is ignored). GPU commands go through `node scripts\vsenv.mjs <command>` (MSVC environment and Vulkan SDK). From `src-tauri`: `node ..\scripts\vsenv.mjs <command>`.
 
-## Vérifier un changement
+## Check a change
 
-| Partie touchée | Commande |
+| Area | Command |
 |---|---|
-| Interface | `npx tsc --noEmit` puis `npm run build` |
-| Rust | `cargo check`, `cargo test --lib` (dans `src-tauri`) |
-| Capture audio | `cargo run --example probe -- <dossier> 4` |
-| Transcription locale | `node ..\scripts\vsenv.mjs cargo run --release --features gpu --example native_smoke -- %APPDATA%\com.vocailo.app\models <piste.mp3> diarize` |
-| Dictée au fil de l'eau | `node ..\scripts\vsenv.mjs cargo run --release --features gpu --example native_live -- %APPDATA%\com.vocailo.app\models %APPDATA%\com.vocailo.app\dictation\<id> [modèle]` |
+| UI | `npx tsc --noEmit` then `npm run build` |
+| Rust | `cargo check`, `cargo test --lib` (in `src-tauri`) |
+| Audio capture | `cargo run --example probe -- <folder> 4` |
+| Local transcription | `node ..\scripts\vsenv.mjs cargo run --release --features gpu --example native_smoke -- %APPDATA%\com.vocailo.app\models <track.mp3> diarize` |
+| Live dictation | `node ..\scripts\vsenv.mjs cargo run --release --features gpu --example native_live -- %APPDATA%\com.vocailo.app\models %APPDATA%\com.vocailo.app\dictation\<id> [model]` |
 
-Un enregistrement réel pour tester : un dossier de `%USERPROFILE%\Documents\Vocailo\` (`mic1.mp3`, `app2.mp3`).
+A real recording to test with: a folder in `%USERPROFILE%\Documents\Vocailo\` (`mic1.mp3`, `app2.mp3`).
 
-## Lancer l'app
+## Run the app
 
-- `npm run tauri dev` : CPU, rechargement à chaud.
-- `npm run dev:gpu` : avec Vulkan. Premier build long (shaders), dossier de build `C:\cst`.
+- `npm run tauri dev`: CPU, hot reload.
+- `npm run dev:gpu`: with Vulkan. First build is long (shaders), build folder `C:\cst`.
 
-Les commandes longues se lancent en arrière-plan. Ne pas lancer l'app si l'utilisateur l'a déjà
-ouverte : demander plutôt un retour visuel.
+Run long commands in the background. Do not start the app if the user already has it open: ask for visual feedback instead.
 
-## Installeur et release
+## Installer and release
 
-- Installeur local : copier `C:\Windows\System32\vulkan-1.dll` dans `src-tauri\vulkan\` (s'il y est
-  déjà, ne pas recopier : le fichier est en lecture seule, `copy` échoue et coupe une chaîne `&&`), puis
-  `node scripts\vsenv.mjs npm run tauri build -- --features gpu --config src-tauri/tauri.gpu.conf.json`.
-  L'exe est dans `C:\cst\release\bundle\nsis\`. L'erreur finale `no private key` (signature de mise à
-  jour) est sans effet sur l'installeur.
-- Release publique : `npm run release -- x.y.z --notes "..."` depuis `main`, dépôt propre. Le script
-  versionne, commite, tague et pousse. La CI GitHub compile, signe et publie après approbation
-  (détails : `docs/build-and-release.md`).
-  Publier est visible de tous les utilisateurs : demander confirmation avant.
+- Local installer: copy `C:\Windows\System32\vulkan-1.dll` to `src-tauri\vulkan\` (if it is already there, do not copy again: the file is read-only, `copy` fails and breaks a `&&` chain), then `node scripts\vsenv.mjs npm run tauri build -- --features gpu --config src-tauri/tauri.gpu.conf.json`. The exe is in `C:\cst\release\bundle\nsis\`. The final `no private key` error (update signing) does not affect the installer.
+- Public release: `npm run release -- x.y.z --notes "..."` from `main`, clean tree. The script bumps, commits, tags and pushes. GitHub CI builds, signs and publishes after approval (details: `docs/build-and-release.md`). Publishing reaches every user: ask for confirmation first.
 
-## En cas d'échec
+## On failure
 
-Lire `docs/gotchas.md` : CRT `/MD` contre `/MT`, assertion de tas en debug, `MAX_PATH` des shaders
-Vulkan, environnement MSVC, libclang. Ajouter tout nouveau piège à ce fichier.
+Read `docs/gotchas.md`: `/MD` vs `/MT` CRT, debug heap assertion, Vulkan shader `MAX_PATH`, MSVC environment, libclang. Add any new pitfall there.
