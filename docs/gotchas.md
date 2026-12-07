@@ -1,83 +1,83 @@
-# Pièges connus
+# Known gotchas
 
-Chaque entrée : symptôme, cause, solution. Ajouter ici tout problème qui a coûté du temps.
+Each entry: symptom, cause, fix. Add here any problem that cost time.
 
-## Build Windows
+## Windows build
 
-**Liens en échec, symboles CRT en double (`/MD` contre `/MT`).** `whisper-rs-sys` et `ort-sys`
-(binaries précompilés pyke) compilent tous deux en `/MD` (CRT dynamique). Ne pas activer `+crt-static`
-ni forcer `/MT` (l'ancien réglage venait de `sherpa-rs`, retiré). `staticVCRuntime: false` dans
-`tauri.conf.json`. Après un changement de drapeaux CRT : `cargo clean -p whisper-rs-sys`.
+**Link failures, duplicate CRT symbols (`/MD` vs `/MT`).** `whisper-rs-sys` and `ort-sys`
+(pyke prebuilt binaries) both build with `/MD` (dynamic CRT). Do not enable `+crt-static`
+or force `/MT` (the old setting came from `sherpa-rs`, removed). `staticVCRuntime: false` in
+`tauri.conf.json`. After changing CRT flags: `cargo clean -p whisper-rs-sys`.
 
-**`__imp_EventWriteTransfer` non résolu.** Ajouter `advapi32.lib` aux `rustflags`.
+**Unresolved `__imp_EventWriteTransfer`.** Add `advapi32.lib` to the `rustflags`.
 
-**CMake : générateur « Visual Studio 18 2026 » inconnu.** Utiliser le CMake livré avec VS (variable
-`CMAKE` dans `.cargo/config.toml`).
+**CMake: unknown generator "Visual Studio 18 2026".** Use the CMake shipped with VS (`CMAKE`
+variable in `.cargo/config.toml`).
 
-**Build GPU : « No CMAKE_C_COMPILER could be found » dans `vulkan-shaders-gen`.** Deux causes :
-environnement MSVC absent (lancer via `scripts/vsenv.mjs`) et chemin trop long (d'où `target-dir = C:\cst`).
+**GPU build: "No CMAKE_C_COMPILER could be found" in `vulkan-shaders-gen`.** Two causes:
+missing MSVC environment (run through `scripts/vsenv.mjs`) and path too long (hence `target-dir = C:\cst`).
 
-**`cargo` lancé avec `--manifest-path` depuis `app/` ignore `.cargo/config.toml`.** Lancer cargo
-depuis `src-tauri`.
+**`cargo` run with `--manifest-path` from `app/` ignores `.cargo/config.toml`.** Run cargo
+from `src-tauri`.
 
-## Build macOS
+## macOS build
 
-**`Undefined symbols for architecture arm64: "___isPlatformVersionAtLeast"` en build release.**
-`whisper-rs-sys` (Metal) et `ort-sys` (CoreML) utilisent `@available(...)`, qui dépend de
-`libclang_rt.osx.a`. En release, `rustc` passe `-nodefaultlibs` à l'éditeur de liens et omet ce
-runtime. `build.rs` interroge `clang --print-resource-dir` et lie `lib/darwin/libclang_rt.osx.a`.
+**`Undefined symbols for architecture arm64: "___isPlatformVersionAtLeast"` in release build.**
+`whisper-rs-sys` (Metal) and `ort-sys` (CoreML) use `@available(...)`, which depends on
+`libclang_rt.osx.a`. In release, `rustc` passes `-nodefaultlibs` to the linker and omits this
+runtime. `build.rs` queries `clang --print-resource-dir` and links `lib/darwin/libclang_rt.osx.a`.
 
-## Environnement
+## Environment
 
-**`npm install` depuis WSL casse les dépendances natives.** Toujours passer par `cmd.exe`.
+**`npm install` from WSL breaks native dependencies.** Always go through `cmd.exe`.
 
-**Push SSH impossible depuis WSL.** Utiliser le git Windows : `cmd.exe /c "git push"`.
+**SSH push impossible from WSL.** Use Windows git: `cmd.exe /c "git push"`.
 
 ## Interface
 
-**Fenêtre blanche au démarrage.** Fond natif `backgroundColor` dans `tauri.conf.json` et écran de
-chargement inline dans `index.html`. Les commandes doivent être `(async)` pour ne pas figer la fenêtre.
+**White window at startup.** Native `backgroundColor` in `tauri.conf.json` and inline
+loading screen in `index.html`. Commands must be `(async)` so the window does not freeze.
 
-**Un bouton `disabled` n'affiche pas d'infobulle.** Mettre le `title` sur un élément parent.
+**A `disabled` button shows no tooltip.** Put the `title` on a parent element.
 
 ## Transcription
 
-**Texte haché et sans ponctuation avec Large v3.** Fusion des segments par locuteur (`MERGE_PAUSE`)
-et `initial_prompt` ponctué. L'amorce étant en français, le comportement sur un appel 100 % anglais
-reste à vérifier.
+**Choppy text without punctuation with Large v3.** Segments merged per speaker (`MERGE_PAUSE`)
+and punctuated `initial_prompt`. Since the prompt is in French, the behavior on a 100% English call
+is still to be checked.
 
-**Mots coupés entre deux locuteurs.** Rattacher chaque jeton à sa région via `t_dtw`, avec un léger
-biais vers la région précédente (`piece_at`).
+**Words cut between two speakers.** Attach each token to its region via `t_dtw`, with a slight
+bias toward the previous region (`piece_at`).
 
-## Installeur local GPU : `vulkan-1.dll` manquant, erreur de signature
+## Local GPU installer: missing `vulkan-1.dll`, signing error
 
-`tauri.gpu.conf.json` embarque `src-tauri/vulkan/vulkan-1.dll` (ignoré par git). Hors release, il
-n'existe pas : le build échoue sur `resource path vulkan\vulkan-1.dll doesn't exist`. Le copier depuis
-`C:\Windows\System32\vulkan-1.dll`. Sans `TAURI_SIGNING_PRIVATE_KEY`, le build finit en erreur
-(`no private key`) après avoir produit l'installeur : il est utilisable pour un test local.
-Le fichier copié est en lecture seule : un second `copy /Y` échoue (`Access is denied`) et coupe une
-chaîne `&&`. S'il est déjà là, ne pas le recopier.
+`tauri.gpu.conf.json` bundles `src-tauri/vulkan/vulkan-1.dll` (ignored by git). Outside a release, it
+does not exist: the build fails on `resource path vulkan\vulkan-1.dll doesn't exist`. Copy it from
+`C:\Windows\System32\vulkan-1.dll`. Without `TAURI_SIGNING_PRIVATE_KEY`, the build ends with an error
+(`no private key`) after producing the installer: it is usable for a local test.
+The copied file is read-only: a second `copy /Y` fails (`Access is denied`) and breaks a
+`&&` chain. If it is already there, do not copy it again.
 
-## Crash à la transcription chez les autres : whisper.cpp compilé pour le CPU du build
+## Crash on transcription for others: whisper.cpp built for the build CPU
 
-whisper.cpp active `GGML_NATIVE` par défaut : il compile avec les instructions du CPU de la machine
-de build. Construit sur un i5-11600K (AVX-512), l'installeur plantait net (instruction illégale) dès
-la première transcription locale sur un CPU sans AVX-512, même sur CPU avec le modèle Small.
-`.cargo/config.toml` fixe `GGML_NATIVE=OFF` (cible AVX2, FMA, F16C). Le `build.rs` de
-whisper-rs-sys ne surveille pas les variables `GGML_*` : après les avoir changées,
-`cargo clean -p whisper-rs-sys --release` (et sans `--release`). Vérifier dans
-`C:\cst\release\build\whisper-rs-sys-*\out\build\ggml\src\*.vcxproj` qu'aucun `GGML_AVX512` ne reste.
+whisper.cpp enables `GGML_NATIVE` by default: it builds with the instructions of the build machine
+CPU. Built on an i5-11600K (AVX-512), the installer crashed outright (illegal instruction) on
+the first local transcription on a CPU without AVX-512, even on CPU with the Small model.
+`.cargo/config.toml` sets `GGML_NATIVE=OFF` (targets AVX2, FMA, F16C). The `build.rs` of
+whisper-rs-sys does not watch the `GGML_*` variables: after changing them,
+`cargo clean -p whisper-rs-sys --release` (and without `--release`). Check in
+`C:\cst\release\build\whisper-rs-sys-*\out\build\ggml\src\*.vcxproj` that no `GGML_AVX512` remains.
 
-## Mise à jour auto : "Insufficient permissions to close Vocailo"
+## Auto update: "Insufficient permissions to close Vocailo"
 
-Sous Windows, le plugin updater lance l'installeur NSIS puis quitte l'app. Si la sortie est lente (modèle Whisper chargé, Vulkan à libérer), l'installeur trouve encore le processus en train de se terminer. `TerminateProcess` sur un processus déjà en sortie renvoie "accès refusé", d'où ce message. `updater.tsx` télécharge donc d'abord, appelle `unload_model`, puis lance `install()`.
+On Windows, the updater plugin starts the NSIS installer then quits the app. If the exit is slow (Whisper model loaded, Vulkan to release), the installer still finds the process exiting. `TerminateProcess` on a process already exiting returns "access denied", hence this message. So `updater.tsx` downloads first, calls `unload_model`, then runs `install()`.
 
-## CI : `link.exe` de Git au lieu de MSVC
+## CI: Git `link.exe` instead of MSVC
 
-Sur le runner `windows-latest`, `C:\Program Files\Git\usr\bin\link.exe` (outil coreutils) passe devant le `link.exe` de MSVC, même après `vcvars64.bat`. rustc échoue avec `/usr/bin/link: extra operand`. Le workflow supprime ce fichier avant le build.
+On the `windows-latest` runner, `C:\Program Files\Git\usr\bin\link.exe` (coreutils tool) comes before the MSVC `link.exe`, even after `vcvars64.bat`. rustc fails with `/usr/bin/link: extra operand`. The workflow deletes this file before the build.
 
-## Release : notes coupées par cmd.exe
+## Release: notes cut by cmd.exe
 
-`cmd.exe /c "... --notes \"Texte avec espaces\""` depuis WSL ne transmet que le premier mot (avec son
-guillemet) : la v0.3.0 est sortie avec `"Dictation` comme notes. Passer par `--notes-file`. Page déjà
-publiée : `gh release edit vx.y.z --notes-file notes.md`.
+`cmd.exe /c "... --notes \"Texte avec espaces\""` from WSL only passes the first word (with its
+quote): v0.3.0 shipped with `"Dictation` as notes. Use `--notes-file`. Page already
+published: `gh release edit vx.y.z --notes-file notes.md`.

@@ -1,238 +1,238 @@
 # Transcription
 
-## Principe (`transcribe/mod.rs`)
+## Principle (`transcribe/mod.rs`)
 
-Chaque piste est transcrite séparément, avec diarisation, puis tout est fusionné par ordre chronologique :
-- **piste micro** : une seule voix (ou pas de diarisation) : c'est l'utilisateur (`user_name`,
-  sinon « Moi » traduit). Plusieurs voix (`voices`, réunion en présentiel) : rien ne dit laquelle
-  est l'utilisateur, toutes deviennent des intervenants, à renommer. Une voix de l'utilisateur
-  coupée en deux par erreur se corrige en imposant le nombre total ;
-- **pistes d'applications ou système** : « Intervenant 1 », « Intervenant 2 »... La numérotation
-  continue d'une piste à l'autre.
+Each track is transcribed separately, with diarization, then everything is merged in chronological order:
+- **mic track**: a single voice (or no diarization): it is the user (`user_name`,
+  otherwise "Me" translated). Several voices (`voices`, in-person meeting): nothing tells which one
+  is the user, all become speakers, to be renamed. A user voice
+  split in two by mistake is fixed by forcing the total count;
+- **app or system tracks**: "Speaker 1", "Speaker 2"... Numbering
+  continues from one track to the next.
 
-Nombre de locuteurs : détecté automatiquement par défaut. L'utilisateur peut imposer le **nombre total
-de personnes de la session**, lui compris, toutes pistes confondues, au lancement d'une transcription
-(`SpeakerStepper` à côté du bouton, `speakers` de `transcribe_session`, 1 à 99). Il vaut pour cette
-transcription seulement. Ce n'est pas un réglage global : le bon nombre change d'une réunion à l'autre.
+Speaker count: detected automatically by default. The user can force the **total number
+of people in the session**, including themselves, across all tracks, when starting a transcription
+(`SpeakerStepper` next to the button, `speakers` of `transcribe_session`, 1 to 99). It applies to this
+transcription only. It is not a global setting: the right number changes from one meeting to the next.
 
-| Moteur | Effet de `speakers` (total) |
+| Engine | Effect of `speakers` (total) |
 |---|---|
-| Local | réparti entre les pistes (`diarize::split_total`), puis nombre exact de groupes forcé dans le dendrogramme AHC de chaque piste. Sans valeur : seuil 0,70 et rattachement des petits groupes. |
-| Serveur distant | une piste : `min_speakers` = `max_speakers`. Plusieurs : `max_speakers` = total moins (pistes - 1) (`Count::per_track`) |
-| ElevenLabs | `num_speakers` (un maximum pour ElevenLabs), même borne par piste |
-| Deepgram, OpenAI | ignoré (champ masqué) |
+| Local | split between tracks (`diarize::split_total`), then exact number of groups forced in the AHC dendrogram of each track. Without a value: threshold 0.70 and small groups reattached. |
+| Remote server | one track: `min_speakers` = `max_speakers`. Several: `max_speakers` = total minus (tracks - 1) (`Count::per_track`) |
+| ElevenLabs | `num_speakers` (a maximum for ElevenLabs), same bound per track |
+| Deepgram, OpenAI | ignored (field hidden) |
 
-Répartition du total (moteur local) : une voix reste sur sa piste, chaque piste garde son propre
-regroupement (micro et appli passent par des chaînes audio différentes, les comparer fusionnerait
-par chaîne). On part du nombre détecté par piste. Trop de voix : on fusionne la paire la plus proche,
-toutes pistes confondues (distance de la fusion suivante du dendrogramme). Pas assez : on sépare le
-groupe le plus hétérogène (distance de la dernière fusion). Une piste avec de la parole garde au moins
-une voix. Test : `total_is_split_between_tracks`.
+Splitting the total (local engine): a voice stays on its track, each track keeps its own
+clustering (mic and app go through different audio chains, comparing them would merge
+by chain). We start from the number detected per track. Too many voices: we merge the closest pair,
+across all tracks (distance of the next merge in the dendrogram). Not enough: we split the
+most heterogeneous group (distance of the last merge). A track with speech keeps at least
+one voice. Test: `total_is_split_between_tracks`.
 
-Résultat : `.vocailo/transcript.json` (segments, locuteurs renommables) et `transcript.md` à la racine de la session (`markdown.rs`).
+Result: `.vocailo/transcript.json` (segments, renamable speakers) and `transcript.md` at the session root (`markdown.rs`).
 
-## Moteurs
+## Engines
 
-| Moteur | Fichier | Remarque |
+| Engine | File | Note |
 |---|---|---|
-| `local` (par défaut) | `native/` | Embarqué dans l'exe, hors ligne, rien à installer |
-| `remote` | `server.rs` | Client du service Python `transcriber/` (serveur GPU) |
-| `deepgram`, `elevenlabs`, `openai` | `cloud.rs` | Clé API de l'utilisateur, coût estimé par `pricing.rs` |
+| `local` (default) | `native/` | Embedded in the exe, offline, nothing to install |
+| `remote` | `server.rs` | Client of the Python service `transcriber/` (GPU server) |
+| `deepgram`, `elevenlabs`, `openai` | `cloud.rs` | User's API key, cost estimated by `pricing.rs` |
 
-Moteurs externes facultatifs. Un moteur est « connecté » quand ses identifiants sont enregistrés
-(`isConnected()` dans `api.ts`). Seuls le local et les moteurs connectés apparaissent dans la liste de
-transcription, et le local reste sélectionné par défaut.
+External engines are optional. An engine is "connected" when its credentials are saved
+(`isConnected()` in `api.ts`). Only the local engine and connected engines appear in the
+transcription list, and the local engine stays selected by default.
 
-`check_engine` fait un vrai appel au service : `/v1/health` (serveur), liste des modèles (Deepgram,
-OpenAI), `/v1/user` (ElevenLabs). `check_engine` et `list_models` acceptent un `draft` (réglages non
-enregistrés) : l'interface vérifie les identifiants avant de les enregistrer.
+`check_engine` makes a real call to the service: `/v1/health` (server), model list (Deepgram,
+OpenAI), `/v1/user` (ElevenLabs). `check_engine` and `list_models` accept a `draft` (unsaved
+settings): the UI checks the credentials before saving them.
 
-`chunks.rs` découpe une piste en tours de parole pour les modèles cloud sans horodatage, et fournit
-`decode_mono_16k()` (décodage MP3 vers PCM 16 kHz), réutilisé par le moteur local et la forme d'onde.
+`chunks.rs` splits a track into speech turns for cloud models without timestamps, and provides
+`decode_mono_16k()` (MP3 to 16 kHz PCM decoding), reused by the local engine and the waveform.
 
-## Moteur local (`native/`)
+## Local engine (`native/`)
 
-Pipeline de `native::transcribe()` (fichier) et `native::transcribe_pcm()` (audio 16 kHz en mémoire, utilisé par la dictée) :
-1. décodage en mono 16 kHz ;
-2. régions de parole : Silero VAD v4 (`native/vad.rs`, ONNX Runtime), puis fusion des régions proches (`PAD` 0,2 s, écart max 1 s,
-   région max 30 s) ;
-3. **mise en blocs** : les régions sont collées dans des blocs de 28 s au plus, séparées par 1 s de
-   silence. Whisper encode toujours une fenêtre de 30 s : une passe par bloc au lieu d'une par tour,
-   environ 4 fois plus rapide ;
-4. Whisper rend chaque mot (jeton) à son instant dans la piste grâce aux horodatages DTW (`t_dtw`) ;
-5. pistes de session (micro compris) : **diarisation en parallèle de Whisper** (`native/diarize.rs`, pipeline Rust
-   sur ONNX Runtime : segmentation pyannote 3.0 + empreintes 3D-Speaker CAM++ + regroupement AHC par
-   centroïdes style pyannote 3.1). Chaque mot reçoit la voix qui parlait à son instant (`speaker_at` :
-   le tour le plus court qui le contient, sinon le plus proche). Diarisation en échec : transcription
-   sans locuteurs ;
-6. regroupement (`group`) : le texte n'est coupé que si le bloc ou la voix change, ou après une
-   pause de plus de 1,5 s (`MERGE_PAUSE`).
+Pipeline of `native::transcribe()` (file) and `native::transcribe_pcm()` (16 kHz audio in memory, used by dictation):
+1. decoding to mono 16 kHz;
+2. speech regions: Silero VAD v4 (`native/vad.rs`, ONNX Runtime), then merging of close regions (`PAD` 0.2 s, max gap 1 s,
+   max region 30 s);
+3. **packing into blocks**: regions are joined into blocks of at most 28 s, separated by 1 s of
+   silence. Whisper always encodes a 30 s window: one pass per block instead of one per turn,
+   about 4 times faster;
+4. Whisper places each word (token) at its time in the track using DTW timestamps (`t_dtw`);
+5. session tracks (mic included): **diarization in parallel with Whisper** (`native/diarize.rs`, Rust pipeline
+   on ONNX Runtime: pyannote 3.0 segmentation + 3D-Speaker CAM++ embeddings + AHC clustering by
+   centroids, pyannote 3.1 style). Each word gets the voice speaking at its time (`speaker_at`:
+   the shortest turn containing it, otherwise the closest). Diarization failed: transcription
+   without speakers;
+6. grouping (`group`): text is only split if the block or the voice changes, or after a
+   pause of more than 1.5 s (`MERGE_PAUSE`).
 
-Diarisation (`native/diarize.rs`, ONNX Runtime CPU) :
-- **Modèles à la demande** (`native/models.rs`, `DIAR_ASSETS`) : `segmentation-community-1.onnx` (5,9 Mo) et
-  `campplus-voxceleb.onnx` (29,6 Mo) sont téléchargés automatiquement dans `<models_dir>/diarize/` à
-  la première transcription locale de session (barre de progression existante). Seul `silero_vad.onnx`
-  (630 Ko) reste embarqué dans l'installeur pour que la dictée fonctionne hors ligne immédiatement.
-- **Segmentation par lots** : fenêtres de 10 s décalées de 2 s, passées par lots de 16 à pyannote 3.0
-  (décodage powerset 7 classes vers 3 locuteurs locaux).
-- **Empreintes CAM++ et CMN actif** : banc de filtres Kaldi (80 bandes mel) extrait uniquement sur les
-  trames de parole propres (un seul locuteur actif), puis soustraction de la moyenne (CMN) sur ces
-  seules trames actives. Évite la dérive due aux silences numériques exacts (`0.0`) des applis VoIP
-  (Discord, Teams) qui découpait sinon une seule voix en plusieurs locuteurs.
-- **Regroupement AHC style pyannote 3.1** : liaison par centroïdes (`kodama::Method::Centroid`) sur
-  empreintes normalisées L2 (seuil 0,70, taille minimale de groupe 12 ramenée à 10 % sur les pistes
-  courtes), rattachement des petits groupes au centroïde le plus proche, puis affectation contrainte
-  sans doublon par fenêtre et reconstruction exclusive par superposition avec lissage temporel.
-- **Dendrogramme calculé une fois par piste** (`Dendro`, gardé dans `Analysis`) : détection
-  automatique, répartition d'un total et regroupement final le partagent.
-- **Voix trop brèves** (détection automatique seulement) : une voix de moins de 4 s de parole au
-  total (`MIN_VOICE_S`) n'est pas une personne. On regroupe avec autant de voix en moins. Vu sur un
-  micro de 31 s de parole dans un appel : 3 voix dont deux de 2 s (bruit, écho). Sur une piste
-  courte, la taille minimale de groupe (10 % des empreintes) laisse passer ces groupes parasites.
-  Un nombre imposé n'est jamais modifié.
-- **Threads et parallélisme** : moitié des cœurs (8 au plus) pendant que Whisper tourne sur GPU.
-  Mesuré sur serveur (8 threads CPU) : ~18 s pour 15 min (52x temps réel), ~64 s pour 31 min (30x),
-  environ 3 fois plus rapide que l'ancien pipeline sherpa-onnx.
-- **Session** (`transcribe_session`, moteur local) : la diarisation de toutes les pistes est lancée en
-  fond dès le début (`native::prefetch_session`, un seul fil, `DIAR_QUEUE`), pendant la transcription
-  des pistes précédentes. Elle se fait en deux temps : `diarize::analyze` (segmentation, empreintes)
-  puis `Analysis::turns` (regroupement, reconstruction). Sans total imposé, chaque piste reçoit ses
-  tours dès son analyse finie. Avec un total, toutes les pistes sont analysées avant la répartition :
-  la première piste (le micro) attend la fin des analyses après son passage Whisper. La piste reçoit
-  ses tours par `Diar::Pre` (`transcribe_with`, `Prefetch::wait`). Un seul message par piste : une
-  piste en échec est transcrite sans locuteurs, les autres continuent. Si la transcription échoue avant, la diarisation est
-  annulée proprement entre deux lots ou fenêtres (`cancel`).
-- Avant, Whisper transcrivait les tours de la diarisation : un passage où deux tours se chevauchent
-  était transcrit deux fois, sous deux locuteurs.
-- Ne pas découper la piste en tranches diarisées en parallèle : sur une tranche courte (3 min), des
-  voix proches passées par le même codec d'appel sont confondues.
+Diarization (`native/diarize.rs`, ONNX Runtime CPU):
+- **On-demand models** (`native/models.rs`, `DIAR_ASSETS`): `segmentation-community-1.onnx` (5.9 MB) and
+  `campplus-voxceleb.onnx` (29.6 MB) are downloaded automatically into `<models_dir>/diarize/` on
+  the first local session transcription (existing progress bar). Only `silero_vad.onnx`
+  (630 KB) stays embedded in the installer so dictation works offline right away.
+- **Batched segmentation**: 10 s windows shifted by 2 s, passed in batches of 16 to pyannote 3.0
+  (powerset decoding from 7 classes to 3 local speakers).
+- **CAM++ embeddings and active CMN**: Kaldi filter bank (80 mel bands) extracted only on
+  clean speech frames (a single active speaker), then mean subtraction (CMN) on these
+  active frames only. Avoids the drift caused by exact digital silences (`0.0`) of VoIP apps
+  (Discord, Teams) which otherwise split a single voice into several speakers.
+- **AHC clustering, pyannote 3.1 style**: centroid linkage (`kodama::Method::Centroid`) on
+  L2-normalized embeddings (threshold 0.70, minimum group size 12 lowered to 10% on short
+  tracks), small groups reattached to the closest centroid, then constrained assignment
+  without duplicates per window and exclusive reconstruction by overlap with temporal smoothing.
+- **Dendrogram computed once per track** (`Dendro`, kept in `Analysis`): automatic
+  detection, splitting of a total and final clustering share it.
+- **Too-short voices** (automatic detection only): a voice with less than 4 s of speech in
+  total (`MIN_VOICE_S`) is not a person. We cluster with that many fewer voices. Seen on a
+  mic with 31 s of speech in a call: 3 voices, two of them 2 s (noise, echo). On a short
+  track, the minimum group size (10% of embeddings) lets these spurious groups through.
+  A forced count is never changed.
+- **Threads and parallelism**: half the cores (8 at most) while Whisper runs on GPU.
+  Measured on server (8 CPU threads): ~18 s for 15 min (52x real time), ~64 s for 31 min (30x),
+  about 3 times faster than the old sherpa-onnx pipeline.
+- **Session** (`transcribe_session`, local engine): diarization of all tracks starts in the
+  background from the start (`native::prefetch_session`, a single thread, `DIAR_QUEUE`), during the transcription
+  of the previous tracks. It runs in two steps: `diarize::analyze` (segmentation, embeddings)
+  then `Analysis::turns` (clustering, reconstruction). Without a forced total, each track gets its
+  turns as soon as its analysis is done. With a total, all tracks are analyzed before the split:
+  the first track (the mic) waits for the analyses to finish after its Whisper pass. The track gets
+  its turns through `Diar::Pre` (`transcribe_with`, `Prefetch::wait`). A single message per track: a
+  failed track is transcribed without speakers, the others continue. If transcription fails earlier, diarization is
+  cancelled cleanly between two batches or windows (`cancel`).
+- Before, Whisper transcribed the diarization turns: a passage where two turns overlap
+  was transcribed twice, under two speakers.
+- Do not cut the track into slices diarized in parallel: on a short slice (3 min),
+  similar voices passed through the same call codec are confused.
 
-Réglages Whisper (whisper-rs, whisper.cpp) :
-- GPU : beam search 5 ; CPU : greedy `best_of` 5.
-- `initial_prompt` ponctué, dans la langue du bloc (`prompt_for`) : sans lui, Large v3 omet
-  ponctuation et majuscules. La langue est détectée avant le décodage (`lang_detect`) puis imposée
-  au décodage. Langue sans amorce prévue : aucune amorce, pour ne biaiser aucune langue.
-- Pas de flash attention : incompatible avec DTW.
-- Langue : détection automatique par bloc ; un bloc de moins de 4 s reprend la langue dominante.
-  La langue de l'interface n'intervient jamais dans la transcription.
-- Filtre d'hallucinations (« Sous-titres réalisés par... ») dans `is_hallucination`.
+Whisper settings (whisper-rs, whisper.cpp):
+- GPU: beam search 5; CPU: greedy `best_of` 5.
+- Punctuated `initial_prompt`, in the block language (`prompt_for`): without it, Large v3 drops
+  punctuation and capitals. The language is detected before decoding (`lang_detect`) then forced
+  during decoding. Language without a planned prompt: no prompt, so no language is biased.
+- No flash attention: incompatible with DTW.
+- Language: automatic detection per block; a block shorter than 4 s takes the dominant language.
+  The UI language never plays a role in transcription.
+- Hallucination filter ("Sous-titres réalisés par...") in `is_hallucination`.
 
-### Au fil de l'eau (`native::Live`, dictée)
+### Streaming (`native::Live`, dictation)
 
-L'audio est poussé pendant l'écoute (`push`). Chaque bloc est transcrit dès qu'il est définitif ;
-`finish` transcrit le reste. Attente à la fin : un bloc au plus (28 s de parole), quelle que soit la
-durée de la dictée.
+Audio is pushed while listening (`push`). Each block is transcribed as soon as it is final;
+`finish` transcribes the rest. Wait at the end: one block at most (28 s of speech), whatever the
+dictation length.
 
-- Résultat identique à `transcribe_pcm` sur l'audio complet : même VAD (fenêtres de 512 depuis le
-  début), mêmes `merge` et `pack`, mêmes votes de langue entre blocs, mêmes réglages Whisper. Rien
-  n'est raccourci pour aller plus vite.
-- Piège : `decode` garde **le même `WhisperState`** d'un appel à l'autre. L'état porte le générateur
-  aléatoire des nouvelles tentatives à température plus haute : un état neuf par bloc change
-  quelques mots (vu sur une dictée de 70 s : « je ne sais » devenu « je sais »).
-- Mesuré (Large v3 Turbo, RTX, dictées de 65 à 70 s) : texte identique, attente à la fin de 4 à
-  4,7 s ramenée à 1,6 à 2,5 s.
-- Bloc définitif (`take_final`) : tous sauf le dernier. Un nouveau tour ne peut que prolonger le
-  dernier tour fusionné, donc seul le dernier bloc peut changer. Test : `live_blocks_match_whole_audio`.
-- Une dictée de moins de 28 s de parole ne gagne rien : elle tient en un bloc, transcrit à la fin.
+- Result identical to `transcribe_pcm` on the full audio: same VAD (windows of 512 from the
+  start), same `merge` and `pack`, same language votes across blocks, same Whisper settings. Nothing
+  is shortened to go faster.
+- Pitfall: `decode` keeps **the same `WhisperState`** from one call to the next. The state holds the random
+  generator of retries at higher temperature: a fresh state per block changes
+  a few words (seen on a 70 s dictation: "je ne sais" became "je sais").
+- Measured (Large v3 Turbo, RTX, dictations of 65 to 70 s): identical text, wait at the end from 4 to
+  4.7 s reduced to 1.6 to 2.5 s.
+- Final block (`take_final`): all but the last. A new turn can only extend the
+  last merged turn, so only the last block can change. Test: `live_blocks_match_whole_audio`.
+- A dictation with less than 28 s of speech gains nothing: it fits in one block, transcribed at the end.
 
-### Modèles (`native/models.rs`)
+### Models (`native/models.rs`)
 
-| Modèle | Taille | Choisi quand |
+| Model | Size | Chosen when |
 |---|---|---|
-| Large v3 | 2,9 Go | Jamais automatiquement (au choix) |
-| Large v3 (compressé) | 1,0 Go | Jamais automatiquement (au choix) |
-| Large v3 Turbo | 547 Mo | Tout GPU, ou CPU d'au moins 8 threads avec 8 Go de RAM |
-| Small | 181 Mo | Petites configurations |
+| Large v3 | 2.9 GB | Never automatically (user choice) |
+| Large v3 (compressed) | 1.0 GB | Never automatically (user choice) |
+| Large v3 Turbo | 547 MB | Any GPU, or CPU with at least 8 threads and 8 GB of RAM |
+| Small | 181 MB | Small configurations |
 
-Turbo est recommandé même sur un gros GPU : Large v3 (32 couches de décodage contre 4) transcrit
-3 à 5 fois plus lentement pour une qualité très proche. Mesuré sur 31 min d'appel (RTX 3080,
-Large v3, beam search 5) : 465 s de Whisper. Avant, Large v3 était choisi dès 6 Go de VRAM.
+Turbo is recommended even on a big GPU: Large v3 (32 decoding layers versus 4) transcribes
+3 to 5 times slower for very close quality. Measured on 31 min of call (RTX 3080,
+Large v3, beam search 5): 465 s of Whisper. Before, Large v3 was chosen from 6 GB of VRAM.
 
-- Téléchargés au premier usage depuis `huggingface.co/ggerganov/whisper.cpp` vers
-  `%APPDATA%\com.vocailo.app\models` (fichier `.part` puis renommage, annulable).
-- Les modèles ONNX (VAD, segmentation, empreintes, 33 Mo) sont livrés dans `src-tauri/resources/models`,
-  l'extrait de benchmark dans `src-tauri/resources/bench` (déclaré dans les trois `tauri*.conf.json`).
-- Cycle de vie du modèle Whisper (`ENGINE` dans `native/mod.rs`) :
-  - chargé à la première transcription (en VRAM si GPU), gardé pour les suivantes ;
-  - libéré après 5 min sans usage (`IDLE_UNLOAD`). Un thread lancé au premier chargement vérifie
-    toutes les 30 s. Le délai repart à la fin de chaque transcription, même en erreur ;
-  - jamais libéré pendant un usage : transcription en cours (verrou `ENGINE` tenu) ou garde
-    `native::hold()` active. La dictée locale prend une garde dès le début de l'écoute et la rend
-    après la transcription. Elle précharge aussi le modèle (`native::warm`) pendant que
-    l'utilisateur parle : pas de démarrage à froid à la fin ;
-  - commandes `engine_info` (modèle chargé, GPU ou CPU, poids, état, délai restant, VRAM utilisée
-    par le processus via DXGI `QueryVideoMemoryInfo`) et `unload_model` (déchargement manuel,
-    refusé si le modèle est en cours d'utilisation). Affichés sous « Utiliser le GPU » ;
-  - changer de modèle ou d'option GPU libère l'ancien avant de charger le nouveau.
-- Détection du matériel (`hardware.rs`) : DXGI (nom, VRAM dédiée ; moins de 1 Go = GPU intégré),
-  threads, RAM. `gpu_build` indique si l'exe a été compilé avec Vulkan.
+- Downloaded on first use from `huggingface.co/ggerganov/whisper.cpp` to
+  `%APPDATA%\com.vocailo.app\models` (`.part` file then rename, cancellable).
+- ONNX models (VAD, segmentation, embeddings, 33 MB) are shipped in `src-tauri/resources/models`,
+  the benchmark clip in `src-tauri/resources/bench` (declared in the three `tauri*.conf.json`).
+- Whisper model lifecycle (`ENGINE` in `native/mod.rs`):
+  - loaded on the first transcription (in VRAM if GPU), kept for the next ones;
+  - released after 5 min unused (`IDLE_UNLOAD`). A thread started on first load checks
+    every 30 s. The delay restarts at the end of each transcription, even on error;
+  - never released while in use: transcription running (`ENGINE` lock held) or
+    `native::hold()` guard active. Local dictation takes a guard as soon as listening starts and releases it
+    after transcription. It also preloads the model (`native::warm`) while
+    the user speaks: no cold start at the end;
+  - commands `engine_info` (loaded model, GPU or CPU, weight, state, remaining delay, VRAM used
+    by the process via DXGI `QueryVideoMemoryInfo`) and `unload_model` (manual unload,
+    refused if the model is in use). Shown under "Use the GPU";
+  - changing the model or GPU option releases the old one before loading the new one.
+- Hardware detection (`hardware.rs`): DXGI (name, dedicated VRAM; less than 1 GB = integrated GPU),
+  threads, RAM. `gpu_build` tells whether the exe was compiled with Vulkan.
 
-Le Markdown suit la langue de l'interface (`l10n.rs`) : libellés, format de date, " :" en
-français et ":" ailleurs. Il est écrit à la transcription et au renommage d'un locuteur.
+The Markdown follows the UI language (`l10n.rs`): labels, date format, " :" in
+French and ":" elsewhere. It is written on transcription and on speaker rename.
 
-### Statistiques et benchmark (`native/stats.rs`)
+### Statistics and benchmark (`native/stats.rs`)
 
-Mesures stockées dans `%APPDATA%\com.vocailo.app\stats.json` (300 transcriptions, 100 chargements,
-dernier benchmark par modèle, GPU/CPU et source).
+Measurements stored in `%APPDATA%\com.vocailo.app\stats.json` (300 transcriptions, 100 loads,
+last benchmark per model, GPU/CPU and source).
 
-- **Chargement** : mesuré dans `ensure()` à chaque chargement réel du modèle (transcription,
-  préchargement de la dictée, benchmark).
-- **Transcription** : `transcribe_pcm` renvoie un `Timing` à côté des segments. Trois étapes :
-  `decode_ms` (MP3 vers PCM, 0 pour la dictée), `regions_ms` (VAD, plus l'attente de la diarisation
-  après Whisper), `whisper_ms`. Leur somme reste le temps réel écoulé.
-  Le chrono Whisper démarre une fois le modèle chargé : le chargement n'entre jamais dans les vitesses.
-- Vitesse = secondes d'audio / secondes de calcul (x temps réel). Mots/s = mots produits / secondes
-  de calcul (`count_words` : un mot par caractère CJK).
-- Séparées par usage (`Kind`) : `session` (enregistré dans `transcribe_file`), `dictation`
-  (`run_engine`, avec `latency_ms` : fin de l'écoute vers texte prêt, attente et chargement compris).
-- Clé de regroupement : (modèle, GPU effectif). Un repli GPU vers CPU compte en CPU.
-- `transcript.json` garde `stats` (`RunStats`) pour tous les moteurs : durée totale, audio traité ;
-  détail par étape et chargement pour le moteur local. Affiché sous le bouton Transcrire.
+- **Load**: measured in `ensure()` on each real model load (transcription,
+  dictation preload, benchmark).
+- **Transcription**: `transcribe_pcm` returns a `Timing` alongside the segments. Three steps:
+  `decode_ms` (MP3 to PCM, 0 for dictation), `regions_ms` (VAD, plus the wait for diarization
+  after Whisper), `whisper_ms`. Their sum stays the real elapsed time.
+  The Whisper timer starts once the model is loaded: loading never counts in speeds.
+- Speed = seconds of audio / seconds of compute (x real time). Words/s = words produced / seconds
+  of compute (`count_words`: one word per CJK character).
+- Separated by usage (`Kind`): `session` (recorded in `transcribe_file`), `dictation`
+  (`run_engine`, with `latency_ms`: end of listening to text ready, wait and load included).
+- Grouping key: (model, effective GPU). A GPU to CPU fallback counts as CPU.
+- `transcript.json` keeps `stats` (`RunStats`) for all engines: total duration, audio processed;
+  per-step detail and load for the local engine. Shown under the Transcribe button.
 
-Benchmark (`native::bench`, commande `benchmark_model`) : décharge le moteur (refusé s'il sert), charge
-le modèle à froid, fait une passe de chauffe sur les 5 premières secondes de l'audio, avec le même décodage
-(beam search sur GPU) que la mesure (`warmup()`, durée gardée dans `warmup_ms`, exclue de la vitesse), puis transcrit sans diarisation. Sans chauffe, le premier passage
-de chaque taille de modèle sur GPU prépare les calculs Vulkan : Small mesurait 0,7x au lieu de 19x. Une chauffe sur du silence en décodage glouton ne suffit pas : le
-beam search restait à préparer pendant la mesure (Small variait de 4x à 19x). Source (`BenchSource`, 3 premières minutes au plus) :
-- `sample` : `resources/bench/sample.mp3`, 31 s de « From Rose Petals to Rose Oil » (LibriVox,
-  domaine public), texte documentaire neutre en anglais, intro LibriVox coupée ;
-- `session:<id>` : piste d'application en priorité, sinon micro ;
-- `dictation:<id>` : audio d'une dictée de l'historique.
+Benchmark (`native::bench`, command `benchmark_model`): unloads the engine (refused if in use), loads
+the model cold, runs a warm-up pass on the first 5 seconds of the audio, with the same decoding
+(beam search on GPU) as the measurement (`warmup()`, duration kept in `warmup_ms`, excluded from speed), then transcribes without diarization. Without warm-up, the first pass
+of each model size on GPU prepares the Vulkan computations: Small measured 0.7x instead of 19x. A warm-up on silence with greedy decoding is not enough: the
+beam search was still being prepared during the measurement (Small varied from 4x to 19x). Source (`BenchSource`, first 3 minutes at most):
+- `sample`: `resources/bench/sample.mp3`, 31 s of "From Rose Petals to Rose Oil" (LibriVox,
+  public domain), neutral documentary text in English, LibriVox intro cut;
+- `session:<id>`: app track first, otherwise mic;
+- `dictation:<id>`: audio of a dictation from the history.
 
-La clé de source est gardée dans `Bench.source`. Au chargement, les benchmarks à l'ancien format
-(extrait de 11 s, session repérée par son titre) sont oubliés. Le modèle testé reste chargé ensuite. Les benchmarks ne
-comptent pas dans les moyennes d'usage, seulement leur temps de chargement.
+The source key is kept in `Bench.source`. On load, benchmarks in the old format
+(11 s clip, session identified by its title) are forgotten. The tested model stays loaded afterwards. Benchmarks do not
+count in usage averages, only their load time.
 
-Commandes : `model_stats` (résumé par modèle), `clear_stats`, `benchmark_model`.
+Commands: `model_stats` (summary per model), `clear_stats`, `benchmark_model`.
 
-### Tester sans interface
+### Testing without UI
 
 ```
-cargo run --release --features gpu --example native_smoke -- %APPDATA%\com.vocailo.app\models <piste.mp3> [diarize]
+cargo run --release --features gpu --example native_smoke -- %APPDATA%\com.vocailo.app\models <track.mp3> [diarize]
 ```
 
-Diarisation d'une session seule (sans Whisper), voix trouvées par piste, total imposé ou `auto` :
+Diarization of a session alone (without Whisper), voices found per track, forced total or `auto`:
 
 ```
 cargo run --release --example session_diar -- %APPDATA%\com.vocailo.app\models <total|auto> <piste1.mp3> <piste2.mp3>...
 ```
 
-Mesuré (CPU, diarisation seule) : appel Discord 15 min, micro 1 voix et Discord 1 voix en auto ;
-appel Opera 31 min, micro 1 voix et Opera 2 voix ; `mix.mp3` de cet appel seul (3 personnes sur une
-piste, proche d'une réunion en présentiel) : 3 voix (1023 s, 578 s, 33 s).
+Measured (CPU, diarization only): 15 min Discord call, mic 1 voice and Discord 1 voice in auto;
+31 min Opera call, mic 1 voice and Opera 2 voices; `mix.mp3` of this call alone (3 people on one
+track, close to an in-person meeting): 3 voices (1023 s, 578 s, 33 s).
 
-Dictée au fil de l'eau comparée à la transcription d'un bloc (texte identique, attente à la fin) :
+Streaming dictation compared with single-block transcription (identical text, wait at the end):
 
 ```
-cargo run --release --features gpu --example native_live -- %APPDATA%\com.vocailo.app\models %APPDATA%\com.vocailo.app\dictation\<id> [modèle]
+cargo run --release --features gpu --example native_live -- %APPDATA%\com.vocailo.app\models %APPDATA%\com.vocailo.app\dictation\<id> [model]
 ```
 
-Repère de performance (piste de 23 s) : environ 37 s sur CPU (Turbo), 8 s sur RTX 3080 (Large v3).
+Performance reference (23 s track): about 37 s on CPU (Turbo), 8 s on RTX 3080 (Large v3).
 
-## Service distant (`transcriber/`)
+## Remote service (`transcriber/`)
 
-FastAPI + transformers (Whisper) + pyannote, conteneurs CUDA et ROCm. Facultatif : sert à déporter la
-transcription sur un serveur. Le pipeline transformers exige `num_beams=1` et pas de `chunk_length_s`
-(sinon blocage). Jeton partagé : `TRANSCRIBER_TOKEN`.
-Expérimental, jamais testé avec les versions récentes de l'app. Guide d'installation pour les
-utilisateurs : `transcriber/README.md` (anglais), cité en une ligne dans les README.
+FastAPI + transformers (Whisper) + pyannote, CUDA and ROCm containers. Optional: used to offload
+transcription to a server. The transformers pipeline requires `num_beams=1` and no `chunk_length_s`
+(otherwise it hangs). Shared token: `TRANSCRIBER_TOKEN`.
+Experimental, never tested with recent versions of the app. Install guide for
+users: `transcriber/README.md` (English), mentioned in one line in the READMEs.

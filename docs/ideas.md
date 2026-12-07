@@ -1,8 +1,8 @@
-# Idées pour plus tard
+# Ideas for later
 
-## Bot Discord d'enregistrement (façon Craig)
-- Un bot rejoint le salon vocal et reçoit **une piste Opus par participant** (avec son pseudo).
-- Avantages : diarisation exacte et gratuite (aucune IA de diarisation), voix superposées bien gérées, audio non mixé, visible par tous (consentement), fonctionne sans le PC de l'utilisateur.
-- Limites : serveurs Discord uniquement (pas les MP/groupes), bot à héberger, doit gérer le chiffrement E2EE **DAVE** (vérifier `@discordjs/voice` / `songbird`).
-- Hébergement envisagé : serveur Linux (RX 6900 XT, 32 Go RAM), à côté du backend de transcription.
-- Intégration possible : l'app desktop sert de dashboard (start/stop, sessions, téléchargements).
+## Discord recording bot (Craig style)
+- A bot joins the voice channel and receives **one Opus track per participant** (with their username).
+- Pros: exact and free diarization (no diarization AI), overlapping voices handled well, unmixed audio, visible to everyone (consent), works without the user's PC.
+- Limits: Discord servers only (not DMs/groups), bot must be hosted, must handle **DAVE** E2EE encryption (check `@discordjs/voice` / `songbird`).
+- Planned hosting: Linux server (RX 6900 XT, 32 GB RAM), next to the transcription backend.
+- Possible integration: the desktop app acts as a dashboard (start/stop, sessions, downloads).

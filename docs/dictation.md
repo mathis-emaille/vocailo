@@ -1,95 +1,95 @@
-# Dictée
+# Dictation
 
-Parler, puis le texte est collé là où se trouve le focus (n'importe quelle application).
-Code : `app/src-tauri/src/dictation/` (backend), `app/src/views/DictationView.tsx` (réglages et
-historique), `app/src/views/DictationOverlay.tsx` (pilule flottante).
+Speak, then the text is pasted where the focus is (any application).
+Code: `app/src-tauri/src/dictation/` (backend), `app/src/views/DictationView.tsx` (settings and
+history), `app/src/views/DictationOverlay.tsx` (floating pill).
 
-## Raccourcis
+## Shortcuts
 
-Raccourcis globaux (`tauri-plugin-global-shortcut`), réenregistrés à chaque `save_settings`, sous verrou (deux sauvegardes rapprochées tournent en parallèle). Un raccourci refusé par Windows (pris par une autre appli, ou identique à l'autre) ne fait pas échouer `save_settings` : il est noté dans `Dictation::conflicts`, émis par `dictation-shortcuts` et lisible par `dictation_shortcut_conflicts`. L'interface l'affiche en rouge sur le champ.
+Global shortcuts (`tauri-plugin-global-shortcut`), re-registered on each `save_settings`, under a lock (two saves close together run in parallel). A shortcut refused by Windows (taken by another app, or identical to the other one) does not make `save_settings` fail: it is recorded in `Dictation::conflicts`, emitted by `dictation-shortcuts` and readable through `dictation_shortcut_conflicts`. The interface shows it in red on the field.
 
-| Réglage | Défaut | Comportement |
+| Setting | Default | Behavior |
 |---|---|---|
-| `dictation_hold` | `Ctrl+Shift+Space` | Écoute tant que la touche est enfoncée, transcrit et colle au relâchement. Appui bref (< 350 ms) : l'écoute reste verrouillée, un nouvel appui termine |
-| `dictation_toggle` | `Ctrl+Alt+Space` | Un appui démarre, le suivant transcrit et colle |
-| Échap | | Pendant l'écoute seulement : annule (enregistré puis retiré à chaque dictée) |
+| `dictation_hold` | `Ctrl+Shift+Space` | Listens while the key is held down, transcribes and pastes on release. Short press (< 350 ms): listening stays locked, a new press ends it |
+| `dictation_toggle` | `Ctrl+Alt+Space` | One press starts, the next one transcribes and pastes |
+| Esc | | Only while listening: cancels (registered then removed for each dictation) |
 
-Réglages de la dictée : deux panneaux sous le héros de la vue (Raccourcis, et Transcription :
-moteur, modèle, presse-papiers, effacement). `dictation_enabled` coupe tous les raccourcis. `dictation_hold_on` et
-`dictation_toggle_on` coupent chacun le leur sans perdre la combinaison. Le bouton « Dicter » de la vue fait comme le raccourci
-bascule (`dictation_toggle`). Format des raccourcis : celui de `global-hotkey` (`Ctrl+Alt+Space`,
-`Super+F9`). Sans modificateur, seules les touches F sont acceptées par l'interface.
+Dictation settings: two panels under the view's hero (Shortcuts, and Transcription:
+engine, model, clipboard, deletion). `dictation_enabled` turns off all shortcuts. `dictation_hold_on` and
+`dictation_toggle_on` each turn off their own without losing the combination. The view's "Dictate" button acts like the toggle
+shortcut (`dictation_toggle`). Shortcut format: the one from `global-hotkey` (`Ctrl+Alt+Space`,
+`Super+F9`). Without a modifier, the interface only accepts F keys.
 
-Tous les événements de raccourci passent par un seul thread (`worker`) : l'ordre appui / relâchement
-reste juste même si l'ouverture du micro prend 100 à 300 ms.
+All shortcut events go through a single thread (`worker`): the press / release order
+stays correct even if opening the mic takes 100 to 300 ms.
 
-## Déroulé
+## Flow
 
-1. Appui : fenêtre active mémorisée, overlay affiché, micro ouvert (`audio::capture_loop`, micro
-   choisi dans les réglages d'enregistrement).
-2. Écriture : 48 kHz ramené à 16 kHz (moyenne de 3 échantillons), tranches `part-NNN.wav` de 5 s
-   (`PART_SECONDS`), en-tête mis à jour chaque seconde. Un plantage fait perdre au plus 1 s.
-   Moteur local : le même audio (relu en 16 bits, comme sur disque) part aussi vers `live_thread`,
-   qui transcrit pendant l'écoute avec `native::Live` (voir `docs/transcription.md`). Chaque bloc de
-   28 s de parole est transcrit dès qu'il est complet.
-3. Fin : moins de 0,4 s = ignoré. Sinon transcription par le moteur `dictation_engine` :
-   - `local` : `live_thread` transcrit le dernier bloc et rend le texte. Il ne reste donc qu'un bloc
-     à attendre. En cas d'erreur, repli sur `native::transcribe_pcm` sur l'audio relu du disque. Modèle :
-     `dictation_local_model` s'il est défini, sinon le modèle des appels (`local_model`). Annulation :
-     `live_cancel`, le thread s'arrête sans transcrire la fin ;
-   - moteur externe (serveur, Deepgram, ElevenLabs, OpenAI) : l'audio est encodé en
-     `audio.mp3` 64 kbps dans le dossier de l'entrée (`finalize::write_mp3`), puis envoyé par
-     `transcribe::transcribe_dictation`. Modèle : celui réglé pour ce moteur. Moteur déconnecté :
-     l'interface retombe sur `local`.
-4. Collage : attente du relâchement des modificateurs (sinon Ctrl+V / Cmd+V devient Ctrl+Alt+V),
-   focus rendu à la fenêtre d'origine, texte mis dans le presse-papiers, Ctrl+V (Windows,
-   `SendInput`) ou Cmd+V (macOS, `CGEventPost`, permission Accessibilité requise) simulé. Si
-   `dictation_restore_clipboard`, l'ancien contenu du presse-papiers (tous ses formats : texte, image,
-   fichiers...) est copié avant et remis 700 ms après (Windows : handles GDI ignorés, recréés depuis
-   `CF_DIB` ; macOS : `NSPasteboardItem`).
-   Collage refusé : le texte reste copié et l'overlay le dit.
+1. Press: active window saved, overlay shown, mic opened (`audio::capture_loop`, mic
+   chosen in the recording settings).
+2. Writing: 48 kHz brought down to 16 kHz (average of 3 samples), `part-NNN.wav` chunks of 5 s
+   (`PART_SECONDS`), header updated every second. A crash loses at most 1 s.
+   Local engine: the same audio (read back as 16-bit, as on disk) also goes to `live_thread`,
+   which transcribes during listening with `native::Live` (see `docs/transcription.md`). Each block of
+   28 s of speech is transcribed as soon as it is complete.
+3. End: under 0.4 s = ignored. Otherwise transcription by the `dictation_engine` engine:
+   - `local`: `live_thread` transcribes the last block and returns the text. So only one block
+     is left to wait for. On error, fallback to `native::transcribe_pcm` on the audio read back from disk. Model:
+     `dictation_local_model` if set, otherwise the calls model (`local_model`). Cancellation:
+     `live_cancel`, the thread stops without transcribing the end;
+   - external engine (server, Deepgram, ElevenLabs, OpenAI): the audio is encoded as
+     `audio.mp3` 64 kbps in the entry folder (`finalize::write_mp3`), then sent by
+     `transcribe::transcribe_dictation`. Model: the one set for this engine. Disconnected engine:
+     the interface falls back to `local`.
+4. Paste: waits for modifiers to be released (otherwise Ctrl+V / Cmd+V becomes Ctrl+Alt+V),
+   focus given back to the original window, text put in the clipboard, Ctrl+V (Windows,
+   `SendInput`) or Cmd+V (macOS, `CGEventPost`, Accessibility permission required) simulated. If
+   `dictation_restore_clipboard`, the previous clipboard content (all its formats: text, image,
+   files...) is copied before and put back 700 ms after (Windows: GDI handles ignored, recreated from
+   `CF_DIB`; macOS: `NSPasteboardItem`).
+   Paste refused: the text stays copied and the overlay says so.
 
-Volume : si `dictation_duck` (actif par défaut), le son des applications passe à 20 % pendant
-l'écoute et revient à la fin (`os::Duck`). Sous Windows : volume par session (`ISimpleAudioVolume`)
-sur toutes les sorties actives (les mélangeurs SteelSeries Sonar, Voicemeeter, AudioRelay, les sons
-système et Vocailo sont exclus). Sous macOS : volume principal de la sortie par défaut
-(`kAudioHardwareServiceDeviceProperty_VirtualMainVolume`). Un volume changé par l'utilisateur pendant
-l'écoute n'est pas remis.
+Volume: if `dictation_duck` (on by default), application audio drops to 20 % during
+listening and comes back at the end (`os::Duck`). On Windows: per-session volume (`ISimpleAudioVolume`)
+on all active outputs (SteelSeries Sonar, Voicemeeter, AudioRelay mixers, system sounds
+and Vocailo are excluded). On macOS: main volume of the default output
+(`kAudioHardwareServiceDeviceProperty_VirtualMainVolume`). A volume changed by the user during
+listening is not restored.
 
-Une seule dictée à la fois : un raccourci pendant une transcription ne démarre rien.
+Only one dictation at a time: a shortcut during a transcription starts nothing.
 
 ## Overlay
 
-Fenêtre `dictation` créée au démarrage, cachée : transparente, sans bordure, toujours au premier
-plan, `focusable(false)`, traversée par les clics (`set_ignore_cursor_events`). Elle charge
-`index.html#dictation` ; `main.tsx` n'y monte que `DictationOverlay`. Capability dédiée :
-`capabilities/dictation.json` (événements seulement).
+`dictation` window created at startup, hidden: transparent, borderless, always on
+top, `focusable(false)`, click-through (`set_ignore_cursor_events`). It loads
+`index.html#dictation`; `main.tsx` mounts only `DictationOverlay` there. Dedicated capability:
+`capabilities/dictation.json` (events only).
 
-Position : sous le curseur de saisie (`GetGUIThreadInfo` sous Windows, `AXUIElement` sous macOS si
-Accessibilité est autorisée), sinon centrée au bas de la fenêtre active (Chrome, Electron et la
-plupart des applis modernes n'exposent pas leur curseur). Bornée à la zone de travail de l'écran.
-Après `show()`, le focus est rendu à la fenêtre cible au cas où.
+Position: under the text cursor (`GetGUIThreadInfo` on Windows, `AXUIElement` on macOS if
+Accessibility is allowed), otherwise centered at the bottom of the active window (Chrome, Electron and most
+modern apps do not expose their cursor). Bounded to the screen's work area.
+After `show()`, focus is given back to the target window just in case.
 
-Événement `dictation` : `phase` parmi `starting`, `listening`, `transcribing`, `done`, `empty`,
-`cancelled`, `error`, `hidden`. Pendant l'écoute, une mise à jour toutes les 40 ms avec `level` et
-`elapsed` et `mode` vide (garder le mode précédent). `hidden` lance l'animation de sortie, la fenêtre
-est masquée 260 ms après. Les sons (`sfx`) sont joués par l'overlay et suivent le réglage `sounds`.
+`dictation` event: `phase` among `starting`, `listening`, `transcribing`, `done`, `empty`,
+`cancelled`, `error`, `hidden`. While listening, one update every 40 ms with `level` and
+`elapsed` and an empty `mode` (keep the previous mode). `hidden` starts the exit animation, the window
+is hidden 260 ms later. Sounds (`sfx`) are played by the overlay and follow the `sounds` setting.
 
-## Historique
+## History
 
-`%APPDATA%\com.vocailo.app\dictation\<date-heure-ms>\` : `entry.json` (texte, durée, statut) et les
-tranches audio (plus `audio.mp3` si un moteur externe a servi). Statuts : `recording`, `transcribing`, `done`, `failed`. Une entrée `recording` ou
-`transcribing` qui n'est pas en cours est marquée `interrupted` : « Transcrire » la reprend depuis
-l'audio (`dictation_retry`, sans collage). La lecture des tranches tolère un en-tête WAV non finalisé.
+`%APPDATA%\com.vocailo.app\dictation\<date-time-ms>\`: `entry.json` (text, duration, status) and the
+audio chunks (plus `audio.mp3` if an external engine was used). Statuses: `recording`, `transcribing`, `done`, `failed`. A `recording` or
+`transcribing` entry that is not in progress is marked `interrupted`: "Transcribe" resumes it from
+the audio (`dictation_retry`, without pasting). Reading the chunks tolerates a non-finalized WAV header.
 
-Effacement automatique : `dictation_retention_min` (défaut 3 jours, 0 = jamais), au démarrage, toutes
-les 10 minutes et à chaque enregistrement des réglages.
+Automatic deletion: `dictation_retention_min` (default 3 days, 0 = never), at startup, every
+10 minutes and on each settings save.
 
-Commandes : `dictation_list`, `dictation_delete`, `dictation_clear`, `dictation_retry`,
-`dictation_toggle`, `dictation_cancel`, `dictation_shortcut_conflicts`, `copy_text`. Événement `dictation-history` à chaque changement.
+Commands: `dictation_list`, `dictation_delete`, `dictation_clear`, `dictation_retry`,
+`dictation_toggle`, `dictation_cancel`, `dictation_shortcut_conflicts`, `copy_text`. `dictation-history` event on each change.
 
-## Limites
+## Limits
 
-- Windows et macOS pour le collage et la position du curseur (Accessibilité requise sous macOS). Ailleurs, le texte est copié.
-- Collage dans une appli lancée en administrateur impossible depuis Vocailo non élevé (UIPI).
-- Un raccourci déjà pris par une autre appli échoue à l'enregistrement : erreur affichée en toast.
+- Windows and macOS for pasting and cursor position (Accessibility required on macOS). Elsewhere, the text is copied.
+- Pasting into an app run as administrator is impossible from a non-elevated Vocailo (UIPI).
+- A shortcut already taken by another app fails to register: error shown in a toast.

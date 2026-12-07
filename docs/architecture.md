@@ -1,113 +1,113 @@
 # Architecture
 
-## Vue d'ensemble
+## Overview
 
 ```
-React (app/src)  --invoke-->  commandes Tauri (lib.rs)  -->  recorder / finalize / transcribe
-                 <--events--  émis par les tâches de fond
+React (app/src)  --invoke-->  Tauri commands (lib.rs)  -->  recorder / finalize / transcribe
+                 <--events--  emitted by background tasks
 ```
 
-- Le frontend n'accède jamais au disque directement : tout passe par les commandes de `lib.rs`,
-  exposées côté TS dans `app/src/api.ts` (un appel = une commande).
-- Le son des MP3 est lu par le webview via `convertFileSrc` (protocole `asset`, portée `**`).
+- The frontend never accesses the disk directly: everything goes through the commands in `lib.rs`,
+  exposed on the TS side in `app/src/api.ts` (one call = one command).
+- MP3 audio is played by the webview via `convertFileSrc` (`asset` protocol, scope `**`).
 
-## État global (`AppState`, `lib.rs`)
+## Global state (`AppState`, `lib.rs`)
 
-| Champ | Rôle |
+| Field | Role |
 |---|---|
-| `icons` | `app_icon(exe)` : icône de l'application (Windows : `SHDefExtractIconW`, macOS : `NSWorkspace iconForFile:`, 64 px) en data URL PNG. Cache disque `icons/<exe>.png` réextrait après 7 jours, pour afficher l'icône d'une appli fermée. `TrackMeta.exe` relie une piste à son appli |
-| `settings` | Réglages en mémoire, sauvegardés dans `%APPDATA%\com.vocailo.app\settings.json`. Clés API et jeton serveur chiffrés par DPAPI (`dpapi:<hex>`, lisibles seulement par le même compte Windows) ; une ancienne valeur en clair est relue puis chiffrée au prochain enregistrement |
-| `recording` | Enregistrement actif (`ActiveRecording`), un seul à la fois |
-| `busy` | Sessions en cours de finalisation ou de transcription (évite les doublons) |
-| `downloading` | Modèle Whisper en cours de téléchargement |
-| `Dictation` (état séparé, `dictation/mod.rs`) | Dictée : file de commandes des raccourcis, dictée en écoute, dictées en transcription |
+| `icons` | `app_icon(exe)`: application icon (Windows: `SHDefExtractIconW`, macOS: `NSWorkspace iconForFile:`, 64 px) as a PNG data URL. Disk cache `icons/<exe>.png`, re-extracted after 7 days, to show the icon of a closed app. `TrackMeta.exe` links a track to its app |
+| `settings` | Settings in memory, saved in `%APPDATA%\com.vocailo.app\settings.json`. API keys and server token encrypted with DPAPI (`dpapi:<hex>`, readable only by the same Windows account); an old plaintext value is read, then encrypted on the next save |
+| `recording` | Active recording (`ActiveRecording`), only one at a time |
+| `busy` | Sessions being finalized or transcribed (avoids duplicates) |
+| `downloading` | Whisper model being downloaded |
+| `Dictation` (separate state, `dictation/mod.rs`) | Dictation: shortcut command queue, listening dictation, dictations being transcribed |
 
-## Langue du backend (`l10n.rs`)
+## Backend language (`l10n.rs`)
 
-- `Lang` (fr, en, es, de) lue depuis `Settings.language`. Vide ou inconnue : anglais.
-- Langue courante globale (`AtomicU8`), mise à jour au démarrage et par `save_settings`.
-- `tr!("fr", "en", "es", "de")` traduit un message (captures `{x}` autorisées). `lang().pick([..])`
-  choisit une valeur.
-- Traduits : erreurs affichées, avertissements d'enregistrement, nom des pistes, étapes de
-  `transcribe-progress`, libellés des modèles locaux, `reason`, Markdown. Le texte technique
-  d'origine (`e.to_string()`) reste tel quel.
-- `user_name` vide par défaut : `l10n::user_name()` le remplace par Moi, Me, Yo ou Ich.
-- Annulation d'un téléchargement de modèle : erreur au code stable `cancelled`, traduite par l'interface.
+- `Lang` (fr, en, es, de) read from `Settings.language`. Empty or unknown: English.
+- Global current language (`AtomicU8`), updated at startup and by `save_settings`.
+- `tr!("fr", "en", "es", "de")` translates a message (`{x}` captures allowed). `lang().pick([..])`
+  picks a value.
+- Translated: displayed errors, recording warnings, track names, `transcribe-progress`
+  stages, local model labels, `reason`, Markdown. The original technical text
+  (`e.to_string()`) stays as is.
+- `user_name` empty by default: `l10n::user_name()` replaces it with Moi, Me, Yo or Ich.
+- Cancelling a model download: error with the stable code `cancelled`, translated by the interface.
 
-## Lancement au démarrage (`autostart.rs`)
+## Launch at startup (`autostart.rs`)
 
-- Réglage `autostart`, activé par défaut (aussi pour les réglages existants : champ absent = vrai).
-  Interrupteur en tête du panneau Général des Réglages.
-- Windows : valeur `Vocailo` sous `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
-  (`"<exe>" --autostart`), retirée à la désinstallation (`src-tauri/installer.nsh`).
-- macOS : LaunchAgent `~/Library/LaunchAgents/com.vocailo.app.plist` (`RunAtLoad = true`).
-- Écrit ou retiré au lancement et à chaque `save_settings` : suit l'exe s'il change de place,
-  et se rétablit après une mise à jour. Jamais en build de développement (`debug_assertions`).
-- Lancée avec `--autostart`, la fenêtre démarre réduite : pas de zone de notification, la fermer
-  quitte l'app et coupe la dictée.
+- `autostart` setting, on by default (also for existing settings: missing field = true).
+  Switch at the top of the General panel in Settings.
+- Windows: `Vocailo` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
+  (`"<exe>" --autostart`), removed on uninstall (`src-tauri/installer.nsh`).
+- macOS: LaunchAgent `~/Library/LaunchAgents/com.vocailo.app.plist` (`RunAtLoad = true`).
+- Written or removed at launch and on each `save_settings`: follows the exe if it moves,
+  and restores itself after an update. Never in a development build (`debug_assertions`).
+- Launched with `--autostart`, the window starts minimized: no notification area, closing it
+  quits the app and stops dictation.
 
-## Statistiques d'usage (`telemetry.rs`)
+## Usage statistics (`telemetry.rs`)
 
-- Activées par défaut, désactivables (réglage `telemetry`). Interrupteur dans Réglages, ⓘ qui dit ce qui part.
-- Corps envoyé : `{"app": "vocailo", "id", "version", "lang"}`. `id` = `install_id`, UUID v4
-  aléatoire créé au premier chargement des réglages. `save_settings` garde toujours la valeur du
-  backend : l'interface ne peut pas la changer.
-- Une tâche de fond envoie un `POST /ping` 20 s après le lancement, puis toutes les 12 h, si le
-  réglage est actif. Délai de 10 s, erreurs ignorées : ne doit jamais gêner l'app.
-- Le serveur (Worker Cloudflare + D1) et le tableau de bord sont privés, hors de ce dépôt. Une ligne
-  par app, installation et jour, aucune IP conservée.
+- On by default, can be turned off (`telemetry` setting). Switch in Settings, with an ⓘ that says what is sent.
+- Body sent: `{"app": "vocailo", "id", "version", "lang"}`. `id` = `install_id`, a random UUID v4
+  created the first time settings are loaded. `save_settings` always keeps the backend
+  value: the interface cannot change it.
+- A background task sends a `POST /ping` 20 s after launch, then every 12 h, if the
+  setting is on. 10 s timeout, errors ignored: must never get in the app's way.
+- The server (Cloudflare Worker + D1) and the dashboard are private, outside this repo. One row
+  per app, install and day, no IP stored.
 
-## Commandes
+## Commands
 
-Toutes les commandes synchrones sont déclarées `#[tauri::command(async)]` : sans cela, elles
-s'exécutent sur le thread de la fenêtre et la figent. Les traitements longs partent dans un thread
-ou une tâche tokio et répondent par événements.
+All synchronous commands are declared `#[tauri::command(async)]`: without this, they
+run on the window thread and freeze it. Long jobs go to a thread
+or a tokio task and reply with events.
 
-Ajouter une commande : la fonction dans `lib.rs`, son nom dans `generate_handler!`, son appel typé
-dans `api.ts`, et la ligne correspondante ci-dessous si elle émet des événements.
+Adding a command: the function in `lib.rs`, its name in `generate_handler!`, its typed call
+in `api.ts`, and the matching line below if it emits events.
 
-## Événements (Rust vers React)
+## Events (Rust to React)
 
-| Événement | Charge utile | Émis par |
+| Event | Payload | Emitted by |
 |---|---|---|
-| `sessions-changed` | aucune | fin de finalisation, récupération, suppression |
-| `finalize-progress` | `{ id, progress }` | encodage MP3 après l'arrêt |
+| `sessions-changed` | none | end of finalization, recovery, deletion |
+| `finalize-progress` | `{ id, progress }` | MP3 encoding after stop |
 | `transcribe-progress` | `{ id, progress, stage }` | transcription |
 | `transcribe-done` / `transcribe-error` | `{ id }` / `{ id, error }` | transcription |
-| `model-download` | `{ id, received, total }` puis `{ done }` ou `{ error }` | téléchargement d'un modèle |
-| `app-error` | `{ id, error }` | erreurs de tâches de fond |
-| `dictation` | `{ phase, mode, elapsed, level, text, error }` | dictée : état de l'overlay (`docs/dictation.md`) |
-| `dictation-history` | aucune | historique de dictée modifié |
-| `dictation-shortcuts` | `["hold" \| "toggle"]` | raccourcis refusés par le système après réenregistrement |
+| `model-download` | `{ id, received, total }` then `{ done }` or `{ error }` | model download |
+| `app-error` | `{ id, error }` | background task errors |
+| `dictation` | `{ phase, mode, elapsed, level, text, error }` | dictation: overlay state (`docs/dictation.md`) |
+| `dictation-history` | none | dictation history changed |
+| `dictation-shortcuts` | `["hold" \| "toggle"]` | shortcuts refused by the system after re-registration |
 
-Écoute côté React : `App.tsx` (sessions, jobs, toasts), `localEngine.ts` (téléchargements).
+Listening on the React side: `App.tsx` (sessions, jobs, toasts), `localEngine.ts` (downloads).
 
-## Données sur disque
+## Data on disk
 
-| Emplacement | Contenu |
+| Location | Content |
 |---|---|
-| `Documents\Vocailo\<date>\` (réglable) | Une session, voir ci-dessous |
-| `%APPDATA%\com.vocailo.app\` | `settings.json`, `models\` (modèles Whisper et diarisation `diarize\` téléchargés), `stats.json` (performances du moteur local), `icons\` (icônes d'applis en cache), `dictation\` (historique de dictée) |
-| Ressources de l'app | Silero VAD (`silero_vad.onnx`, 630 Ko) ; modèles Whisper + diarisation ajoutés seulement dans l'installeur hors ligne |
+| `Documents\Vocailo\<date>\` (configurable) | One session, see below |
+| `%APPDATA%\com.vocailo.app\` | `settings.json`, `models\` (downloaded Whisper models and `diarize\` diarization), `stats.json` (local engine performance), `icons\` (cached app icons), `dictation\` (dictation history) |
+| App resources | Silero VAD (`silero_vad.onnx`, 630 KB); Whisper + diarization models added only in the offline installer |
 
-Structure d'une session (`session.rs`) :
+Structure of a session (`session.rs`):
 
 ```text
 <date>/
-  transcript.md          transcription finale
-  mix.mp3                mélange de toutes les pistes
-  <source>/<source>.mp3  un dossier par source (WAV pendant l'enregistrement)
-  .vocailo/              interne : session.json, transcript.json, cache *.peaks<N>.json
+  transcript.md          final transcript
+  mix.mp3                mix of all tracks
+  <source>/<source>.mp3  one folder per source (WAV while recording)
+  .vocailo/              internal: session.json, transcript.json, cache *.peaks<N>.json
 ```
 
-- Nom du dossier de source : `session::slug(label)`. Minuscules, accents retirés, tout le reste en
-  `-`, 24 caractères max. Vide ou réservé Windows (`con`, `nul`, `com1`...) : `source<N>`.
-  Doublon : suffixe `-2`, `-3`.
-- `TrackMeta.wav` et `.mp3` sont relatifs au dossier de session, séparateur `/`.
-- Anciennes sessions (tout à la racine) : `session.json` et `transcript.json` sont lus à la racine
-  en repli (`find_sys_file`), puis déplacés dans `.vocailo/` à la prochaine écriture
-  (`write_sys_file`). Leurs MP3 restent à la racine.
+- Source folder name: `session::slug(label)`. Lowercase, accents removed, everything else turned into
+  `-`, 24 characters max. Empty or reserved on Windows (`con`, `nul`, `com1`...): `source<N>`.
+  Duplicate: suffix `-2`, `-3`.
+- `TrackMeta.wav` and `.mp3` are relative to the session folder, separator `/`.
+- Old sessions (everything at the root): `session.json` and `transcript.json` are read from the root
+  as a fallback (`find_sys_file`), then moved into `.vocailo/` on the next write
+  (`write_sys_file`). Their MP3s stay at the root.
 
-`session.json` est réécrit à chaque changement d'état (`recording`, `finalizing`, `ready`, `failed`).
-Une session restée en `recording` sans capture active au démarrage est marquée `interrupted` et
-récupérable.
+`session.json` is rewritten on each state change (`recording`, `finalizing`, `ready`, `failed`).
+A session left in `recording` with no active capture at startup is marked `interrupted` and
+can be recovered.

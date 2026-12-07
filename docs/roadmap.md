@@ -1,48 +1,48 @@
-# Plan: enregistreur d'appels + transcription
+# Plan: call recorder + transcription
 
-## Décisions
-- **Cible** : Windows d'abord (Windows 10 2004+ / 11) ; architecture prête pour macOS (ScreenCaptureKit / Core Audio Taps) et Linux (PipeWire).
-- **Enregistrement manuel uniquement**, indicateur visible pendant l'enregistrement.
-- **Sources** : micro + liste des applis qui jouent du son (sélection multiple, favoris mémorisés) + option « tout le son du système » en secours.
-- **Capture** : WASAPI Process Loopback (par processus et ses enfants) + micro WASAPI. Une piste par source.
-- **Sécurité anti-crash** : écriture continue sur disque (WAV mono 16 bits dont l'en-tête est mis à jour chaque seconde + session.json), récupération proposée au redémarrage. Le MP3 final est encodé à l'arrêt.
-- **Sorties** : MP3 mixé + pistes séparées conservées pour la transcription.
-- **Transcription** : après l'enregistrement. Langue détectée automatiquement, changements de langue et franglais gérés.
-  - Le micro est diarisé aussi (réunion en présentiel) : une seule voix est « Moi », plusieurs voix sont toutes des intervenants. Le nombre de locuteurs imposé est un total pour la session.
-  - Moteurs (interface commune) :
-    1. **Local NVIDIA** : sidecar Python (Whisper large-v3 via transformers + pyannote 3.1 + Silero VAD).
-    2. **Serveur perso** : backend FastAPI en Docker sur Linux, ROCm (RX 6900 XT), même chaîne.
-    3. **API cloud** : Deepgram Nova-3 `multi` / ElevenLabs Scribe / OpenAI (clé API de l'utilisateur).
-- **Format** : transcript **Markdown** (locuteurs renommables, horodatages).
+## Decisions
+- **Target**: Windows first (Windows 10 2004+ / 11); architecture ready for macOS (ScreenCaptureKit / Core Audio Taps) and Linux (PipeWire).
+- **Manual recording only**, visible indicator while recording.
+- **Sources**: mic + list of apps playing sound (multiple selection, saved favorites) + "all system sound" option as a fallback.
+- **Capture**: WASAPI Process Loopback (per process and its children) + WASAPI mic. One track per source.
+- **Crash safety**: continuous writing to disk (16-bit mono WAV whose header is updated every second + session.json), recovery offered on restart. The final MP3 is encoded on stop.
+- **Outputs**: mixed MP3 + separate tracks kept for transcription.
+- **Transcription**: after recording. Language detected automatically, language switches and Franglais handled.
+  - The mic is diarized too (in-person meeting): a single voice is "Me", several voices are all speakers. The forced speaker count is a total for the session.
+  - Engines (common interface):
+    1. **Local NVIDIA**: Python sidecar (Whisper large-v3 via transformers + pyannote 3.1 + Silero VAD).
+    2. **Personal server**: FastAPI backend in Docker on Linux, ROCm (RX 6900 XT), same chain.
+    3. **Cloud API**: Deepgram Nova-3 `multi` / ElevenLabs Scribe / OpenAI (user's API key).
+- **Format**: **Markdown** transcript (renamable speakers, timestamps).
 
 ## Stack
-- **App** : Tauri 2, cœur Rust (capture `windows` crate, mixage, encodage MP3 via LAME/`mp3lame-encoder`), UI React 19 + TypeScript + Tailwind 4.
-- **Transcription** : Python (FastAPI), le même code sert de sidecar local et de serveur distant.
+- **App**: Tauri 2, Rust core (capture `windows` crate, mixing, MP3 encoding via LAME/`mp3lame-encoder`), UI React 19 + TypeScript + Tailwind 4.
+- **Transcription**: Python (FastAPI), the same code serves as local sidecar and remote server.
 
-## État (27/11/2026)
-- [x] Capture WASAPI (micro, système, par application) : testée sur la machine de dev (Discord, PowerShell).
-- [x] Écriture WAV anti-crash + récupération, encodage MP3 (pistes + mix) : testé.
-- [x] App Tauri : sources, favoris, VU-mètres, sessions, lecteur, transcription, renommage des locuteurs, réglages.
-- [x] Moteurs : service maison (local/distant), Deepgram, ElevenLabs, OpenAI : **non testés en réel** (pas de GPU/clé ici).
-- [x] Docker ROCm pour le serveur AMD : **non testé** (à valider sur le serveur).
+## Status (27/11/2026)
+- [x] WASAPI capture (mic, system, per app): tested on the dev machine (Discord, PowerShell).
+- [x] Crash-safe WAV writing + recovery, MP3 encoding (tracks + mix): tested.
+- [x] Tauri app: sources, favorites, VU meters, sessions, player, transcription, speaker renaming, settings.
+- [x] Engines: in-house service (local/remote), Deepgram, ElevenLabs, OpenAI: **not tested for real** (no GPU/key here).
+- [x] Docker ROCm for the AMD server: **not tested** (to validate on the server).
 
-## Étapes initiales
-1. Prototype de capture : lister les processus audio, capturer Discord + micro → WAV. *(point technique à valider en premier)*
-2. App Tauri : UI de sélection des sources, enregistrement/arrêt, chronomètre, VU-mètres, récupération après crash, export MP3.
-3. Service de transcription (FastAPI) + Dockerfile ROCm + mode local CUDA.
-4. Adaptateurs pour les API cloud.
-5. Fusion des pistes → Markdown, renommage des locuteurs, historique des sessions.
+## Initial steps
+1. Capture prototype: list audio processes, capture Discord + mic → WAV. *(technical point to validate first)*
+2. Tauri app: source selection UI, record/stop, timer, VU meters, crash recovery, MP3 export.
+3. Transcription service (FastAPI) + ROCm Dockerfile + local CUDA mode.
+4. Adapters for cloud APIs.
+5. Track merge → Markdown, speaker renaming, session history.
 
-Voir `ideas.md` pour les pistes futures (bot Discord).
+See `ideas.md` for future leads (Discord bot).
 
-## État (28/11/2026) : moteur local embarqué
-- [x] Transcription locale intégrée au binaire (whisper.cpp + ONNX Runtime), plus de Python côté utilisateur.
-      Testée en CPU sur un vrai enregistrement (micro + Discord, diarisation) : texte propre, bons locuteurs.
-- [x] Détection du matériel (DXGI, cœurs, RAM) → modèle recommandé ; téléchargement au premier usage avec progression/annulation.
-- [x] UI : « Sur ce PC » par défaut, bouton « Télécharger le modèle et transcrire », carte Réglages (modèles, GPU), autres moteurs repliés.
-- [x] Installeur NSIS ~36 Mo, aucune DLL hors Windows (CRT statique).
-- [ ] Build GPU (`--features gpu`) : nécessite le SDK Vulkan sur la machine de build, à valider sur RTX 3080.
-- [x] Livrer le loader Vulkan avec l'exe (machines sans pilote GPU).
-- [x] Reconnexion quand l'appli capturée est relancée, clés API chiffrées (DPAPI), installeur hors ligne.
-- [x] Backend de capture Linux (`pactl`/`parec`) : compilé, non testé.
-- [x] Backend macOS (Core Audio + Process Taps 14.2+, Metal, dictée, CI DMG) : écrit, à valider sur un Mac.
+## Status (28/11/2026): embedded local engine
+- [x] Local transcription built into the binary (whisper.cpp + ONNX Runtime), no more Python on the user side.
+      Tested on CPU on a real recording (mic + Discord, diarization): clean text, correct speakers.
+- [x] Hardware detection (DXGI, cores, RAM) → recommended model; download on first use with progress/cancel.
+- [x] UI: "On this PC" by default, "Download the model and transcribe" button, Settings card (models, GPU), other engines collapsed.
+- [x] NSIS installer ~36 MB, no DLL outside Windows (static CRT).
+- [ ] GPU build (`--features gpu`): needs the Vulkan SDK on the build machine, to validate on RTX 3080.
+- [x] Ship the Vulkan loader with the exe (machines without a GPU driver).
+- [x] Reconnect when the captured app is restarted, encrypted API keys (DPAPI), offline installer.
+- [x] Linux capture backend (`pactl`/`parec`): compiled, not tested.
+- [x] macOS backend (Core Audio + Process Taps 14.2+, Metal, dictation, DMG CI): written, to validate on a Mac.

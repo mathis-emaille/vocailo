@@ -1,89 +1,89 @@
-# Build et release
+# Build and release
 
-## Prérequis (machine de dev Windows)
+## Prerequisites (Windows dev machine)
 
-- Rust (MSVC), Node 20+, Visual Studio 2026 avec C++ (le CMake de VS est utilisé).
-- libclang pour bindgen : `py -3.11 -m pip install --target %LOCALAPPDATA%\vocailo-build\libclang libclang`.
-- GPU : SDK Vulkan (`winget install KhronosGroup.VulkanSDK`).
-- `LIBCLANG_PATH` : `scripts/vsenv.mjs` la pointe sur `%LOCALAPPDATA%\vocailo-build\libclang\clang\native`.
-  Pour `cargo` ou `npm run tauri` lancés sans `vsenv.mjs` : `setx LIBCLANG_PATH "%LOCALAPPDATA%\vocailo-build\libclang\clang\native"`.
-- `CMAKE` : `vsenv.mjs` prend celui de Visual Studio (le CMake du PATH peut ignorer le générateur VS 18).
-  Sans `vsenv.mjs` : définir `CMAKE` (variable utilisateur) sur `<VS>\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe`.
+- Rust (MSVC), Node 20+, Visual Studio 2026 with C++ (the VS CMake is used).
+- libclang for bindgen: `py -3.11 -m pip install --target %LOCALAPPDATA%\vocailo-build\libclang libclang`.
+- GPU: Vulkan SDK (`winget install KhronosGroup.VulkanSDK`).
+- `LIBCLANG_PATH`: `scripts/vsenv.mjs` points it to `%LOCALAPPDATA%\vocailo-build\libclang\clang\native`.
+  For `cargo` or `npm run tauri` run without `vsenv.mjs`: `setx LIBCLANG_PATH "%LOCALAPPDATA%\vocailo-build\libclang\clang\native"`.
+- `CMAKE`: `vsenv.mjs` takes the Visual Studio one (the CMake in PATH may ignore the VS 18 generator).
+  Without `vsenv.mjs`: set `CMAKE` (user variable) to `<VS>\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe`.
 
 ## Builds
 
-| But | Commande (dans `app/`) |
+| Goal | Command (in `app/`) |
 |---|---|
 | Dev CPU | `npm run tauri dev` |
-| Dev GPU | `npm run dev:gpu` (lance `scripts/vsenv.mjs` : environnement MSVC + SDK Vulkan) |
-| Installeur | `npm run tauri build` (ajouter `-- --features gpu` dans `vsenv` pour le GPU) |
+| Dev GPU | `npm run dev:gpu` (runs `scripts/vsenv.mjs`: MSVC environment + Vulkan SDK) |
+| Installer | `npm run tauri build` (add `-- --features gpu` in `vsenv` for GPU) |
 
-- Dossier de build : `C:\cst` (`[build] target-dir`), car les shaders Vulkan de whisper.cpp dépassent
-  la limite de 260 caractères des chemins Windows.
-- Feature cargo `gpu` = `whisper-rs/vulkan`. L'exe lie `vulkan-1.dll` : sans lui il ne démarre pas
-  (VM, machine sans pilote GPU). La release GPU copie donc `System32\vulkan-1.dll` dans
-  `src-tauri/vulkan/` (`scripts/bundle-extras.mjs`) et l'installe à côté de l'exe via
-  `tauri.gpu.conf.json`. Sans GPU, le loader ne trouve aucun périphérique et l'app passe en CPU.
-- L'exe ne dépend que de DLL système : CRT statique partout (voir `docs/gotchas.md`).
-- Installeur NSIS d'environ 36 Mo (modèles ONNX inclus, modèles Whisper téléchargés à l'usage).
-  Hooks NSIS : `src-tauri/installer.nsh` (`bundle.windows.nsis.installerHooks`).
-  Icône de l'installeur et du désinstalleur : `installerIcon` et `uninstallerIcon` (`icons/icon.ico`).
-  Sans eux, NSIS met son icône générique.
-- macOS (Apple Silicon / Intel, macOS 14.2+) : `whisper-rs/metal` est activé automatiquement dans
-  `Cargo.toml` (aucun SDK externe). Définir `CARGO_TARGET_DIR` (sinon `.cargo/config.toml` utilise
-  `C:\cst`) et compiler avec `--config src-tauri/tauri.macos.conf.json` (`targets: ["app", "dmg"]`).
-  Les permissions audio sont déclarées dans `src-tauri/Info.plist`. En CI headless, `CI=true` évite
-  les appels AppleScript/Finder de `bundle_dmg.sh`.
-- Installeur hors ligne (`--offline`) : `ggml-large-v3-turbo-q5_0.bin` (547 Mo) et les modèles de
-  diarisation (`segmentation-community-1.onnx`, `campplus-voxceleb.onnx`, 35,5 Mo) téléchargés une
-  fois dans `src-tauri/offline/`, ajoutés aux ressources via `tauri.offline.conf.json`.
-  `models::path_of` et `models::diarization_path` prennent les fichiers téléchargés en priorité,
-  sinon ceux des ressources. Supprimer un modèle dans l'app ne touche pas celui de l'installeur.
+- Build folder: `C:\cst` (`[build] target-dir`), because the whisper.cpp Vulkan shaders exceed
+  the 260-character Windows path limit.
+- Cargo feature `gpu` = `whisper-rs/vulkan`. The exe links `vulkan-1.dll`: without it, it does not start
+  (VM, machine without a GPU driver). So the GPU release copies `System32\vulkan-1.dll` into
+  `src-tauri/vulkan/` (`scripts/bundle-extras.mjs`) and installs it next to the exe through
+  `tauri.gpu.conf.json`. Without a GPU, the loader finds no device and the app falls back to CPU.
+- The exe only depends on system DLLs: static CRT everywhere (see `docs/gotchas.md`).
+- NSIS installer of about 36 MB (ONNX models included, Whisper models downloaded on use).
+  NSIS hooks: `src-tauri/installer.nsh` (`bundle.windows.nsis.installerHooks`).
+  Installer and uninstaller icon: `installerIcon` and `uninstallerIcon` (`icons/icon.ico`).
+  Without them, NSIS uses its generic icon.
+- macOS (Apple Silicon / Intel, macOS 14.2+): `whisper-rs/metal` is enabled automatically in
+  `Cargo.toml` (no external SDK). Set `CARGO_TARGET_DIR` (otherwise `.cargo/config.toml` uses
+  `C:\cst`) and build with `--config src-tauri/tauri.macos.conf.json` (`targets: ["app", "dmg"]`).
+  Audio permissions are declared in `src-tauri/Info.plist`. In headless CI, `CI=true` avoids
+  the AppleScript/Finder calls of `bundle_dmg.sh`.
+- Offline installer (`--offline`): `ggml-large-v3-turbo-q5_0.bin` (547 MB) and the
+  diarization models (`segmentation-community-1.onnx`, `campplus-voxceleb.onnx`, 35.5 MB) downloaded
+  once into `src-tauri/offline/`, added to resources through `tauri.offline.conf.json`.
+  `models::path_of` and `models::diarization_path` prefer downloaded files,
+  otherwise the resource ones. Deleting a model in the app does not touch the installer one.
 
-## Release et mises à jour automatiques
+## Release and automatic updates
 
-Deux temps : la version se prépare en local, la CI compile et publie.
+Two steps: the version is prepared locally, the CI builds and publishes.
 
-1. `npm run release -- x.y.z [--notes "..." | --notes-file notes.md]` (`scripts/release.mjs`, depuis
-   `main`, dépôt propre) : met la version dans `package.json`, `tauri.conf.json`, `Cargo.toml`, `Cargo.lock`, commite
-   `Chore: release vx.y.z`, crée le tag annoté `vx.y.z` (son message = les notes) et pousse. Les notes
-   deviennent la page de la release GitHub (Markdown, même plan que les versions précédentes).
-2. Le tag déclenche `.github/workflows/release.yml` (jobs parallèles `build-windows` sur
-   `windows-latest` et `build-macos` sur `macos-latest`, puis `publish` sur `ubuntu-latest`). Les
-   deux jobs de build partagent l'environnement `release` : `release.mjs` l'approuve aussitôt avec
-   le compte `gh` connecté (`scripts/approve-release.mjs`, utilisable seul :
-   `node scripts/approve-release.mjs vx.y.z`). Seul un reviewer de l'environnement (le propriétaire)
-   peut approuver : pour un autre compte, le run reste bloqué.
-3. `build-windows` (`scripts/ci-release.mjs --stage-only`) produit `Vocailo_x.y.z_x64-setup.exe`,
-   `.sig`, `Vocailo_x.y.z_x64-offline-setup.exe` et `platform-windows-x86_64.json`.
-   `build-macos` (`scripts/ci-release-macos.mjs --stage-only`) produit `Vocailo_x.y.z_aarch64.dmg`,
-   `Vocailo_x.y.z_aarch64.app.tar.gz`, `.sig`, `Vocailo_x.y.z_aarch64-offline.dmg` et
+1. `npm run release -- x.y.z [--notes "..." | --notes-file notes.md]` (`scripts/release.mjs`, from
+   `main`, clean repo): sets the version in `package.json`, `tauri.conf.json`, `Cargo.toml`, `Cargo.lock`, commits
+   `Chore: release vx.y.z`, creates the annotated tag `vx.y.z` (its message = the notes) and pushes. The notes
+   become the GitHub release page (Markdown, same outline as previous versions).
+2. The tag triggers `.github/workflows/release.yml` (parallel jobs `build-windows` on
+   `windows-latest` and `build-macos` on `macos-latest`, then `publish` on `ubuntu-latest`). The
+   two build jobs share the `release` environment: `release.mjs` approves it right away with
+   the logged-in `gh` account (`scripts/approve-release.mjs`, usable alone:
+   `node scripts/approve-release.mjs vx.y.z`). Only an environment reviewer (the owner)
+   can approve: for another account, the run stays blocked.
+3. `build-windows` (`scripts/ci-release.mjs --stage-only`) produces `Vocailo_x.y.z_x64-setup.exe`,
+   `.sig`, `Vocailo_x.y.z_x64-offline-setup.exe` and `platform-windows-x86_64.json`.
+   `build-macos` (`scripts/ci-release-macos.mjs --stage-only`) produces `Vocailo_x.y.z_aarch64.dmg`,
+   `Vocailo_x.y.z_aarch64.app.tar.gz`, `.sig`, `Vocailo_x.y.z_aarch64-offline.dmg` and
    `platform-darwin-aarch64.json`.
-   `publish` (`scripts/ci-publish.mjs`) fusionne les plateformes dans `latest.json` et exécute
+   `publish` (`scripts/ci-publish.mjs`) merges the platforms into `latest.json` and runs
    `gh release create`.
-   Le workflow manuel `.github/workflows/macos-build.yml` (`workflow_dispatch`, sans secrets) permet
-   de lancer `cargo test --lib` et un DMG non signé sur `macos-latest` à tout moment.
+   The manual workflow `.github/workflows/macos-build.yml` (`workflow_dispatch`, no secrets) can
+   run `cargo test --lib` and an unsigned DMG on `macos-latest` at any time.
 
-Runner CI : SDK Vulkan installé depuis LunarG (version dans le workflow, en cache), libclang du LLVM
-préinstallé, CMake de Visual Studio trouvé par `vsenv.mjs`. Loader `vulkan-1.dll` pris dans le SDK
-(pas de pilote graphique sur le runner). Caches : SDK, cargo + `C:\cst`, modèle hors ligne.
-`package-lock.json` n'est pas versionné : la CI fait `npm install`.
+CI runner: Vulkan SDK installed from LunarG (version in the workflow, cached), libclang from the
+preinstalled LLVM, Visual Studio CMake found by `vsenv.mjs`. `vulkan-1.dll` loader taken from the SDK
+(no graphics driver on the runner). Caches: SDK, cargo + `C:\cst`, offline model.
+`package-lock.json` is not versioned: the CI runs `npm install`.
 
-Clé de signature : `%USERPROFILE%\.tauri\vocailo.key` et `vocailo.key.password` (**à sauvegarder
-tous les deux** : sans eux, plus aucune mise à jour ne peut être publiée). Copiées dans les secrets
-`TAURI_SIGNING_PRIVATE_KEY` et `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` de l'environnement `release`.
-Après une rotation de clé, mettre à jour ces secrets et `plugins.updater.pubkey`.
+Signing key: `%USERPROFILE%\.tauri\vocailo.key` and `vocailo.key.password` (**back up
+both**: without them, no update can be published anymore). Copied into the secrets
+`TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` of the `release` environment.
+After a key rotation, update these secrets and `plugins.updater.pubkey`.
 
-Publier sans CI (secours) : définir `TAURI_SIGNING_PRIVATE_KEY(_PASSWORD)`, se placer sur le tag,
-lancer `node scripts/ci-release.mjs` (gh connecté).
+Publish without CI (fallback): set `TAURI_SIGNING_PRIVATE_KEY(_PASSWORD)`, check out the tag,
+run `node scripts/ci-release.mjs` (gh logged in).
 
-Sécurité du dépôt GitHub :
-- ruleset "Protect main" : ni force push ni suppression de `main` ;
-- ruleset "Protect release tags" : seuls les admins créent, déplacent ou suppriment un tag `v*` ;
-- environnement `release` : secrets de signature, approbation obligatoire, tags `v*.*.*` seulement ;
-- Actions : seulement celles de GitHub et des créateurs vérifiés, épinglées par SHA, jeton en
-  lecture par défaut. Le workflow ne tourne jamais sur une pull request.
+GitHub repo security:
+- ruleset "Protect main": no force push and no deletion of `main`;
+- ruleset "Protect release tags": only admins create, move or delete a `v*` tag;
+- `release` environment: signing secrets, required approval, `v*.*.*` tags only;
+- Actions: only GitHub ones and verified creators, pinned by SHA, token
+  read-only by default. The workflow never runs on a pull request.
 
-L'app interroge `latest.json` 5 s après le lancement puis toutes les 6 h (jamais en dev), propose la
-mise à jour dans un bandeau, l'installe en mode passif et redémarre. Clé publique : `plugins.updater`
-dans `tauri.conf.json`.
+The app checks `latest.json` 5 s after launch then every 6 h (never in dev), offers the
+update in a banner, installs it in passive mode and restarts. Public key: `plugins.updater`
+in `tauri.conf.json`.
