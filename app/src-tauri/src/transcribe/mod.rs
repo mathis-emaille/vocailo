@@ -1,6 +1,8 @@
-//! Transcription d'une session : chaque piste est transcrite séparément.
-//! - piste micro : pas de diarisation, locuteur = l'utilisateur ;
-//! - pistes d'applis / système : diarisation (« Intervenant 1 », « Intervenant 2 »...).
+//! Transcription d'une session : chaque piste est transcrite séparément, avec diarisation.
+//! - piste micro : une seule voix = l'utilisateur ; plusieurs voix (réunion en présentiel) =
+//!   des intervenants, aucune n'est l'utilisateur ;
+//! - pistes d'applis / système : « Intervenant 1 », « Intervenant 2 »...
+//! Le nombre de voix imposé est un total pour toute la session.
 //! Les segments sont ensuite fusionnés chronologiquement et rendus en Markdown.
 
 pub(crate) mod chunks;
@@ -80,6 +82,39 @@ pub struct RunStats {
     pub words: u32,
 }
 
+/// Nombre de voix indiqué à un moteur pour une piste.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Count {
+    Auto,
+    Exact(u32),
+    AtMost(u32),
+}
+
+impl Count {
+    fn exact(self) -> Option<u32> {
+        match self {
+            Count::Exact(n) => Some(n),
+            _ => None,
+        }
+    }
+    fn at_most(self) -> Option<u32> {
+        match self {
+            Count::Exact(n) | Count::AtMost(n) => Some(n),
+            Count::Auto => None,
+        }
+    }
+
+    /// Consigne par piste pour un moteur qui diarise chaque piste seule : un total de `total`
+    /// voix sur `tracks` pistes laisse au plus `total - (tracks - 1)` voix à chacune.
+    fn per_track(total: Option<u32>, tracks: usize) -> Self {
+        match total {
+            None => Count::Auto,
+            Some(n) if tracks <= 1 => Count::Exact(n),
+            Some(n) => Count::AtMost(n.saturating_sub(tracks as u32 - 1).max(1)),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Engine {
     Local,
@@ -117,7 +152,7 @@ async fn transcribe_file(
     s: &Settings,
     file: &Path,
     diarize: bool,
-    speakers: Option<u32>,
+    speakers: Count,
     audio_seconds: f64,
     // Moteur local : diarisation déjà lancée en fond pour cette piste.
     pre: Option<native::Prefetch>,
@@ -129,7 +164,7 @@ async fn transcribe_file(
         Engine::Local => {
             let diar = match pre {
                 Some(p) => native::Diar::Pre(p),
-                None if diarize => native::Diar::Run(speakers),
+                None if diarize => native::Diar::Run(speakers.exact()),
                 None => native::Diar::Off,
             };
             let (r, t) = tokio::task::block_in_place(|| native::transcribe_with(s, file, diar, progress))?;
@@ -150,7 +185,7 @@ async fn transcribe_file(
 
 /// Transcrit une dictée (MP3 mono, une seule voix) avec un moteur externe.
 pub async fn transcribe_dictation(engine: Engine, s: &Settings, file: &Path, seconds: f64) -> Result<Vec<RawSeg>, String> {
-    transcribe_file(engine, s, file, false, None, seconds, None, &|_, _| {}).await.map(|(r, _, _)| r)
+    transcribe_file(engine, s, file, false, Count::Auto, seconds, None, &|_, _| {}).await.map(|(r, _, _)| r)
 }
 
 pub async fn list_models(engine: Engine, s: &Settings) -> Result<Vec<String>, String> {
@@ -177,7 +212,7 @@ pub async fn transcribe_session(
     s: &Settings,
     dir: &Path,
     meta: &mut SessionMeta,
-    // Nombre exact de locuteurs par piste d'application, None = détection automatique.
+    // Nombre total de voix de la session (toutes pistes), None = détection automatique.
     num_speakers: Option<u32>,
     progress: &(dyn Fn(f32, &str) + Send + Sync),
 ) -> Result<Transcript, String> {
@@ -193,11 +228,10 @@ pub async fn transcribe_session(
     let started = std::time::Instant::now();
     let mut run = RunStats::default();
     // Moteur local : téléchargement à la demande des modèles de diarisation (au premier usage),
-    // puis lancement de la diarisation des pistes d'application en fond pendant le micro.
+    // puis diarisation de toutes les pistes en fond, pendant la transcription des premières.
     let mut pre: HashMap<String, native::Prefetch> = HashMap::new();
     if engine == Engine::Local && native::status(s).is_ok() {
-        let app_tracks: Vec<_> = tracks.iter().filter(|t| t.kind != "mic").collect();
-        if !app_tracks.is_empty() && !native::models::diarization_installed() {
+        if !native::models::diarization_installed() {
             let label = tr!(
                 "téléchargement des modèles de voix",
                 "downloading voice models",
@@ -216,11 +250,15 @@ pub async fn transcribe_session(
             }
         }
         if native::models::diarization_installed() {
-            for t in app_tracks {
-                pre.insert(t.id.clone(), native::prefetch_diarization(&dir.join(t.mp3.as_ref().unwrap()), num_speakers));
+            let files: Vec<_> = tracks.iter().map(|t| dir.join(t.mp3.as_ref().unwrap())).collect();
+            for (t, p) in tracks.iter().zip(native::prefetch_session(&files, num_speakers)) {
+                pre.insert(t.id.clone(), p);
             }
         }
     }
+    // Moteurs qui diarisent chaque piste seule : le total devient un maximum par piste.
+    // Le moteur local sans préchargement (modèles absents) ne diarise pas : la consigne n'a pas d'effet.
+    let per_track = Count::per_track(num_speakers, tracks.len());
 
     for (i, t) in tracks.iter().enumerate() {
         let file = dir.join(t.mp3.as_ref().unwrap());
@@ -229,7 +267,7 @@ pub async fn transcribe_session(
         let label = t.label.clone();
         let p = move |f: f32, stage: &str| progress(base + f / n, &format!("{label} · {stage}"));
         p(0.0, &tr!("envoi", "uploading", "enviando", "Hochladen"));
-        let (raw, cost, timing) = transcribe_file(engine, s, &file, !is_mic, num_speakers, meta.duration_s, pre.remove(&t.id), &p)
+        let (raw, cost, timing) = transcribe_file(engine, s, &file, true, per_track, meta.duration_s, pre.remove(&t.id), &p)
             .await
             .map_err(|e| {
                 let l = &t.label;
@@ -248,12 +286,15 @@ pub async fn transcribe_session(
         }
         run.words += raw.iter().map(|r| native::stats::count_words(&r.text)).sum::<u32>();
 
+        // Micro avec une seule voix : l'utilisateur. Plusieurs voix (réunion en présentiel) :
+        // rien ne dit laquelle est l'utilisateur, toutes sont des intervenants (renommables).
+        let me = is_mic && voices(&raw) <= 1;
         for r in raw {
             let text = r.text.trim().to_string();
             if text.is_empty() {
                 continue;
             }
-            let speaker = if is_mic {
+            let speaker = if me {
                 let id = format!("{}_me", t.id);
                 if !speakers.iter().any(|sp| sp.id == id) {
                     speakers.push(Speaker { id: id.clone(), name: crate::l10n::user_name(&s.user_name), track: t.id.clone() });
@@ -295,6 +336,11 @@ pub async fn transcribe_session(
     Ok(tr)
 }
 
+/// Nombre de voix distinctes qui disent quelque chose sur une piste.
+fn voices(raw: &[RawSeg]) -> usize {
+    raw.iter().filter(|r| !r.text.trim().is_empty()).filter_map(|r| r.speaker.as_deref()).collect::<std::collections::HashSet<_>>().len()
+}
+
 pub fn save(dir: &Path, meta: &SessionMeta, tr: &Transcript) -> Result<(), String> {
     let json = serde_json::to_string_pretty(tr).map_err(|e| e.to_string())?;
     crate::session::write_sys_file(dir, TRANSCRIPT_JSON, json.as_bytes())?;
@@ -329,4 +375,27 @@ async fn check_status(resp: reqwest::Response) -> Result<reqwest::Response, Stri
     let body = resp.text().await.unwrap_or_default();
     let body: String = body.chars().take(500).collect();
     Err(format!("HTTP {status} : {body}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn total_becomes_a_per_track_bound() {
+        assert_eq!(Count::per_track(None, 2), Count::Auto);
+        assert_eq!(Count::per_track(Some(4), 1), Count::Exact(4));
+        assert_eq!(Count::per_track(Some(4), 2), Count::AtMost(3));
+        assert_eq!(Count::per_track(Some(1), 3), Count::AtMost(1));
+    }
+
+    #[test]
+    fn counts_voices_that_speak() {
+        let seg = |sp: Option<&str>, text: &str| RawSeg { start: 0.0, end: 1.0, speaker: sp.map(Into::into), text: text.into(), lang: None };
+        assert_eq!(voices(&[seg(Some("a"), "x"), seg(Some("a"), "y")]), 1);
+        assert_eq!(voices(&[seg(Some("a"), "x"), seg(Some("b"), "y")]), 2);
+        // Une voix sans texte ne compte pas, une piste non diarisée non plus.
+        assert_eq!(voices(&[seg(Some("a"), "x"), seg(Some("b"), " ")]), 1);
+        assert_eq!(voices(&[seg(None, "x")]), 0);
+    }
 }

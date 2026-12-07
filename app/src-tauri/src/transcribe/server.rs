@@ -79,7 +79,7 @@ pub async fn transcribe(
     token: &str,
     file: &Path,
     diarize: bool,
-    speakers: Option<u32>,
+    speakers: super::Count,
     progress: &(dyn Fn(f32, &str) + Send + Sync),
 ) -> Result<Vec<RawSeg>, String> {
     let bytes = read_file(file).await?;
@@ -89,8 +89,11 @@ pub async fn transcribe(
         .part("file", part)
         .text("diarize", diarize.to_string());
     // Le service attend une fourchette : un nombre exact = min et max égaux.
-    if let Some(n) = speakers {
-        form = form.text("min_speakers", n.to_string()).text("max_speakers", n.to_string());
+    if let Some(n) = speakers.exact() {
+        form = form.text("min_speakers", n.to_string());
+    }
+    if let Some(n) = speakers.at_most() {
+        form = form.text("max_speakers", n.to_string());
     }
     let resp = auth(http().post(url(base, "/v1/jobs")), token)
         .multipart(form)

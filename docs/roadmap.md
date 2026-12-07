@@ -8,7 +8,7 @@
 - **Sécurité anti-crash** : écriture continue sur disque (WAV mono 16 bits dont l'en-tête est mis à jour chaque seconde + session.json), récupération proposée au redémarrage. Le MP3 final est encodé à l'arrêt.
 - **Sorties** : MP3 mixé + pistes séparées conservées pour la transcription.
 - **Transcription** : après l'enregistrement. Langue détectée automatiquement, changements de langue et franglais gérés.
-  - Le micro est attribué à « Moi » sans diarisation ; la diarisation ne s'applique qu'aux pistes des autres.
+  - Le micro est diarisé aussi (réunion en présentiel) : une seule voix est « Moi », plusieurs voix sont toutes des intervenants. Le nombre de locuteurs imposé est un total pour la session.
   - Moteurs (interface commune) :
     1. **Local NVIDIA** : sidecar Python (Whisper large-v3 via transformers + pyannote 3.1 + Silero VAD).
     2. **Serveur perso** : backend FastAPI en Docker sur Linux, ROCm (RX 6900 XT), même chaîne.

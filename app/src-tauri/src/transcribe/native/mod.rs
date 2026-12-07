@@ -225,7 +225,7 @@ pub enum Diar {
     Off,
     /// Lancée avec la transcription (nombre de locuteurs imposé ou non).
     Run(Option<u32>),
-    /// Déjà lancée en fond (`prefetch_diarization`).
+    /// Déjà lancée en fond (`prefetch_session`).
     Pre(Prefetch),
 }
 
@@ -234,7 +234,14 @@ pub enum Diar {
 pub struct Prefetch {
     done: Arc<AtomicU32>,
     cancel: Arc<AtomicBool>,
-    handle: Option<std::thread::JoinHandle<Result<Vec<diarize::Turn>, String>>>,
+    rx: Option<std::sync::mpsc::Receiver<Result<Vec<diarize::Turn>, String>>>,
+}
+
+impl Prefetch {
+    /// Attend les tours de la piste. `None` si déjà reçus.
+    pub fn wait(&mut self) -> Option<Result<Vec<diarize::Turn>, String>> {
+        self.rx.take().map(|rx| rx.recv().unwrap_or_else(|_| Err("diarisation interrompue".into())))
+    }
 }
 
 impl Drop for Prefetch {
@@ -246,20 +253,52 @@ impl Drop for Prefetch {
 /// Une diarisation à la fois : les pistes d'une session ne se disputent pas le CPU.
 static DIAR_QUEUE: Mutex<()> = Mutex::new(());
 
-/// Lance la diarisation d'un fichier en fond. Une session la lance pour chaque piste
-/// d'application dès le début : elle tourne pendant la transcription des pistes précédentes.
-pub fn prefetch_diarization(file: &Path, speakers: Option<u32>) -> Prefetch {
-    let (done, cancel) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicBool::new(false)));
-    let (d, c, file) = (done.clone(), cancel.clone(), file.to_path_buf());
-    let handle = std::thread::spawn(move || {
+/// Lance en fond la diarisation de toutes les pistes d'une session, dans l'ordre, dès le début :
+/// elle tourne pendant la transcription des pistes précédentes.
+///
+/// `total` : nombre total de voix de la session, toutes pistes confondues. Sans lui, chaque piste
+/// est rendue dès son analyse finie, avec son nombre de voix détecté. Avec lui, toutes les pistes
+/// sont analysées d'abord, puis le total est réparti entre elles (`diarize::split_total`).
+pub fn prefetch_session(files: &[PathBuf], total: Option<u32>) -> Vec<Prefetch> {
+    let n = files.len();
+    let done: Vec<_> = (0..n).map(|_| Arc::new(AtomicU32::new(0))).collect();
+    let cancel: Vec<_> = (0..n).map(|_| Arc::new(AtomicBool::new(false))).collect();
+    let (txs, rxs): (Vec<_>, Vec<_>) = (0..n).map(|_| std::sync::mpsc::channel()).unzip();
+    let (d, c, files) = (done.clone(), cancel.clone(), files.to_vec());
+    std::thread::spawn(move || {
         let _queue = DIAR_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
-        if c.load(Ordering::Relaxed) {
-            return Err("diarisation annulée".to_string());
+        // Chaque piste reçoit un seul message. Piste en échec : transcrite sans locuteurs.
+        let send = |i: usize, r: Result<Vec<diarize::Turn>, String>| {
+            d[i].store(1000, Ordering::Relaxed);
+            let _ = txs[i].send(r);
+        };
+        let mut analyses = Vec::with_capacity(n);
+        for (i, file) in files.iter().enumerate() {
+            if c.iter().any(|c| c.load(Ordering::Relaxed)) && total.is_some() {
+                return; // Session abandonnée : la répartition n'aura pas lieu.
+            }
+            let analysis = if c[i].load(Ordering::Relaxed) {
+                Err("diarisation annulée".to_string())
+            } else {
+                chunks::decode_mono_16k(file).and_then(|audio| diarize::analyze(&audio, &c[i], &|f| d[i].store((f * 1000.0) as u32, Ordering::Relaxed)))
+            };
+            match (total, analysis) {
+                (None, Ok(a)) => send(i, Ok(a.map(|a| a.turns(None)).unwrap_or_default())),
+                (None, Err(e)) => send(i, Err(e)),
+                (Some(_), a) => analyses.push(a),
+            }
         }
-        let audio = chunks::decode_mono_16k(&file)?;
-        diarize::turns(&audio, speakers, &c, &|f| d.store((f * 1000.0) as u32, Ordering::Relaxed))
+        let Some(total) = total else { return };
+        if c.iter().any(|c| c.load(Ordering::Relaxed)) {
+            return;
+        }
+        let refs: Vec<Option<&diarize::Analysis>> = analyses.iter().map(|a| a.as_ref().ok().and_then(|a| a.as_ref())).collect();
+        let counts = diarize::split_total(&refs, total.max(1) as usize);
+        for (i, a) in analyses.into_iter().enumerate() {
+            send(i, a.map(|a| a.map(|a| a.turns(Some(counts[i]))).unwrap_or_default()));
+        }
     });
-    Prefetch { done, cancel, handle: Some(handle) }
+    done.into_iter().zip(cancel).zip(rxs).map(|((done, cancel), rx)| Prefetch { done, cancel, rx: Some(rx) }).collect()
 }
 
 /// Transcrit un fichier (appel bloquant : à exécuter hors du runtime async).
@@ -354,7 +393,7 @@ fn run_pcm(s: &Settings, audio: &[f32], diar: Diar, progress: Progress) -> Resul
         let t_wait = Instant::now();
         let turns = match diar {
             Some(h) => Some(h.join().unwrap_or_else(|_| Err("diarisation interrompue".into()))),
-            None => pre.as_mut().and_then(|p| p.handle.take()).map(|h| h.join().unwrap_or_else(|_| Err("diarisation interrompue".into()))),
+            None => pre.as_mut().and_then(Prefetch::wait),
         };
         report();
         timing.stages.regions_ms += t_wait.elapsed().as_millis() as u64;

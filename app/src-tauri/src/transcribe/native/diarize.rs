@@ -37,6 +37,9 @@ const MIN_CLUSTER_SIZE: usize = 12;
 const SMOOTH_EPSILON: f32 = 0.1;
 const MIN_TURN_S: f64 = 0.15;
 const MERGE_GAP_S: f64 = 0.3;
+/// En détection automatique, une voix qui parle moins longtemps au total n'est pas une personne
+/// (bruit, souffle, écho). Vu sur un micro de 31 s de parole : 3 voix dont deux de 2 s.
+const MIN_VOICE_S: f64 = 4.0;
 
 /// Table powerset pyannote 3.0 (7 classes vers 3 locuteurs locaux).
 const POWERSET: [[f32; 3]; 7] = [
@@ -60,8 +63,48 @@ pub struct Turn {
 /// Diarisation complète d'une piste audio mono 16 kHz.
 /// `cancel` interrompt entre deux lots/fenêtres ; `progress` reçoit l'avancement de 0 à 1.
 pub fn turns(audio: &[f32], speakers: Option<u32>, cancel: &AtomicBool, progress: &(dyn Fn(f32) + Sync)) -> Result<Vec<Turn>, String> {
+    let out = match analyze(audio, cancel, progress)? {
+        Some(a) => a.turns(speakers.map(|n| n as usize)),
+        None => Vec::new(),
+    };
+    progress(1.0);
+    Ok(out)
+}
+
+/// Piste analysée (segmentation et empreintes), voix pas encore regroupées. Une session
+/// analyse toutes ses pistes avant de répartir entre elles un nombre total de voix.
+pub struct Analysis {
+    segs: Array3<f32>,
+    embs: Array3<f32>,
+    train: Array2<f32>,
+    dendro: Dendro,
+}
+
+/// Regroupement hiérarchique des empreintes, calculé une fois par piste : la détection
+/// automatique, la répartition d'un total et le regroupement final le partagent.
+struct Dendro {
+    /// Empreintes normalisées L2.
+    norm: Array2<f32>,
+    steps: Vec<Step<f32>>,
+}
+
+fn dendrogram(train: &Array2<f32>) -> Dendro {
+    let norm = l2_normalize_rows(&train.view());
+    let n = norm.nrows();
+    let steps = if n < 2 {
+        Vec::new()
+    } else {
+        let mut cond = condensed_euclidean(&norm);
+        linkage(&mut cond, n, Method::Centroid).steps().to_vec()
+    };
+    Dendro { norm, steps }
+}
+
+/// Segmentation et empreintes d'une piste. `None` : rien d'exploitable (audio vide ou trop court).
+/// `progress` va de 0 à 0,95.
+pub fn analyze(audio: &[f32], cancel: &AtomicBool, progress: &(dyn Fn(f32) + Sync)) -> Result<Option<Analysis>, String> {
     if audio.len() < 400 {
-        return Ok(Vec::new());
+        return Ok(None);
     }
     let seg_path = models::diarization_path(SEG_MODEL)?;
     let emb_path = models::diarization_path(EMB_MODEL)?;
@@ -75,18 +118,106 @@ pub fn turns(audio: &[f32], speakers: Option<u32>, cancel: &AtomicBool, progress
         return Err("diarisation annulée".into());
     }
     if segs.shape()[0] == 0 {
-        return Ok(Vec::new());
+        return Ok(None);
     }
 
     let embs = run_embeddings(&mut emb_sess, audio, &segs, cancel, &|f| progress(0.25 + 0.70 * f))?;
     if cancel.load(Ordering::Relaxed) {
         return Err("diarisation annulée".into());
     }
+    let train = collect_training(&segs, &embs, MIN_CLEAN_S);
+    let dendro = dendrogram(&train);
+    Ok(Some(Analysis { segs, embs, train, dendro }))
+}
 
-    let centroids = cluster_ahc(&segs, &embs, AHC_THRESHOLD, MIN_CLUSTER_SIZE, speakers.map(|n| n.max(1) as usize));
-    let out = reconstruct_turns(&segs, &embs, &centroids);
-    progress(1.0);
-    Ok(out)
+impl Analysis {
+    /// Tours de parole, nombre de voix imposé ou détecté (`None`).
+    pub fn turns(&self, speakers: Option<usize>) -> Vec<Turn> {
+        match speakers {
+            Some(n) => self.cluster(Some(n.max(1))),
+            None => self.auto_turns(),
+        }
+    }
+
+    fn cluster(&self, speakers: Option<usize>) -> Vec<Turn> {
+        let centroids = cluster_embeddings(&self.train, &self.dendro, AHC_THRESHOLD, MIN_CLUSTER_SIZE, speakers);
+        reconstruct_turns(&self.segs, &self.embs, &centroids)
+    }
+
+    /// Détection automatique, sans voix trop brèves (`MIN_VOICE_S`) : tant qu'il y en a, on
+    /// regroupe avec autant de voix en moins. Le nombre de voix baisse à chaque tour.
+    fn auto_turns(&self) -> Vec<Turn> {
+        let mut turns = self.cluster(None);
+        loop {
+            let time = speaking_time(&turns);
+            let tiny = time.values().filter(|&&t| t < MIN_VOICE_S).count();
+            if tiny == 0 || time.len() <= 1 {
+                return turns;
+            }
+            let next = self.cluster(Some((time.len() - tiny).max(1)));
+            if speaking_time(&next).len() >= time.len() {
+                return turns;
+            }
+            turns = next;
+        }
+    }
+
+    /// Nombre de voix détecté sans consigne.
+    fn auto_count(&self) -> usize {
+        speaking_time(&self.auto_turns()).len()
+    }
+
+    /// Distances des fusions successives du dendrogramme (n - 1 valeurs pour n empreintes).
+    fn heights(&self) -> Vec<f32> {
+        self.dendro.steps.iter().map(|s| s.dissimilarity).collect()
+    }
+}
+
+/// Répartit un nombre total de voix entre les pistes d'une session (micro et applications).
+/// Une voix ne passe pas d'une piste à l'autre : chaque piste garde son propre regroupement.
+/// Part de la détection automatique de chaque piste, puis fusionne les deux voix les plus
+/// proches (toutes pistes confondues) tant qu'il y en a trop, ou sépare le groupe le plus
+/// hétérogène tant qu'il en manque. Une piste avec de la parole garde au moins une voix.
+pub fn split_total(tracks: &[Option<&Analysis>], total: usize) -> Vec<usize> {
+    let info: Vec<(usize, usize, Vec<f32>)> = tracks
+        .iter()
+        .map(|a| match a {
+            Some(a) if a.train.nrows() > 0 => (a.train.nrows(), a.auto_count(), a.heights()),
+            _ => (0, 0, Vec::new()),
+        })
+        .collect();
+    distribute(&info, total)
+}
+
+/// Cœur de `split_total` : (empreintes, voix détectées, distances des fusions) par piste.
+fn distribute(tracks: &[(usize, usize, Vec<f32>)], total: usize) -> Vec<usize> {
+    let mut k: Vec<usize> = tracks.iter().map(|&(n, auto, _)| if n == 0 { 0 } else { auto.clamp(1, n) }).collect();
+    // Coût de passer de k à k - 1 voix : distance de la fusion suivante (indice n - k).
+    let merge_cost = |i: usize, k: usize| tracks[i].2.get(tracks[i].0 - k).copied().unwrap_or(f32::INFINITY);
+    // Gain de passer de k à k + 1 voix : distance de la dernière fusion faite (indice n - k - 1).
+    let split_gain = |i: usize, k: usize| tracks[i].2.get(tracks[i].0 - k - 1).copied().unwrap_or(f32::NEG_INFINITY);
+    while k.iter().sum::<usize>() > total {
+        let Some(i) = (0..k.len()).filter(|&i| k[i] > 1).min_by(|&a, &b| merge_cost(a, k[a]).total_cmp(&merge_cost(b, k[b]))) else {
+            break;
+        };
+        k[i] -= 1;
+    }
+    while k.iter().sum::<usize>() < total {
+        let Some(i) = (0..k.len()).filter(|&i| k[i] > 0 && k[i] < tracks[i].0).max_by(|&a, &b| split_gain(a, k[a]).total_cmp(&split_gain(b, k[b]))) else {
+            break;
+        };
+        k[i] += 1;
+    }
+    k
+}
+
+/// Temps de parole total par voix.
+fn speaking_time(turns: &[Turn]) -> HashMap<&str, f64> {
+    let mut time = HashMap::new();
+    for t in turns {
+        *time.entry(t.speaker.as_str()).or_default() += t.end - t.start;
+    }
+    time
 }
 
 /// Voix qui parle à l'instant `t` : le tour le plus court qui le contient (une brève
@@ -465,12 +596,7 @@ fn collect_training(segs: &Array3<f32>, embs: &Array3<f32>, min_clean_s: f64) ->
     Array2::from_shape_vec((n, dim), rows).unwrap_or_else(|_| Array2::zeros((0, dim)))
 }
 
-fn cluster_ahc(segs: &Array3<f32>, embs: &Array3<f32>, threshold: f32, min_cluster_size_cfg: usize, num_speakers: Option<usize>) -> Array2<f32> {
-    let train = collect_training(segs, embs, MIN_CLEAN_S);
-    cluster_embeddings(&train, threshold, min_cluster_size_cfg, num_speakers)
-}
-
-fn cluster_embeddings(train: &Array2<f32>, threshold: f32, min_cluster_size_cfg: usize, num_speakers: Option<usize>) -> Array2<f32> {
+fn cluster_embeddings(train: &Array2<f32>, dendro: &Dendro, threshold: f32, min_cluster_size_cfg: usize, num_speakers: Option<usize>) -> Array2<f32> {
     let (n, dim) = train.dim();
     if n == 0 || dim == 0 {
         return Array2::zeros((0, dim));
@@ -479,10 +605,7 @@ fn cluster_embeddings(train: &Array2<f32>, threshold: f32, min_cluster_size_cfg:
         return train.mean_axis(Axis(0)).unwrap().insert_axis(Axis(0));
     }
 
-    let norm = l2_normalize_rows(&train.view());
-    let mut cond = condensed_euclidean(&norm);
-    let dend = linkage(&mut cond, n, Method::Centroid);
-    let steps = dend.steps();
+    let (norm, steps) = (&dendro.norm, dendro.steps.as_slice());
     let min_cs = min_cluster_size_cfg.min((0.1 * n as f64).round().max(1.0) as usize);
 
     let split_sizes = |cl: &[usize]| -> (Vec<usize>, Vec<usize>) {
@@ -795,11 +918,26 @@ mod tests {
         data[[41, 0]] = 0.55;
         data[[41, 2]] = 0.83;
 
-        let cents = cluster_embeddings(&data, 0.70, 12, None);
+        let cents = cluster_embeddings(&data, &dendrogram(&data), 0.70, 12, None);
         assert_eq!(cents.nrows(), 2, "les 2 valeurs isolées sont rattachées sans créer un 3e groupe");
 
-        let forced1 = cluster_embeddings(&data, 0.70, 12, Some(1));
+        let forced1 = cluster_embeddings(&data, &dendrogram(&data), 0.70, 12, Some(1));
         assert_eq!(forced1.nrows(), 1);
+    }
+
+    #[test]
+    fn total_is_split_between_tracks() {
+        // Micro : 2 voix détectées, la fusion suivante est proche (0,3). Appli : 2 voix bien
+        // séparées (fusion suivante à 1,2).
+        let mic = (10, 2, vec![0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.2, 0.3]);
+        let app = (10, 2, vec![0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.5, 1.2]);
+        assert_eq!(distribute(&[mic.clone(), app.clone()], 4), vec![2, 2]);
+        // 3 au total : les deux voix les plus proches (micro) fusionnent.
+        assert_eq!(distribute(&[mic.clone(), app.clone()], 3), vec![1, 2]);
+        // Jamais moins d'une voix par piste parlée, aucune pour une piste muette.
+        assert_eq!(distribute(&[mic.clone(), app.clone(), (0, 0, vec![])], 1), vec![1, 1, 0]);
+        // 5 au total : le groupe le plus hétérogène (appli, 0,5) se sépare.
+        assert_eq!(distribute(&[mic, app], 5), vec![2, 3]);
     }
 
     #[test]

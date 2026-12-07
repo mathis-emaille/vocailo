@@ -102,7 +102,7 @@ struct ElWord {
     speaker_id: Option<String>,
 }
 
-pub async fn elevenlabs(s: &Settings, file: &Path, diarize: bool, speakers: Option<u32>, audio_seconds: f64) -> Result<(Vec<RawSeg>, Cost), String> {
+pub async fn elevenlabs(s: &Settings, file: &Path, diarize: bool, speakers: super::Count, audio_seconds: f64) -> Result<(Vec<RawSeg>, Cost), String> {
     if s.elevenlabs_key.trim().is_empty() {
         return Err(tr!("Clé API ElevenLabs manquante (Réglages).", "Missing ElevenLabs API key (Settings).", "Falta la clave API de ElevenLabs (Ajustes).", "ElevenLabs-API-Schlüssel fehlt (Einstellungen)."));
     }
@@ -113,7 +113,8 @@ pub async fn elevenlabs(s: &Settings, file: &Path, diarize: bool, speakers: Opti
         .text("tag_audio_events", "false")
         .text("timestamps_granularity", "word")
         .part("file", file_part(read_file(file).await?, file));
-    if let (true, Some(n)) = (diarize, speakers) {
+    // Pour ElevenLabs, `num_speakers` est un maximum.
+    if let (true, Some(n)) = (diarize, speakers.at_most()) {
         form = form.text("num_speakers", n.to_string());
     }
     let resp = http()

@@ -2,21 +2,32 @@
 
 ## Principe (`transcribe/mod.rs`)
 
-Chaque piste est transcrite séparément, puis tout est fusionné par ordre chronologique :
-- **piste micro** : pas de diarisation, le locuteur est l'utilisateur (`user_name`, sinon « Moi » traduit) ;
-- **pistes d'applications ou système** : diarisation (« Intervenant 1 », « Intervenant 2 »...).
+Chaque piste est transcrite séparément, avec diarisation, puis tout est fusionné par ordre chronologique :
+- **piste micro** : une seule voix (ou pas de diarisation) : c'est l'utilisateur (`user_name`,
+  sinon « Moi » traduit). Plusieurs voix (`voices`, réunion en présentiel) : rien ne dit laquelle
+  est l'utilisateur, toutes deviennent des intervenants, à renommer. Une voix de l'utilisateur
+  coupée en deux par erreur se corrige en imposant le nombre total ;
+- **pistes d'applications ou système** : « Intervenant 1 », « Intervenant 2 »... La numérotation
+  continue d'une piste à l'autre.
 
-Nombre de locuteurs : détecté automatiquement par défaut. L'utilisateur peut imposer un nombre exact
-au lancement d'une transcription (`SpeakerStepper` à côté du bouton, `speakers` de `transcribe_session`, 1 à 99). Il vaut
-pour cette transcription seulement et pour chaque piste d'application. Ce n'est pas un réglage global :
-le bon nombre change d'une réunion à l'autre.
+Nombre de locuteurs : détecté automatiquement par défaut. L'utilisateur peut imposer le **nombre total
+de personnes de la session**, lui compris, toutes pistes confondues, au lancement d'une transcription
+(`SpeakerStepper` à côté du bouton, `speakers` de `transcribe_session`, 1 à 99). Il vaut pour cette
+transcription seulement. Ce n'est pas un réglage global : le bon nombre change d'une réunion à l'autre.
 
-| Moteur | Effet de `speakers` |
+| Moteur | Effet de `speakers` (total) |
 |---|---|
-| Local | nombre exact de groupes forcé dans le dendrogramme AHC. Sans valeur : seuil 0,70 et rattachement des petits groupes. |
-| Serveur distant | envoyé en `min_speakers` = `max_speakers` à pyannote |
-| ElevenLabs | `num_speakers` |
+| Local | réparti entre les pistes (`diarize::split_total`), puis nombre exact de groupes forcé dans le dendrogramme AHC de chaque piste. Sans valeur : seuil 0,70 et rattachement des petits groupes. |
+| Serveur distant | une piste : `min_speakers` = `max_speakers`. Plusieurs : `max_speakers` = total moins (pistes - 1) (`Count::per_track`) |
+| ElevenLabs | `num_speakers` (un maximum pour ElevenLabs), même borne par piste |
 | Deepgram, OpenAI | ignoré (champ masqué) |
+
+Répartition du total (moteur local) : une voix reste sur sa piste, chaque piste garde son propre
+regroupement (micro et appli passent par des chaînes audio différentes, les comparer fusionnerait
+par chaîne). On part du nombre détecté par piste. Trop de voix : on fusionne la paire la plus proche,
+toutes pistes confondues (distance de la fusion suivante du dendrogramme). Pas assez : on sépare le
+groupe le plus hétérogène (distance de la dernière fusion). Une piste avec de la parole garde au moins
+une voix. Test : `total_is_split_between_tracks`.
 
 Résultat : `.vocailo/transcript.json` (segments, locuteurs renommables) et `transcript.md` à la racine de la session (`markdown.rs`).
 
@@ -49,7 +60,7 @@ Pipeline de `native::transcribe()` (fichier) et `native::transcribe_pcm()` (audi
    silence. Whisper encode toujours une fenêtre de 30 s : une passe par bloc au lieu d'une par tour,
    environ 4 fois plus rapide ;
 4. Whisper rend chaque mot (jeton) à son instant dans la piste grâce aux horodatages DTW (`t_dtw`) ;
-5. pistes d'application : **diarisation en parallèle de Whisper** (`native/diarize.rs`, pipeline Rust
+5. pistes de session (micro compris) : **diarisation en parallèle de Whisper** (`native/diarize.rs`, pipeline Rust
    sur ONNX Runtime : segmentation pyannote 3.0 + empreintes 3D-Speaker CAM++ + regroupement AHC par
    centroïdes style pyannote 3.1). Chaque mot reçoit la voix qui parlait à son instant (`speaker_at` :
    le tour le plus court qui le contient, sinon le plus proche). Diarisation en échec : transcription
@@ -60,7 +71,7 @@ Pipeline de `native::transcribe()` (fichier) et `native::transcribe_pcm()` (audi
 Diarisation (`native/diarize.rs`, ONNX Runtime CPU) :
 - **Modèles à la demande** (`native/models.rs`, `DIAR_ASSETS`) : `segmentation-community-1.onnx` (5,9 Mo) et
   `campplus-voxceleb.onnx` (29,6 Mo) sont téléchargés automatiquement dans `<models_dir>/diarize/` à
-  la première transcription locale diarisée (barre de progression existante). Seul `silero_vad.onnx`
+  la première transcription locale de session (barre de progression existante). Seul `silero_vad.onnx`
   (630 Ko) reste embarqué dans l'installeur pour que la dictée fonctionne hors ligne immédiatement.
 - **Segmentation par lots** : fenêtres de 10 s décalées de 2 s, passées par lots de 16 à pyannote 3.0
   (décodage powerset 7 classes vers 3 locuteurs locaux).
@@ -72,14 +83,25 @@ Diarisation (`native/diarize.rs`, ONNX Runtime CPU) :
   empreintes normalisées L2 (seuil 0,70, taille minimale de groupe 12 ramenée à 10 % sur les pistes
   courtes), rattachement des petits groupes au centroïde le plus proche, puis affectation contrainte
   sans doublon par fenêtre et reconstruction exclusive par superposition avec lissage temporel.
+- **Dendrogramme calculé une fois par piste** (`Dendro`, gardé dans `Analysis`) : détection
+  automatique, répartition d'un total et regroupement final le partagent.
+- **Voix trop brèves** (détection automatique seulement) : une voix de moins de 4 s de parole au
+  total (`MIN_VOICE_S`) n'est pas une personne. On regroupe avec autant de voix en moins. Vu sur un
+  micro de 31 s de parole dans un appel : 3 voix dont deux de 2 s (bruit, écho). Sur une piste
+  courte, la taille minimale de groupe (10 % des empreintes) laisse passer ces groupes parasites.
+  Un nombre imposé n'est jamais modifié.
 - **Threads et parallélisme** : moitié des cœurs (8 au plus) pendant que Whisper tourne sur GPU.
   Mesuré sur serveur (8 threads CPU) : ~18 s pour 15 min (52x temps réel), ~64 s pour 31 min (30x),
   environ 3 fois plus rapide que l'ancien pipeline sherpa-onnx.
-- **Session** (`transcribe_session`, moteur local) : la diarisation de chaque piste d'application est
-  lancée en fond dès le début (`native::prefetch_diarization`), pendant la transcription des pistes
-  précédentes (le micro, sans diarisation). Une seule à la fois (`DIAR_QUEUE`). La piste la reçoit
-  par `Diar::Pre` (`transcribe_with`). Si la transcription échoue avant, la diarisation est annulée
-  proprement entre deux lots ou fenêtres (`cancel`).
+- **Session** (`transcribe_session`, moteur local) : la diarisation de toutes les pistes est lancée en
+  fond dès le début (`native::prefetch_session`, un seul fil, `DIAR_QUEUE`), pendant la transcription
+  des pistes précédentes. Elle se fait en deux temps : `diarize::analyze` (segmentation, empreintes)
+  puis `Analysis::turns` (regroupement, reconstruction). Sans total imposé, chaque piste reçoit ses
+  tours dès son analyse finie. Avec un total, toutes les pistes sont analysées avant la répartition :
+  la première piste (le micro) attend la fin des analyses après son passage Whisper. La piste reçoit
+  ses tours par `Diar::Pre` (`transcribe_with`, `Prefetch::wait`). Un seul message par piste : une
+  piste en échec est transcrite sans locuteurs, les autres continuent. Si la transcription échoue avant, la diarisation est
+  annulée proprement entre deux lots ou fenêtres (`cancel`).
 - Avant, Whisper transcrivait les tours de la diarisation : un passage où deux tours se chevauchent
   était transcrit deux fois, sous deux locuteurs.
 - Ne pas découper la piste en tranches diarisées en parallèle : sur une tranche courte (3 min), des
@@ -188,6 +210,16 @@ Commandes : `model_stats` (résumé par modèle), `clear_stats`, `benchmark_mode
 ```
 cargo run --release --features gpu --example native_smoke -- %APPDATA%\com.vocailo.app\models <piste.mp3> [diarize]
 ```
+
+Diarisation d'une session seule (sans Whisper), voix trouvées par piste, total imposé ou `auto` :
+
+```
+cargo run --release --example session_diar -- %APPDATA%\com.vocailo.app\models <total|auto> <piste1.mp3> <piste2.mp3>...
+```
+
+Mesuré (CPU, diarisation seule) : appel Discord 15 min, micro 1 voix et Discord 1 voix en auto ;
+appel Opera 31 min, micro 1 voix et Opera 2 voix ; `mix.mp3` de cet appel seul (3 personnes sur une
+piste, proche d'une réunion en présentiel) : 3 voix (1023 s, 578 s, 33 s).
 
 Dictée au fil de l'eau comparée à la transcription d'un bloc (texte identique, attente à la fin) :
 
