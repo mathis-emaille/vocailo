@@ -14,7 +14,7 @@ import { locale, t as tr, useT } from "../i18n";
 
 interface Props {
   settings: Settings;
-  updateSettings: (s: Settings) => Promise<void> | void;
+  updateSettings: (s: Settings) => Promise<unknown> | void;
   toast: (t: string, kind?: "error" | "info") => void;
   local: LocalEngine;
 }

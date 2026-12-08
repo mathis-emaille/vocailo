@@ -68,6 +68,9 @@ pub struct Settings {
     pub autostart: bool,
     /// Statistiques d'usage (voir `telemetry.rs`). Activé par défaut, désactivable.
     pub telemetry: bool,
+    /// Vocailo's MCP server declared in Claude Desktop (`claude/desktop.rs`). Off by default:
+    /// it gives Claude Desktop access to every transcript.
+    pub claude_desktop_access: bool,
     /// Identifiant aléatoire de l'installation, généré au premier lancement. Jamais modifié par l'UI.
     pub install_id: String,
 }
@@ -111,6 +114,7 @@ impl Default for Settings {
             openai_price: None,
             autostart: true,
             telemetry: true,
+            claude_desktop_access: false,
             install_id: String::new(),
         }
     }

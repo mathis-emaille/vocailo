@@ -101,7 +101,7 @@ function ModelRow({ m, engine, selected, onSelect, st, gpu }: { m: LocalModel; e
 export function LocalEngineCard({ engine, settings, updateSettings, children }: {
   engine: LocalEngine;
   settings: Settings;
-  updateSettings: (s: Settings) => Promise<void> | void;
+  updateSettings: (s: Settings) => Promise<unknown> | void;
   children?: ReactNode;
 }) {
   const t = useT();

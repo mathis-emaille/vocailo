@@ -3,15 +3,17 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { AnimatePresence, motion } from "motion/react";
 import { confirm } from "../components/Confirm";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
-import { FolderSearch, Play, ChevronLeft, CircleDollarSign, FolderOpen, Trash2, FileText, Copy, Sparkles, Loader2, Pencil, Check, LifeBuoy, Clock, Users, Library, Cpu } from "lucide-react";
-import { api, availableEngines, CloudEngine, EngineId, errMsg, Estimate, fmtDate, fmtDuration, fmtSize, fmtUsd, isCloud, SessionMeta, Settings, Transcript } from "../api";
+import { FolderSearch, Play, ChevronLeft, CircleDollarSign, FolderOpen, Trash2, FileText, Copy, Sparkles, Loader2, Pencil, Check, LifeBuoy, Clock, Users, Library, Cpu, RefreshCw, MessagesSquare, AlignLeft, ListChecks, ChevronDown, Plug } from "lucide-react";
+import { api, availableEngines, CloudEngine, EngineId, errMsg, ClaudeStatus, Estimate, fmtDate, fmtDuration, fmtSize, fmtUsd, isCloud, SessionMeta, Settings, Transcript } from "../api";
 import { Badge, Button, Card, cx, Input, ProgressBar } from "../components/ui";
 import { Select } from "../components/Select";
 import AudioPlayer, { PlayerHandle } from "../components/AudioPlayer";
 import { useContextMenu } from "../components/ContextMenu";
 import { LocalSetupPrompt } from "../components/LocalEngine";
 import { RunStatsLine } from "../components/ModelStats";
-import { EngineLogo, TrackIcon } from "../components/Icons";
+import { ClaudeLogo, EngineLogo, TrackIcon } from "../components/Icons";
+import { Markdown } from "../components/Markdown";
+import { setDesktopAccess } from "../components/ClaudeCard";
 import { SpeakerStepper } from "../components/SpeakerStepper";
 import type { LocalEngine } from "../localEngine";
 import type { Jobs } from "../App";
@@ -22,7 +24,7 @@ const SPEAKER_ENGINES: EngineId[] = ["local", "remote", "elevenlabs"];
 
 interface Props {
   settings: Settings;
-  updateSettings: (s: Settings) => void;
+  updateSettings: (s: Settings) => Promise<boolean>;
   sessions: SessionMeta[];
   selected: string | null;
   setSelected: (id: string | null) => void;
@@ -168,11 +170,16 @@ interface Request {
   n: number;
 }
 
-function Detail({ s, settings, refresh, jobs, transcriptRev, toast, setSelected, onBack, local, request }: Props & { s: SessionMeta; onBack: () => void; request: Request | null }) {
+function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toast, setSelected, onBack, local, request }: Props & { s: SessionMeta; onBack: () => void; request: Request | null }) {
   useT();
+  const menu = useContextMenu();
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(s.title);
   const [transcript, setTranscript] = useState<Transcript | null>(null);
+  const [summary, setSummary] = useState<string | null>(null);
+  // Claude on this computer, checked when the session opens.
+  const [claude, setClaude] = useState<ClaudeStatus | null>(null);
+  const [view, setView] = useState<"text" | "summary">("text");
   // Toujours le moteur local par défaut : les autres restent un choix ponctuel.
   const [engine, setEngine] = useState<EngineId>("local");
   // Nombre de locuteurs pour cette transcription : 0 = détection automatique.
@@ -200,11 +207,29 @@ function Detail({ s, settings, refresh, jobs, transcriptRev, toast, setSelected,
 
   const finalizing = s.status === "finalizing" && !s.interrupted;
   const tjob = jobs.transcribe[s.id];
+  const sjob = !!jobs.summary[s.id];
 
   useEffect(() => {
     if (s.transcript) api.getTranscript(s.id).then(setTranscript).catch(() => setTranscript(null));
     else setTranscript(null);
+    api.getSummary(s.id).then(setSummary).catch(() => setSummary(null));
   }, [s.id, s.transcript?.created_at, transcriptRev]);
+
+  useEffect(() => {
+    api.claudeStatus().then(setClaude).catch(() => setClaude(null));
+  }, [s.id]);
+
+  // Opens on the summary when there is one.
+  useEffect(() => {
+    api.getSummary(s.id).then((sum) => setView(sum ? "summary" : "text")).catch(() => {});
+  }, [s.id]);
+
+  const summarize = () => {
+    setView("summary");
+    api.summarize(s.id).catch((e) => toast(errMsg(e)));
+  };
+  const openChat = () => api.openClaudeChat(s.id).catch((e) => toast(errMsg(e)));
+  const showSummary = view === "summary" && (!!summary || sjob);
 
   const saveTitle = async () => {
     setEditing(false);
@@ -275,7 +300,7 @@ function Detail({ s, settings, refresh, jobs, transcriptRev, toast, setSelected,
 
   const copyMd = async () => {
     try {
-      await navigator.clipboard.writeText(await api.getMarkdown(s.id));
+      await navigator.clipboard.writeText(showSummary && summary ? summary : await api.getMarkdown(s.id));
       toast(t("sessions.toast.markdownCopied"), "info");
     } catch (e) {
       toast(errMsg(e));
@@ -378,7 +403,7 @@ function Detail({ s, settings, refresh, jobs, transcriptRev, toast, setSelected,
               transcript && (
                 <>
                   <Button variant="ghost" onClick={copyMd}><Copy size={15} /> {t("sessions.copy")}</Button>
-                  <Button variant="ghost" onClick={() => openPath(join(s.dir, "transcript.md")).catch((e) => toast(errMsg(e)))}><FileText size={15} /> .md</Button>
+                  <Button variant="ghost" onClick={() => openPath(join(s.dir, showSummary && summary ? "summary.md" : "transcript.md")).catch((e) => toast(errMsg(e)))}><FileText size={15} /> .md</Button>
                 </>
               )
             }
@@ -444,11 +469,92 @@ function Detail({ s, settings, refresh, jobs, transcriptRev, toast, setSelected,
               </div>
             )}
 
-            {transcript && <TranscriptView id={s.id} transcript={transcript} setTranscript={setTranscript} onSeek={seek} toast={toast} time={playTime} />}
+            {transcript && (claude?.cli || claude?.desktop || summary) && (
+              <div className="mt-5 flex flex-wrap items-center gap-2">
+                {(summary || sjob) && (
+                  <Tabs
+                    value={showSummary ? "summary" : "text"}
+                    onChange={setView}
+                    options={[
+                      { value: "summary", label: t("sessions.view.summary"), icon: <ListChecks size={14} /> },
+                      { value: "text", label: t("sessions.view.text"), icon: <AlignLeft size={14} /> },
+                    ]}
+                  />
+                )}
+                {(claude?.cli || claude?.desktop) && (
+                  <div className="ml-auto flex items-center gap-1">
+                    {claude.cli && !summary && !sjob && (
+                      <Button variant="subtle" onClick={summarize} title={t("claude.summarizeHint")}>
+                        <ClaudeLogo size={15} /> {t("claude.summarize")}
+                      </Button>
+                    )}
+                    {claude.cli && summary && showSummary && (
+                      <Button variant="ghost" onClick={summarize} disabled={sjob} title={t("claude.regenerate")}>
+                        <RefreshCw size={15} className={cx(sjob && "animate-spin")} />
+                      </Button>
+                    )}
+                    <Button variant="ghost" onClick={openChat} title={t(claude.desktop ? "claude.chatDesktopHint" : "claude.chatTerminalHint")}>
+                      <MessagesSquare size={15} /> {t("claude.chat")}
+                    </Button>
+                    {claude.desktop && (
+                      <Button
+                        variant="ghost"
+                        className="px-1.5"
+                        title={t("claude.options")}
+                        onClick={(e) => {
+                          const r = e.currentTarget.getBoundingClientRect();
+                          menu({ clientX: r.left, clientY: r.bottom + 4, preventDefault: () => {} }, [
+                            {
+                              label: t("claude.access"),
+                              icon: settings.claude_desktop_access ? <Check size={14} className="text-emerald-300" /> : <Plug size={14} />,
+                              onSelect: () => setDesktopAccess(!settings.claude_desktop_access, settings, updateSettings, toast),
+                            },
+                          ]);
+                        }}
+                      >
+                        <ChevronDown size={15} />
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <AnimatePresence mode="wait" initial={false}>
+              {transcript && showSummary ? (
+                <motion.div key="summary" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }} className="mt-5">
+                  {sjob && !summary ? (
+                    <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted">
+                      <Loader2 size={16} className="animate-spin text-violet-300" /> {t("claude.summarizing")}
+                    </div>
+                  ) : (
+                    <Markdown text={summary ?? ""} className={cx("selectable", sjob && "opacity-50")} />
+                  )}
+                </motion.div>
+              ) : transcript ? (
+                <motion.div key="text" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}>
+                  <TranscriptView id={s.id} transcript={transcript} setTranscript={setTranscript} onSeek={seek} toast={toast} time={playTime} />
+                </motion.div>
+              ) : null}
+            </AnimatePresence>
 
           </Card>
         </>
       )}
+    </div>
+  );
+}
+
+/** Segmented control with a sliding indicator. */
+function Tabs<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { value: T; label: string; icon: React.ReactNode }[] }) {
+  return (
+    <div className="flex rounded-xl border border-line bg-bg p-0.5">
+      {options.map((o) => (
+        <button key={o.value} onClick={() => onChange(o.value)} className={cx("relative isolate flex items-center gap-1.5 rounded-[10px] px-3 py-1.5 text-sm font-medium transition-colors", value === o.value ? "text-fg" : "text-muted hover:text-fg")}>
+          {value === o.value && <motion.span layoutId="transcript-tab" transition={{ type: "spring", stiffness: 500, damping: 40 }} className="absolute inset-0 -z-10 rounded-[10px] bg-panel-2 ring-1 ring-accent/40" />}
+          {o.icon} {o.label}
+        </button>
+      ))}
     </div>
   );
 }

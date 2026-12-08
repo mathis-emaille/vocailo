@@ -9,6 +9,7 @@ import { LANGS, useT } from "../i18n";
 import { isBlur, THEMES, type Theme } from "../theme";
 import { api, fmtSize, Settings } from "../api";
 import { ExternalEngines } from "../components/ExternalEngines";
+import { ClaudeCard } from "../components/ClaudeCard";
 import { Button, Card, Field, Input, Toggle } from "../components/ui";
 import { LocalEngineCard } from "../components/LocalEngine";
 import type { LocalEngine } from "../localEngine";
@@ -50,7 +51,7 @@ function ThemePreview({ theme }: { theme: Theme }) {
 
 interface Props {
   settings: Settings;
-  updateSettings: (s: Settings) => Promise<void> | void;
+  updateSettings: (s: Settings) => Promise<boolean>;
   toast: (t: string, kind?: "error" | "info") => void;
   engine: LocalEngine;
 }
@@ -224,6 +225,18 @@ export default function SettingsView({ settings, updateSettings, toast, engine }
             const patch = pick(n, EXTERNAL_FIELDS);
             setD((x) => ({ ...x, ...patch }));
             return updateSettings({ ...settings, ...patch });
+          }}
+        />
+      </div>
+
+      <div className="mt-5">
+        <ClaudeCard
+          settings={settings}
+          toast={toast}
+          // Applied right away, like the engine cards.
+          updateSettings={(n) => {
+            setD((x) => ({ ...x, claude_desktop_access: n.claude_desktop_access }));
+            return updateSettings({ ...settings, claude_desktop_access: n.claude_desktop_access });
           }}
         />
       </div>

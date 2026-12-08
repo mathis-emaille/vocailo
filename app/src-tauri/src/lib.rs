@@ -4,6 +4,7 @@ pub mod l10n;
 pub mod macos;
 pub mod audio;
 pub mod autostart;
+pub mod claude;
 pub mod dictation;
 pub mod finalize;
 pub mod icons;
@@ -99,7 +100,14 @@ fn get_settings(state: State<AppState>) -> Settings {
 #[tauri::command(async)]
 fn save_settings(app: AppHandle, state: State<AppState>, mut settings: Settings) -> R<()> {
     // L'identifiant d'installation ne vient jamais de l'interface.
-    settings.install_id = state.settings().install_id;
+    let previous = state.settings();
+    settings.install_id = previous.install_id.clone();
+    // Claude Desktop's config: an error only matters when the user just changed this setting.
+    if let Err(e) = sync_desktop_access(settings.claude_desktop_access) {
+        if settings.claude_desktop_access != previous.claude_desktop_access {
+            return Err(e);
+        }
+    }
     settings.save(&state.settings_path)?;
     l10n::set(l10n::Lang::parse(&settings.language));
     autostart::sync(settings.autostart);
@@ -233,7 +241,7 @@ fn recover_session(app: AppHandle, state: State<AppState>, id: String) -> R<()> 
 }
 
 #[tauri::command(async)]
-fn rename_session(state: State<AppState>, id: String, title: String) -> R<SessionMeta> {
+fn rename_session(app: AppHandle, state: State<AppState>, id: String, title: String) -> R<SessionMeta> {
     let dir = session::dir_of(&state.root(), &id)?;
     let mut meta = SessionMeta::load(&dir)?;
     meta.title = title.trim().to_string();
@@ -241,11 +249,12 @@ fn rename_session(state: State<AppState>, id: String, title: String) -> R<Sessio
     if let Some(tr) = transcribe::load(&dir) {
         transcribe::save(&dir, &meta, &tr)?;
     }
+    sync_workspace(&app);
     Ok(meta)
 }
 
 #[tauri::command(async)]
-fn delete_session(state: State<AppState>, id: String) -> R<()> {
+fn delete_session(app: AppHandle, state: State<AppState>, id: String) -> R<()> {
     if state.busy.lock().unwrap().contains(&id) {
         return Err(tr!("Session en cours de traitement.", "This session is being processed.", "La sesión se está procesando.", "Diese Sitzung wird gerade verarbeitet."));
     }
@@ -253,7 +262,9 @@ fn delete_session(state: State<AppState>, id: String) -> R<()> {
         return Err(tr!("Session en cours d'enregistrement.", "This session is still recording.", "La sesión se está grabando.", "Diese Sitzung wird noch aufgenommen."));
     }
     let dir = session::dir_of(&state.root(), &id)?;
-    std::fs::remove_dir_all(dir).map_err(|e| e.to_string())
+    std::fs::remove_dir_all(dir).map_err(|e| e.to_string())?;
+    sync_workspace(&app);
+    Ok(())
 }
 
 // ------------------------------------------------------------------ transcription
@@ -301,6 +312,7 @@ fn transcribe_session(app: AppHandle, state: State<AppState>, id: String, engine
         app.state::<AppState>().busy.lock().unwrap().remove(&id);
         match res {
             Ok(_) => {
+                sync_workspace(&app);
                 let _ = app.emit("transcribe-done", json!({ "id": id }));
             }
             Err(e) => {
@@ -482,6 +494,65 @@ fn get_markdown(state: State<AppState>, id: String) -> R<String> {
 }
 
 
+// ------------------------------------------------------------------ Claude
+
+/// Keeps `CLAUDE.md` and `meetings.md` up to date, only on a computer where Claude is installed.
+fn sync_workspace(app: &AppHandle) {
+    if claude::Status::detect().any() {
+        let st = app.state::<AppState>();
+        let _ = claude::workspace::sync(&st.root(), &l10n::user_name(&st.settings().user_name));
+    }
+}
+
+#[tauri::command(async)]
+fn claude_status() -> claude::Status {
+    claude::Status::detect()
+}
+
+#[tauri::command(async)]
+fn get_summary(state: State<AppState>, id: String) -> R<Option<String>> {
+    Ok(claude::load_summary(&session::dir_of(&state.root(), &id)?))
+}
+
+/// Summarizes a session with the Claude Code CLI in the background: `summary-done` or `summary-error`.
+#[tauri::command(async)]
+fn summarize_session(app: AppHandle, state: State<AppState>, id: String) -> R<()> {
+    let dir = session::dir_of(&state.root(), &id)?;
+    if !claude::begin(&id) {
+        return Ok(());
+    }
+    let _ = app.emit("summary-start", json!({ "id": id }));
+    std::thread::spawn(move || {
+        let res = claude::summarize(&dir);
+        claude::end(&id);
+        sync_workspace(&app);
+        let _ = match res {
+            Ok(_) => app.emit("summary-done", json!({ "id": id })),
+            Err(e) => app.emit("summary-error", json!({ "id": id, "error": e })),
+        };
+    });
+    Ok(())
+}
+
+/// Opens a Claude Code session about this meeting: Claude Desktop, else a terminal.
+#[tauri::command(async)]
+fn open_claude_chat(app: AppHandle, state: State<AppState>, id: String) -> R<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let root = state.root();
+    let dir = session::dir_of(&root, &id)?;
+    let user = l10n::user_name(&state.settings().user_name);
+    match claude::open_chat(&root, &user, &dir, &SessionMeta::load(&dir)?, &claude::Status::detect())? {
+        claude::Chat::Link(url) => app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string()),
+        claude::Chat::Terminal => Ok(()),
+    }
+}
+
+/// Declares or removes Vocailo's MCP server in Claude Desktop's config, for the running exe.
+fn sync_desktop_access(enabled: bool) -> R<bool> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    claude::desktop::set(enabled && claude::Status::detect().desktop, &exe)
+}
+
 // ------------------------------------------------------------------ dictée
 
 #[tauri::command(async)]
@@ -559,6 +630,8 @@ pub fn run() {
             let settings = Settings::load(&settings_path);
             l10n::set(l10n::Lang::parse(&settings.language));
             autostart::sync(settings.autostart);
+            // Follows the exe if it moved; also undoes a removal by the uninstaller during an update.
+            let _ = sync_desktop_access(settings.claude_desktop_access);
             // Lancée par Windows à l'ouverture de session : réduite dans la barre des tâches,
             // les raccourcis de dictée sont déjà actifs.
             if autostart::launched_at_login() {
@@ -607,6 +680,10 @@ pub fn run() {
             get_transcript,
             rename_speaker,
             get_markdown,
+            claude_status,
+            get_summary,
+            summarize_session,
+            open_claude_chat,
             local_status,
             download_model,
             cancel_download,

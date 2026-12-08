@@ -62,6 +62,8 @@ export interface Settings {
   elevenlabs_price: number | null;
   openai_price: number | null;
   autostart: boolean;
+  /** Vocailo's MCP server declared in Claude Desktop. Off by default. */
+  claude_desktop_access: boolean;
   telemetry: boolean;
   install_id: string;
 }
@@ -197,6 +199,12 @@ export interface TrackMeta {
   wav: string;
   mp3: string | null;
   error: string | null;
+}
+
+/** Claude on this computer: Claude Code CLI (path) and Claude Desktop. */
+export interface ClaudeStatus {
+  cli: string | null;
+  desktop: boolean;
 }
 
 export interface SessionMeta {
@@ -338,6 +346,10 @@ export const api = {
   renameSpeaker: (id: string, speaker: string, name: string) =>
     invoke<Transcript>("rename_speaker", { id, speaker, name }),
   getMarkdown: (id: string) => invoke<string>("get_markdown", { id }),
+  claudeStatus: () => invoke<ClaudeStatus>("claude_status"),
+  getSummary: (id: string) => invoke<string | null>("get_summary", { id }),
+  summarize: (id: string) => invoke<void>("summarize_session", { id }),
+  openClaudeChat: (id: string) => invoke<void>("open_claude_chat", { id }),
   waveform: (path: string, bins: number) => invoke<number[]>("waveform", { path, bins }),
   localStatus: () => invoke<LocalStatus>("local_status"),
   downloadModel: (id: string) => invoke<void>("download_model", { id }),

@@ -40,7 +40,7 @@ const ease = [0.22, 1, 0.36, 1] as const;
  */
 export function ExternalEngines({ settings, updateSettings, toast }: {
   settings: Settings;
-  updateSettings: (s: Settings) => Promise<void> | void;
+  updateSettings: (s: Settings) => Promise<unknown> | void;
   toast: (t: string, kind?: "error" | "info") => void;
 }) {
   const t = useT();
@@ -209,7 +209,7 @@ function Connect({ p, settings, onConnected }: { p: Provider; settings: Settings
 function Connected({ p, settings, updateSettings, onTest, onDisconnect }: {
   p: Provider;
   settings: Settings;
-  updateSettings: (s: Settings) => Promise<void> | void;
+  updateSettings: (s: Settings) => Promise<unknown> | void;
   onTest: () => Promise<void>;
   onDisconnect: () => void;
 }) {

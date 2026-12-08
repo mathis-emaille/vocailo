@@ -29,9 +29,16 @@ export interface Toast {
   text: string;
 }
 
+function without<T>(o: Record<string, T>, k: string): Record<string, T> {
+  const { [k]: _, ...rest } = o;
+  return rest;
+}
+
 export interface Jobs {
   finalize: Record<string, number>;
   transcribe: Record<string, { progress: number; stage: string }>;
+  /** Sessions being summarized by Claude Code. */
+  summary: Record<string, true>;
 }
 
 export default function App() {
@@ -42,7 +49,7 @@ export default function App() {
   const [selected, setSelected] = useState<string | null>(null);
   const [status, setStatus] = useState<RecordStatus | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [jobs, setJobs] = useState<Jobs>({ finalize: {}, transcribe: {} });
+  const [jobs, setJobs] = useState<Jobs>({ finalize: {}, transcribe: {}, summary: {} });
   const [transcriptRev, setTranscriptRev] = useState(0);
   const toastId = useRef(0);
 
@@ -125,6 +132,18 @@ export default function App() {
         sfx.error();
         toast(tr("toast.transcribeFailed", { error: e.payload.error }));
       }),
+      listen<{ id: string }>("summary-start", (e) => setJobs((j) => ({ ...j, summary: { ...j.summary, [e.payload.id]: true } }))),
+      listen<{ id: string }>("summary-done", (e) => {
+        setJobs((j) => ({ ...j, summary: without(j.summary, e.payload.id) }));
+        setTranscriptRev((r) => r + 1);
+        sfx.done();
+        toast(tr("toast.summaryDone"), "info");
+      }),
+      listen<{ id: string; error: string }>("summary-error", (e) => {
+        setJobs((j) => ({ ...j, summary: without(j.summary, e.payload.id) }));
+        sfx.error();
+        toast(tr("toast.summaryFailed", { error: e.payload.error }));
+      }),
       listen<{ id: string; error: string }>("app-error", (e) => toast(e.payload.error)),
     ];
     return () => subs.forEach((p) => p.then((un) => un()));
@@ -163,12 +182,17 @@ export default function App() {
     await getCurrentWindow().close();
   };
 
+  /** Applies and saves. Refused by the backend: the previous settings come back. */
   const updateSettings = async (s: Settings) => {
+    const prev = settings;
     setSettings(s);
     try {
       await api.saveSettings(s);
+      return true;
     } catch (e) {
+      if (prev) setSettings(prev);
       toast(errMsg(e));
+      return false;
     }
   };
 

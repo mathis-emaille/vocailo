@@ -81,3 +81,15 @@ On the `windows-latest` runner, `C:\Program Files\Git\usr\bin\link.exe` (coreuti
 `cmd.exe /c "... --notes \"Texte avec espaces\""` from WSL only passes the first word (with its
 quote): v0.3.0 shipped with `"Dictation` as notes. Use `--notes-file`. Page already
 published: `gh release edit vx.y.z --notes-file notes.md`.
+
+## Claude integration
+
+**A summary costs many times what it should.** `claude -p` loads every MCP server configured by
+the user, and their tool definitions go into the context even with `--tools ""`. Keep `--strict-mcp-config`.
+
+**Claude Desktop loses Vocailo after an update.** Claude Desktop keeps `vocailo.exe --mcp`
+running, and the installer closes every `vocailo.exe` before replacing it. Restarting Claude
+Desktop starts the server again: the exe path does not change.
+
+**`claude://code/new` stops working.** The route is not documented by Anthropic (found in
+the app's link handler). If a Claude Desktop update breaks it, `open_chat` must fall back to the CLI.

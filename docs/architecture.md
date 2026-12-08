@@ -76,6 +76,7 @@ in `api.ts`, and the matching line below if it emits events.
 | `transcribe-done` / `transcribe-error` | `{ id }` / `{ id, error }` | transcription |
 | `model-download` | `{ id, received, total }` then `{ done }` or `{ error }` | model download |
 | `app-error` | `{ id, error }` | background task errors |
+| `summary-start` / `summary-done` / `summary-error` | `{ id }` / `{ id }` / `{ id, error }` | Claude summary (`docs/transcription.md`, Claude section) |
 | `dictation` | `{ phase, mode, elapsed, level, text, error }` | dictation: overlay state (`docs/dictation.md`) |
 | `dictation-history` | none | dictation history changed |
 | `dictation-shortcuts` | `["hold" \| "toggle"]` | shortcuts refused by the system after re-registration |
@@ -90,11 +91,16 @@ Listening on the React side: `App.tsx` (sessions, jobs, toasts), `localEngine.ts
 | `%APPDATA%\com.vocailo.app\` | `settings.json`, `models\` (downloaded Whisper models and `diarize\` diarization), `stats.json` (local engine performance), `icons\` (cached app icons), `dictation\` (dictation history) |
 | App resources | Silero VAD (`silero_vad.onnx`, 630 KB); Whisper + diarization models added only in the offline installer |
 
+With Claude installed, the recordings folder also holds `CLAUDE.md` and `meetings.md`
+(`docs/transcription.md`, Claude section).
+
 Structure of a session (`session.rs`):
 
 ```text
 <date>/
   transcript.md          final transcript
+  summary.md             summary by Claude (optional)
+  notes/                 written by Claude in a discussion (optional)
   mix.mp3                mix of all tracks
   <source>/<source>.mp3  one folder per source (WAV while recording)
   .vocailo/              internal: session.json, transcript.json, cache *.peaks<N>.json

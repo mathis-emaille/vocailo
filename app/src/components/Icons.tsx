@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { AppWindow, Mic, Monitor, Server } from "lucide-react";
-import { siDeepgram, siElevenlabs, siOpenai, type SimpleIcon } from "simple-icons";
+import { siClaude, siDeepgram, siElevenlabs, siOpenai, type SimpleIcon } from "simple-icons";
 import { api, EngineId } from "../api";
 import { cx } from "./ui";
 
@@ -63,6 +63,15 @@ export function EngineLogo({ engine, size = 16 }: { engine: EngineId; size?: num
   return (
     <svg role="img" aria-label={icon.title} viewBox="0 0 24 24" width={size} height={size} fill={brandColor(icon.hex)} className="shrink-0">
       <path d={icon.path} />
+    </svg>
+  );
+}
+
+/** Claude logo, for the Claude Code actions. */
+export function ClaudeLogo({ size = 16 }: { size?: number }) {
+  return (
+    <svg role="img" aria-label={siClaude.title} viewBox="0 0 24 24" width={size} height={size} fill={brandColor(siClaude.hex)} className="shrink-0">
+      <path d={siClaude.path} />
     </svg>
   );
 }

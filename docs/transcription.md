@@ -229,6 +229,85 @@ cargo run --release --features gpu --example native_live -- %APPDATA%\com.vocail
 
 Performance reference (23 s track): about 37 s on CPU (Turbo), 8 s on RTX 3080 (Large v3).
 
+## Claude (`claude/`)
+
+Optional: each feature appears only when what it needs is installed (`claude_status`, checked when a
+session opens). Everything uses the user's own Claude login: Vocailo stores no key.
+
+| Feature | Needs | How |
+|---|---|---|
+| Summarize button | Claude Code CLI | `claude -p`, writes `summary.md` |
+| Discuss button | Claude Desktop, else the CLI | Claude Code session on the recordings folder |
+| Access from Claude Desktop (off by default) | Claude Desktop | MCP server `vocailo --mcp`, declared in Claude Desktop's config |
+
+The three share the same files, so a summary made one way is seen by the others.
+
+### Workspace (`claude/workspace.rs`)
+
+The recordings folder is the Claude workspace. Sessions open on it, not on one meeting: Claude
+sees every meeting and the root `CLAUDE.md`.
+
+```text
+<recordings>/
+  CLAUDE.md          layout, conventions, who "Me" is, summary format
+  meetings.md        index of transcribed meetings: date, title, folder, length, summary
+  <date>/
+    transcript.md    source of truth
+    summary.md       optional
+    notes/           what Claude writes about the meeting
+```
+
+- Written by `workspace::sync` after a transcription, a summary, a rename, a deletion, when a
+  discussion opens. Only if Claude is installed, and only
+  when the content changes.
+- `CLAUDE.md` starts with a marker line. If the user removes it, Vocailo no longer touches the file.
+- `SUMMARY_FORMAT` (`claude/mod.rs`) is the single description of a summary: CLI prompt,
+  `CLAUDE.md` and the `save_summary` tool all use it.
+
+### Summary (`claude::summarize`)
+
+- `claude -p --model claude-sonnet-5-5 --effort low --output-format json --no-session-persistence
+  --tools "" --strict-mcp-config`, prompt and `transcript.md` on stdin, no console window.
+  Events `summary-start`, `summary-done`, `summary-error`. One run per session, killed after 10 min.
+- Written in the meeting's language, never the UI's.
+- `--strict-mcp-config` keeps the user's MCP servers out of the context (`docs/gotchas.md`).
+- Errors (not logged in, quota): `is_error` and `result` of the JSON answer, otherwise the last stderr line.
+- CLI detection (`find_cli`): `PATH`, then `~/.local/bin`, `~/.claude/local`, `%APPDATA%\npm`
+  (Windows), `/opt/homebrew/bin`, `/usr/local/bin` (macOS). An app started from the desktop may not
+  see a `PATH` changed since login.
+
+### Discussion (`claude::open_chat`)
+
+- First message, in the UI language (it is the user's message): the meeting's title and folder,
+  "read summary.md if it exists and transcript.md". The title is reduced to plain characters.
+- Claude Desktop (scheme `claude` registered, `/Applications/Claude.app` on macOS):
+  `claude://code/new?folder=<recordings>&q=<message>`, opened by the opener plugin. The message is
+  pre-filled, not sent. This route is not documented by Anthropic (`docs/gotchas.md`).
+- Otherwise the CLI in a new console (Windows), Terminal (macOS) or `x-terminal-emulator` (Linux),
+  in the recordings folder, with the message sent.
+
+### MCP server (`claude/mcp.rs`) and access from Claude Desktop (`claude/desktop.rs`)
+
+- `vocailo --mcp` (checked first in `main.rs`): JSON-RPC over stdio, one message per line, no
+  window, no Tauri. Reads `recordings_dir`, `language` and `user_name` straight from `settings.json`
+  (no `Settings::load`: it would write the file).
+- Tools: `list_meetings` (`query` searches titles and transcripts, with an excerpt), `get_meeting`
+  (summary then transcript), `save_summary` (writes `summary.md`, then syncs the workspace).
+  Meeting id = folder name, checked by `session::dir_of`.
+- Access: `claude_desktop_access` setting, **off by default** (it opens every transcript to Claude
+  Desktop). Turned on from Settings > Claude or from the chevron next to Discuss.
+- On: `mcpServers.vocailo = { command: <running exe>, args: ["--mcp"] }` in
+  `claude_desktop_config.json` (`%APPDATA%\Claude\`, also for the Microsoft Store version;
+  `~/Library/Application Support/Claude/` on macOS). Claude Desktop reads it only at start: the UI
+  says to restart it. A `.mcpb` bundle was rejected: it always needs a confirmation in Claude Desktop.
+- Only Vocailo's entry changes; other keys keep their order (`serde_json` `preserve_order`). A file
+  that does not parse is never overwritten. Written through a temporary file and a rename.
+- Applied at launch (follows the exe if it moved) and by `save_settings`. Its error blocks the save
+  only when this setting changed.
+- Uninstall: `NSIS_HOOK_PREUNINSTALL` runs `vocailo.exe --mcp-unregister`, except with `/UPDATE`
+  (an update uninstalls the previous version first: the entry must stay).
+- Test without UI: pipe JSON lines into `vocailo.exe --mcp`.
+
 ## Remote service (`transcriber/`)
 
 FastAPI + transformers (Whisper) + pyannote, CUDA and ROCm containers. Optional: used to offload
