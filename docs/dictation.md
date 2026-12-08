@@ -26,7 +26,7 @@ stays correct even if opening the mic takes 100 to 300 ms.
 ## Flow
 
 1. Press: active window saved, overlay shown, mic opened (`audio::capture_loop`, mic
-   chosen in the recording settings).
+   from `dictation_mic`, see below).
 2. Writing: 48 kHz brought down to 16 kHz (average of 3 samples), `part-NNN.wav` chunks of 5 s
    (`PART_SECONDS`), header updated every second. A crash loses at most 1 s.
    Local engine: the same audio (read back as 16-bit, as on disk) also goes to `live_thread`,
@@ -48,6 +48,9 @@ stays correct even if opening the mic takes 100 to 300 ms.
    files...) is copied before and put back 700 ms after (Windows: GDI handles ignored, recreated from
    `CF_DIB`; macOS: `NSPasteboardItem`).
    Paste refused: the text stays copied and the overlay says so.
+
+Mic: `dictation_mic` (Dictation > Transcription). Empty: the recording mic (`mic_device_id`),
+`default`: the system default, otherwise a device id.
 
 Volume: if `dictation_duck` (on by default), application audio drops to 20 % during
 listening and comes back at the end (`os::Duck`). On Windows: per-session volume (`ISimpleAudioVolume`)

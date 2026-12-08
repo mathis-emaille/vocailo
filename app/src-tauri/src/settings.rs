@@ -20,6 +20,8 @@ pub struct Settings {
     pub theme: String,
     /// fr, en, es, de. Empty: system language, resolved by the UI on first launch.
     pub language: String,
+    /// Language of the prompts sent to Claude. Empty: same as `language`.
+    pub ai_language: String,
 
     pub dictation_enabled: bool,
     /// Listens while held, pastes on release.
@@ -34,6 +36,8 @@ pub struct Settings {
     pub dictation_restore_clipboard: bool,
     /// Lower the PC volume while listening.
     pub dictation_duck: bool,
+    /// Empty: the recording mic. "default": the system default. Otherwise a device id.
+    pub dictation_mic: String,
     /// local, remote, deepgram, elevenlabs, openai.
     pub dictation_engine: String,
     /// Empty: same model as recordings.
@@ -78,6 +82,7 @@ impl Default for Settings {
             sounds: true,
             theme: "dark".into(),
             language: String::new(),
+            ai_language: String::new(),
             dictation_enabled: true,
             dictation_hold: "Ctrl+Shift+Space".into(),
             dictation_toggle: "Ctrl+Alt+Space".into(),
@@ -86,6 +91,7 @@ impl Default for Settings {
             dictation_retention_min: 3 * 24 * 60,
             dictation_restore_clipboard: true,
             dictation_duck: true,
+            dictation_mic: String::new(),
             dictation_engine: "local".into(),
             dictation_local_model: String::new(),
             local_model: "auto".into(),
@@ -110,6 +116,10 @@ impl Default for Settings {
 }
 
 impl Settings {
+    pub fn ai_lang(&self) -> crate::l10n::Lang {
+        crate::l10n::Lang::parse(if self.ai_language.trim().is_empty() { &self.language } else { &self.ai_language })
+    }
+
     /// Encrypted on disk.
     fn secrets_mut(&mut self) -> [&mut String; 4] {
         [&mut self.remote_token, &mut self.deepgram_key, &mut self.elevenlabs_key, &mut self.openai_key]

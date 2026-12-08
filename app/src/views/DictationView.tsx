@@ -2,7 +2,7 @@ import { KeyboardEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useS
 import { listen } from "@tauri-apps/api/event";
 import { AnimatePresence, motion } from "motion/react";
 import { Check, ClipboardCheck, VolumeX, Copy, Cpu, Layers, Hand, Keyboard, Loader2, Mic, MousePointerClick, RotateCcw, Search, SlidersHorizontal, Square, Timer, Trash2, TriangleAlert } from "lucide-react";
-import { api, availableEngines, DictationEntry, DictationEvent, EngineId, errMsg, fmtDuration, fmtSize, isCloud, Settings } from "../api";
+import { api, availableEngines, DictationEntry, DictationEvent, EngineId, errMsg, InputDevice, fmtDuration, fmtSize, isCloud, Settings } from "../api";
 import { EngineLogo } from "../components/Icons";
 import type { LocalEngine } from "../localEngine";
 import { Badge, cx, HERO, Input, PAGE, Panel, Toggle } from "../components/ui";
@@ -283,6 +283,10 @@ export default function DictationView({ settings, updateSettings, toast, local }
   const t = useT();
   const menu = useContextMenu();
   const [entries, setEntries] = useState<DictationEntry[] | null>(null);
+  const [devices, setDevices] = useState<InputDevice[]>([]);
+  useEffect(() => {
+    api.listInputDevices().then(setDevices).catch(() => setDevices([]));
+  }, []);
   const [query, setQuery] = useState("");
   const [copied, setCopied] = useState<string | null>(null);
   const [retrying, setRetrying] = useState<Set<string>>(new Set());
@@ -411,6 +415,20 @@ export default function DictationView({ settings, updateSettings, toast, local }
 
         <Panel delay={0.1} icon={<SlidersHorizontal size={18} />} tone="pink" title={t("dict.transcription")}>
           <div className="grid gap-4 pb-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <FieldBlock icon={<Mic size={13} />} label={t("dict.mic")} hint={t("dict.micHint")}>
+                <Select
+                  className="w-full"
+                  value={settings.dictation_mic === "default" || devices.some((d) => d.id === settings.dictation_mic) ? settings.dictation_mic : ""}
+                  options={[
+                    { value: "", label: t("dict.sameMic"), hint: devices.find((d) => (settings.mic_device_id ? d.id === settings.mic_device_id : d.is_default))?.name },
+                    { value: "default", label: t("dict.defaultMic"), hint: devices.find((d) => d.is_default)?.name },
+                    ...devices.map((d) => ({ value: d.id, label: d.name.replace(/\s*\(.*\)$/, ""), hint: d.name.match(/\((.*)\)$/)?.[1] })),
+                  ]}
+                  onChange={(v) => set("dictation_mic", v)}
+                />
+              </FieldBlock>
+            </div>
             <FieldBlock icon={<Cpu size={13} />} label={t("dict.engine")} hint={t("dict.engineHint")}>
               <Select
                 className="w-full"

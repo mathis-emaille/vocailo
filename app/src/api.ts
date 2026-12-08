@@ -44,6 +44,8 @@ export interface Settings {
   dictation_retention_min: number;
   dictation_restore_clipboard: boolean;
   dictation_duck: boolean;
+  /** Empty: the recording mic. "default": the system default. Otherwise a device id. */
+  dictation_mic: string;
   dictation_engine: string;
   dictation_local_model: string;
   local_model: string;
@@ -62,6 +64,8 @@ export interface Settings {
   autostart: boolean;
   /** Vocailo's MCP server declared in Claude Desktop. */
   claude_desktop_access: boolean;
+  /** Empty: same as `language`. */
+  ai_language: string;
   telemetry: boolean;
   install_id: string;
 }
@@ -344,6 +348,7 @@ export const api = {
   getSummary: (id: string) => invoke<string | null>("get_summary", { id }),
   summarize: (id: string) => invoke<void>("summarize_session", { id }),
   openClaudeChat: (id: string) => invoke<void>("open_claude_chat", { id }),
+  summarizeInDesktop: (id: string) => invoke<void>("summarize_in_desktop", { id }),
   waveform: (path: string, bins: number) => invoke<number[]>("waveform", { path, bins }),
   localStatus: () => invoke<LocalStatus>("local_status"),
   downloadModel: (id: string) => invoke<void>("download_model", { id }),

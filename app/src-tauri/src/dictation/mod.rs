@@ -326,7 +326,12 @@ fn start(app: &AppHandle, mode: Mode) -> Option<Active> {
     };
     let capture = {
         let (stop, error) = (stop.clone(), error.clone());
-        let spec = SourceSpec::Mic { device_id: s.mic_device_id.clone() };
+        let device_id = match s.dictation_mic.as_str() {
+            "" => s.mic_device_id.clone(),
+            "default" => None,
+            id => Some(id.to_string()),
+        };
+        let spec = SourceSpec::Mic { device_id };
         std::thread::spawn(move || {
             let ctx = CaptureCtx { started, stop: &stop, tx };
             if let Err(e) = audio::capture_loop(&spec, ctx, ready_tx) {
