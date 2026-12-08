@@ -7,12 +7,10 @@ import { Badge, Card, Toggle } from "./ui";
 
 type Toast = (t: string, kind?: "error" | "info") => void;
 
-/** Turns access from Claude Desktop on or off, then says to restart it. Off by default. */
 export async function setDesktopAccess(on: boolean, settings: Settings, updateSettings: (s: Settings) => Promise<boolean>, toast: Toast) {
   if (await updateSettings({ ...settings, claude_desktop_access: on })) toast(t(on ? "claude.accessOn" : "claude.accessOff"), "info");
 }
 
-/** Settings: Claude Desktop and Claude Code found on this computer, access from Claude Desktop. */
 export function ClaudeCard({ settings, updateSettings, toast }: { settings: Settings; updateSettings: (s: Settings) => Promise<boolean>; toast: Toast }) {
   useT();
   const [status, setStatus] = useState<ClaudeStatus | null>(null);

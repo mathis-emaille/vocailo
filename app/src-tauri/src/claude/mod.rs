@@ -1,13 +1,5 @@
-//! Claude integration, active only when Claude is installed on the computer.
-//!
-//! - `workspace`: the recordings folder doubles as a Claude workspace (`CLAUDE.md`, `meetings.md`).
-//! - `summarize`: `claude -p` (Claude Code CLI) writes `summary.md` next to `transcript.md`.
-//! - `open_chat`: a Claude Code session on the recordings folder, in Claude Desktop (deep link)
-//!   or else in a terminal (CLI), with a first message about the meeting.
-//! - `mcp`: Vocailo's MCP server (`vocailo --mcp`), for Claude Desktop chats.
-//! - `desktop`: declares that server in Claude Desktop's config, when the user turns access on.
-//!
-//! Everything goes through the user's own Claude login: Vocailo never sees a key.
+//! Claude integration, active only when Claude is installed. Everything goes through the
+//! user's own Claude login: Vocailo never sees a key.
 
 pub mod desktop;
 pub mod mcp;
@@ -27,18 +19,18 @@ const SUMMARY_MODEL: &str = "claude-sonnet-5-5";
 const SUMMARY_EFFORT: &str = "low";
 const SUMMARY_TIMEOUT: Duration = Duration::from_secs(600);
 
-/// Shape of a summary: shared by the CLI prompt, `CLAUDE.md` and the MCP server, so a summary
-/// written from Claude Desktop looks like one made by the button.
+/// Shared by the CLI prompt, `CLAUDE.md` and the MCP server, so a summary written from Claude
+/// Desktop looks like one made by the button.
 pub const SUMMARY_FORMAT: &str = "Markdown, in the language spoken in the meeting. \
 A short overview paragraph (3 to 5 sentences) with no heading above it, then level-2 headings \
 written in the meeting's language for: key points, decisions, action items (who, what, when if \
 stated), open questions. Leave out a section that would be empty. Use the speakers' names as they \
 appear. Bullets of one or two lines. Never add anything the transcript does not say.";
 
-/// Sessions being summarized: one run at a time per session.
+/// One summary run at a time per session.
 static RUNNING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
-/// What is installed: the Claude Code CLI (path) and Claude Desktop.
+/// `cli`: path of the Claude Code CLI.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Status {
     pub cli: Option<String>,
@@ -59,8 +51,8 @@ const NAMES: &[&str] = &["claude.exe", "claude.cmd"];
 #[cfg(not(windows))]
 const NAMES: &[&str] = &["claude"];
 
-/// Path of the Claude Code CLI: `PATH` first, then the folders its installers use (an app
-/// started from the desktop may not see a `PATH` changed after login).
+/// `PATH` first, then the installers' folders: an app started from the desktop may not see a
+/// `PATH` changed after login.
 pub fn find_cli() -> Option<PathBuf> {
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
     if let Some(h) = dirs::home_dir() {
@@ -110,7 +102,6 @@ fn no_transcript() -> String {
     tr!("Pas de transcription", "No transcript", "No hay transcripción", "Keine Transkription")
 }
 
-/// Saved summary of a session, if any.
 pub fn load_summary(dir: &Path) -> Option<String> {
     std::fs::read_to_string(dir.join(SUMMARY_MD)).ok().filter(|s| !s.trim().is_empty())
 }
@@ -119,7 +110,7 @@ pub fn save_summary(dir: &Path, text: &str) -> Result<(), String> {
     std::fs::write(dir.join(SUMMARY_MD), format!("{}\n", text.trim())).map_err(|e| e.to_string())
 }
 
-/// Marks a session as being summarized. `false` if it already is.
+/// `false` if the session is already being summarized.
 pub fn begin(id: &str) -> bool {
     RUNNING.lock().unwrap().get_or_insert_with(HashSet::new).insert(id.to_string())
 }
@@ -130,7 +121,7 @@ pub fn end(id: &str) {
     }
 }
 
-/// Writes `summary.md` with `claude -p` and returns it. Blocking: call it from a thread.
+/// Also writes `summary.md`. Blocking: call it from a thread.
 pub fn summarize(dir: &Path) -> Result<String, String> {
     let exe = find_cli().ok_or_else(not_found)?;
     let transcript = std::fs::read_to_string(dir.join(TRANSCRIPT_MD)).map_err(|_| no_transcript())?;
@@ -208,16 +199,14 @@ fn parse_result(out: &str) -> Result<String, String> {
     }
 }
 
-/// How `open_chat` reached Claude.
 pub enum Chat {
-    /// `claude://` link to open (Claude Desktop): the caller opens it.
+    /// `claude://` link for Claude Desktop: the caller opens it.
     Link(String),
-    /// Claude Code started in a terminal.
     Terminal,
 }
 
-/// Starts a Claude Code session on the recordings folder (`root`), its first message pointing
-/// at the meeting. Claude Desktop when installed (message pre-filled, not sent), else the CLI.
+/// Opens on the recordings folder (`root`), not the meeting. Claude Desktop when installed
+/// (message pre-filled, not sent), else the CLI in a terminal.
 pub fn open_chat(root: &Path, user: &str, dir: &Path, meta: &SessionMeta, status: &Status) -> Result<Chat, String> {
     if !dir.join(TRANSCRIPT_MD).exists() {
         return Err(no_transcript());
@@ -235,7 +224,7 @@ pub fn open_chat(root: &Path, user: &str, dir: &Path, meta: &SessionMeta, status
     Ok(Chat::Terminal)
 }
 
-/// First message of a discussion, in the interface language (it is the user's message).
+/// In the UI language: it is sent as the user's message.
 fn first_message(title: &str, folder: &str) -> String {
     tr!(
         "Parlons de la réunion « {title} » ({folder}/). Lis summary.md s'il existe et transcript.md, puis aide-moi à y réfléchir.",
@@ -254,7 +243,7 @@ fn plain(title: &str) -> String {
 #[cfg(windows)]
 fn spawn_terminal(exe: &Path, args: &[String], dir: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
-    // Its own console: the default terminal of the system (Windows Terminal or the console host).
+    // Own console, so the system's default terminal opens.
     const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
     Command::new(exe).args(args).current_dir(dir).creation_flags(CREATE_NEW_CONSOLE).spawn().map(|_| ()).map_err(|e| format!("claude: {e}"))
 }

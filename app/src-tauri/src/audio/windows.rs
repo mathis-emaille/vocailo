@@ -1,9 +1,5 @@
-//! Backend Windows : WASAPI.
-//!
-//! - Micro : client de capture partagé classique.
-//! - Son système : loopback du périphérique de sortie par défaut.
-//! - Application : « process loopback » (Windows 10 2004+), qui capture uniquement
-//!   le son d'un processus et de ses enfants (ex. Discord et ses sous-processus).
+//! WASAPI. Mic: shared capture client. System: loopback of the default output device.
+//! App: process loopback (Windows 10 2004+), which captures a process and its children only.
 
 use super::{friendly_name, AudioApp, CaptureCtx, Chunk, InputDevice, SourceSpec, SAMPLE_RATE};
 use std::collections::{HashMap, VecDeque};
@@ -23,7 +19,7 @@ struct ProcInfo {
     exe: String,
 }
 
-/// Instantané de tous les processus : pid -> (parent, exe en minuscules).
+/// Exe names are lowercased.
 fn process_snapshot() -> HashMap<u32, ProcInfo> {
     let mut map = HashMap::new();
     unsafe {
@@ -49,8 +45,7 @@ fn process_snapshot() -> HashMap<u32, ProcInfo> {
     map
 }
 
-/// Remonte l'arbre tant que le parent porte le même nom d'exécutable :
-/// on obtient le processus racine de l'application (ex. le Discord.exe principal).
+/// Walks up while the parent has the same exe name, to reach the app's main process.
 fn root_of(pid: u32, procs: &HashMap<u32, ProcInfo>) -> u32 {
     let mut cur = pid;
     for _ in 0..64 {
@@ -77,7 +72,7 @@ fn is_descendant_of(pid: u32, ancestor: u32, procs: &HashMap<u32, ProcInfo>) -> 
     false
 }
 
-/// Sessions audio de rendu : liste de (pid, actif).
+/// Render audio sessions as (pid, active).
 fn render_sessions() -> Result<Vec<(u32, bool)>, String> {
     let enumerator = DeviceEnumerator::new().map_err(|e| e.to_string())?;
     let collection = enumerator.get_device_collection(Direction::Render).map_err(|e| e.to_string())?;
@@ -95,7 +90,7 @@ fn render_sessions() -> Result<Vec<(u32, bool)>, String> {
             }
             let Ok(pid) = ctrl.get_process_id() else { continue };
             if pid == 0 {
-                continue; // sons système
+                continue; // system sounds
             }
             out.push((pid, state == SessionState::Active));
         }
@@ -109,7 +104,7 @@ pub fn list_apps() -> Result<Vec<AudioApp>, String> {
     let own = std::process::id();
     let mut apps: HashMap<String, AudioApp> = HashMap::new();
     for (pid, active) in render_sessions()? {
-        // Ignore nos propres processus (WebView2 de l'interface) et le moteur audio Windows.
+        // Skip our own processes (UI WebView2) and the Windows audio engine.
         if is_descendant_of(pid, own, &procs) {
             continue;
         }
@@ -130,10 +125,9 @@ pub fn list_apps() -> Result<Vec<AudioApp>, String> {
     Ok(v)
 }
 
-/// Trouve le pid racine à capturer pour un exécutable.
 fn resolve_root_pid(exe: &str) -> Option<u32> {
     let procs = process_snapshot();
-    // Priorité : racines des processus qui ont une session audio.
+    // Prefer roots of processes that have an audio session.
     if let Ok(sessions) = render_sessions() {
         let mut roots: Vec<(u32, bool)> = sessions
             .into_iter()
@@ -145,7 +139,6 @@ fn resolve_root_pid(exe: &str) -> Option<u32> {
             return Some(*pid);
         }
     }
-    // Sinon : n'importe quelle racine de cet exécutable.
     procs
         .iter()
         .filter(|(_, p)| p.exe == exe)
@@ -153,7 +146,6 @@ fn resolve_root_pid(exe: &str) -> Option<u32> {
         .next()
 }
 
-/// Chemin complet de l'exécutable d'une application en cours (pour son icône).
 pub fn exe_path(exe: &str) -> Option<std::path::PathBuf> {
     use windows::core::PWSTR;
     use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
@@ -186,8 +178,6 @@ pub fn list_input_devices() -> Result<Vec<InputDevice>, String> {
     Ok(out)
 }
 
-/// Crée un client audio (non initialisé) pour une source. `pid` : processus déjà résolu
-/// pour une application.
 fn make_client(spec: &SourceSpec, pid: Option<u32>) -> Result<AudioClient, String> {
     let e = |err: wasapi::WasapiError| err.to_string();
     match spec {
@@ -202,7 +192,7 @@ fn make_client(spec: &SourceSpec, pid: Option<u32>) -> Result<AudioClient, Strin
         SourceSpec::System => {
             let en = DeviceEnumerator::new().map_err(e)?;
             let dev = en.get_default_device(Direction::Render).map_err(e)?;
-            // Client de rendu initialisé en capture => loopback.
+            // A render client initialized for capture gives loopback.
             dev.get_iaudioclient().map_err(e)
         }
         SourceSpec::App { exe, name } => {
@@ -215,8 +205,7 @@ fn make_client(spec: &SourceSpec, pid: Option<u32>) -> Result<AudioClient, Strin
     }
 }
 
-/// Ouvre et initialise le client. On essaie d'abord un buffer de 200 ms (robuste aux
-/// ralentissements), puis la valeur par défaut du moteur audio.
+/// Tries a 200 ms buffer first (survives stalls), then the audio engine default.
 fn open_client(spec: &SourceSpec, pid: Option<u32>, fmt: &WaveFormat) -> Result<AudioClient, String> {
     let mut last_err = String::new();
     for buf in [2_000_000i64, 0] {
@@ -238,7 +227,7 @@ struct Stream {
 
 impl Stream {
     fn open(spec: &SourceSpec, pid: Option<u32>) -> Result<Self, String> {
-        // Float 32 bits stéréo 48 kHz ; WASAPI convertit au besoin (autoconvert).
+        // WASAPI converts to this format as needed (autoconvert).
         let fmt = WaveFormat::new(32, 32, SampleType::Float, SAMPLE_RATE as usize, 2, None);
         let client = open_client(spec, pid, &fmt)?;
         let event = client.set_get_eventhandle().map_err(|e| e.to_string())?;
@@ -254,19 +243,16 @@ impl Drop for Stream {
     }
 }
 
-/// Le processus `pid` existe toujours et porte bien ce nom d'exécutable.
 fn alive(pid: u32, exe: &str) -> bool {
     process_snapshot().get(&pid).is_some_and(|p| p.exe == exe)
 }
 
-/// Intervalle de surveillance du processus capturé.
 const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// Boucle de capture bloquante. Envoie `Ok(())` sur `ready` une fois le flux démarré.
+/// Sends `Ok(())` on `ready` once the stream has started.
 ///
-/// Pour une application, le process loopback est lié à un pid : si l'application est
-/// fermée puis relancée, l'ancien flux reste muet. On surveille donc le pid et on rouvre
-/// le flux sur la nouvelle instance dès qu'elle apparaît (silence entre les deux).
+/// Process loopback is bound to a pid: if the app restarts, the old stream stays silent.
+/// So the pid is watched and the stream reopened on the new instance (silence in between).
 pub fn capture_loop(
     spec: &SourceSpec,
     ctx: CaptureCtx,
@@ -300,7 +286,7 @@ pub fn capture_loop(
             if last_watch.elapsed() >= WATCH_EVERY {
                 last_watch = std::time::Instant::now();
                 if stream.is_some() && !pid.is_some_and(|p| alive(p, exe)) {
-                    stream = None; // application fermée : on attend son retour
+                    stream = None; // app closed: wait for it to come back
                     pid = None;
                 }
                 if stream.is_none() {
@@ -318,7 +304,7 @@ pub fn capture_loop(
             std::thread::sleep(std::time::Duration::from_millis(100));
             continue;
         };
-        // Timeout = pas de son (normal en loopback quand l'app est silencieuse).
+        // A timeout is normal in loopback when the app plays nothing.
         let _ = st.event.wait_for_event(100);
         let mut err = None;
         loop {
@@ -354,7 +340,7 @@ pub fn capture_loop(
         }
         if let Some(e) = err {
             if app_exe.is_some() {
-                // Flux d'application perdu : on retentera à la prochaine surveillance.
+                // App stream lost: retried at the next watch.
                 queue.clear();
                 stream = None;
                 pid = None;

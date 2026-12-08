@@ -1,5 +1,5 @@
-// Lance une commande dans l'environnement MSVC (vcvars64) avec le SDK Vulkan, requis pour
-// compiler les shaders Vulkan de whisper.cpp. Usage : node scripts/vsenv.mjs <commande...>
+// Runs a command in the MSVC env (vcvars64) with the Vulkan SDK, needed for whisper.cpp's Vulkan shaders.
+// Usage: node scripts/vsenv.mjs <command...>
 import { execSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 
@@ -13,7 +13,7 @@ export function vsenvCommand(cmd) {
     if (v) sdk = `C:\\VulkanSDK\\${v}`;
   }
   if (!sdk) throw new Error("SDK Vulkan introuvable : winget install KhronosGroup.VulkanSDK");
-  // CMake livré avec Visual Studio : celui du PATH peut ne pas connaître le générateur de cette version.
+  // Visual Studio's own CMake: the one on PATH may not know this VS generator.
   const cmake = process.env.CMAKE ?? `${vs}\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe`;
   const clang = process.env.LIBCLANG_PATH ?? `${process.env.LOCALAPPDATA}\\vocailo-build\\libclang\\clang\\native`;
   return `call "${vcvars}" >nul && set "LIBCLANG_PATH=${clang}" && set "CMAKE=${cmake}" && set "VULKAN_SDK=${sdk}" && set "PATH=${sdk}\\Bin;%PATH%" && ${cmd}`;

@@ -1,4 +1,4 @@
-//! Déclarations FFI vers le pont Objective-C (`bridge.m`), compilé uniquement sur macOS.
+//! FFI to the Objective-C bridge `bridge.m`.
 
 use std::ffi::{c_char, c_void};
 

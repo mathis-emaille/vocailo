@@ -1,6 +1,6 @@
 import { defineStrings } from "../define";
 
-// Vue Sessions et composants partagés (lecteur audio, menus, confirmation, liste déroulante).
+// Sessions view and shared components (audio player, menus, confirm, select).
 export const sessions = defineStrings(
   {
     "sessions.status.interrupted": "interrompue",

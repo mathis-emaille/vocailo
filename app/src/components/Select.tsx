@@ -10,11 +10,10 @@ export interface Option<T> {
   label: ReactNode;
   hint?: ReactNode;
   icon?: ReactNode;
-  /** Titre de section : affiché au-dessus de la première option d'un nouveau groupe. */
+  /** Section title, shown above the first option of a new group. */
   group?: string;
 }
 
-/** Liste déroulante au thème de l'application (remplace <select>). */
 export function Select<T extends string | number>({ value, options, onChange, disabled, title, placeholder, className }: {
   value: T;
   options: Option<T>[];

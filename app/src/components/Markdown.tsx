@@ -44,7 +44,6 @@ function parse(md: string): Block[] {
   return blocks;
 }
 
-/** Small Markdown renderer for Claude's summaries: headings, paragraphs, lists, emphasis. */
 export function Markdown({ text, className }: { text: string; className?: string }) {
   return (
     <div className={cx("space-y-3 text-[14.5px] leading-relaxed text-fg/90", className)}>

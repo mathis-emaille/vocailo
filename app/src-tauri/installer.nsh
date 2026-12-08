@@ -1,14 +1,11 @@
-; Hooks de l'installeur NSIS (bundle.windows.nsis.installerHooks).
-
-; Before the files go: removes Vocailo's MCP server from Claude Desktop's config (src/claude/desktop.rs).
-; Not during an update (the old version is uninstalled with /UPDATE): the entry stays valid.
+; Removes the MCP server from Claude Desktop's config, except during an update (old version uninstalled with /UPDATE).
 !macro NSIS_HOOK_PREUNINSTALL
   ${If} $UpdateMode <> 1
     nsExec::Exec '"$INSTDIR\${MAINBINARYNAME}.exe" --mcp-unregister'
   ${EndIf}
 !macroend
 
-; Désinstallation : retire le lancement au démarrage de Windows (voir src/autostart.rs).
+; Removes launch at startup (see src/autostart.rs).
 !macro NSIS_HOOK_POSTUNINSTALL
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Vocailo"
 !macroend

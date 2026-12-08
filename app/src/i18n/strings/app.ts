@@ -1,6 +1,6 @@
 import { defineStrings } from "../define";
 
-// Coquille (App.tsx), barre de titre, carte « Apparence » des réglages.
+// App shell (App.tsx), title bar, Appearance settings card.
 export const app = defineStrings(
   {
     "nav.record": "Enregistrer",

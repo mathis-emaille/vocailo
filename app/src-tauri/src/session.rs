@@ -1,37 +1,33 @@
-//! Métadonnées d'une session d'enregistrement et structure de son dossier :
+//! Session folder layout:
 //!
 //! ```text
 //! 2026-11-27_20-46-54/
-//!   transcript.md        transcription finale
-//!   mix.mp3              mélange de toutes les pistes
-//!   discord/discord.mp3  un dossier par source
+//!   transcript.md
+//!   mix.mp3              all tracks mixed
+//!   discord/discord.mp3  one folder per source
 //!   micro/micro.mp3
-//!   .vocailo/            fichiers internes : session.json, transcript.json, caches
+//!   .vocailo/            internal: session.json, transcript.json, caches
 //! ```
 //!
-//! Les anciennes sessions (tout à la racine) restent lisibles : `session.json` et
-//! `transcript.json` sont cherchés à la racine en repli, puis déplacés à la prochaine écriture.
+//! Old sessions keep everything at the root: internal files are looked up there as a fallback
+//! and moved into `.vocailo/` on the next write.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 pub const META_FILE: &str = "session.json";
-/// Dossier des fichiers internes de l'app, dans chaque session.
 pub const SYS_DIR: &str = ".vocailo";
 
-/// Dossier interne d'une session (créé s'il manque).
 pub fn sys_dir(dir: &Path) -> Result<PathBuf, String> {
     let d = dir.join(SYS_DIR);
     std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
     Ok(d)
 }
 
-/// Fichier interne existant : `.vocailo/<name>`, sinon `<name>` à la racine (anciennes sessions).
 pub fn find_sys_file(dir: &Path, name: &str) -> Option<PathBuf> {
     [dir.join(SYS_DIR).join(name), dir.join(name)].into_iter().find(|p| p.exists())
 }
 
-/// Écrit un fichier interne dans `.vocailo/` et supprime son ancienne copie à la racine.
 pub fn write_sys_file(dir: &Path, name: &str, data: &[u8]) -> Result<(), String> {
     let sys = sys_dir(dir)?;
     let tmp = sys.join(format!("{name}.tmp"));
@@ -45,8 +41,7 @@ fn is_session(dir: &Path) -> bool {
     find_sys_file(dir, META_FILE).is_some()
 }
 
-/// Nom de dossier sûr pour une source : minuscules, ASCII, tirets, 24 caractères max.
-/// `None` si le libellé ne donne rien d'utilisable (vide, nom réservé Windows...).
+/// `None` if nothing usable is left (empty, Windows reserved name...).
 pub fn slug(label: &str) -> Option<String> {
     let mut out = String::new();
     for c in label.chars().flat_map(char::to_lowercase) {
@@ -75,7 +70,6 @@ pub fn slug(label: &str) -> Option<String> {
     (!out.is_empty() && !reserved).then_some(out)
 }
 
-/// Noms de dossier uniques pour une liste de libellés (`source1`, `source2`... en repli).
 pub fn source_dirs<'a>(labels: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     let mut used: Vec<String> = Vec::new();
     for (i, label) in labels.into_iter().enumerate() {
@@ -94,9 +88,8 @@ pub fn source_dirs<'a>(labels: impl IntoIterator<Item = &'a str>) -> Vec<String>
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
-    /// En cours d'enregistrement (ou interrompue par un crash si aucune capture n'est active).
+    /// Also left by a crash when no capture is active.
     Recording,
-    /// Encodage MP3 en cours.
     Finalizing,
     Ready,
     Failed,
@@ -108,7 +101,7 @@ pub struct TrackMeta {
     /// mic | app | system
     pub kind: String,
     pub label: String,
-    /// Exécutable d'une piste d'application (icône dans l'interface).
+    /// App tracks only, for the UI icon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exe: Option<String>,
     pub wav: String,
@@ -139,10 +132,10 @@ pub struct SessionMeta {
     pub transcript: Option<TranscriptInfo>,
     #[serde(default)]
     pub error: Option<String>,
-    /// Chemin absolu du dossier (calculé au chargement, non stocké).
+    /// Absolute, set on load.
     #[serde(skip_deserializing, default)]
     pub dir: String,
-    /// Session interrompue (crash) à récupérer : calculé, non stocké.
+    /// Interrupted by a crash, to recover.
     #[serde(skip_deserializing, default)]
     pub interrupted: bool,
 }
@@ -156,7 +149,7 @@ impl SessionMeta {
         Ok(m)
     }
 
-    /// Écriture atomique (fichier temporaire puis renommage) pour survivre à un crash.
+    /// Atomic, to survive a crash.
     pub fn save(&self, dir: &Path) -> Result<(), String> {
         let json = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
         write_sys_file(dir, META_FILE, json.as_bytes())
@@ -180,7 +173,7 @@ pub fn list(root: &Path) -> Vec<SessionMeta> {
 }
 
 pub fn dir_of(root: &Path, id: &str) -> Result<PathBuf, String> {
-    // L'id est un nom de dossier : on refuse tout ce qui pourrait sortir du dossier racine.
+    // The id is a folder name: reject anything that could escape the root.
     if id.is_empty() || id.contains(['/', '\\']) || id.contains("..") {
         return Err(tr!("Identifiant de session invalide", "Invalid session ID", "Identificador de sesión no válido", "Ungültige Sitzungs-ID"));
     }

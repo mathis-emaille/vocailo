@@ -1,6 +1,6 @@
 import { defineStrings } from "../define";
 
-// Vue « Enregistrer » (RecordView) et mini-fenêtre flottante (PipView).
+// Record view (RecordView) and floating mini window (PipView).
 export const record = defineStrings(
   {
     "record.start": "Démarrer (Entrée)",

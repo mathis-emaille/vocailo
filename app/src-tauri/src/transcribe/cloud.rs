@@ -1,5 +1,4 @@
-//! Moteurs cloud (payants, clé API de l'utilisateur). Tous gèrent nativement
-//! la détection de langue et le mélange français/anglais.
+//! Cloud engines (user's API key). All detect the language and handle mixed languages natively.
 
 use super::pricing::{self, Cost, OpenAIUsage};
 use super::{check_status, http, read_file, Engine, RawSeg};
@@ -11,8 +10,6 @@ fn file_part(bytes: Vec<u8>, file: &Path) -> reqwest::multipart::Part {
     let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
     reqwest::multipart::Part::bytes(bytes).file_name(name).mime_str("audio/mpeg").unwrap()
 }
-
-// ---------------------------------------------------------------- Deepgram
 
 #[derive(Deserialize)]
 struct DgResp {
@@ -80,8 +77,6 @@ pub async fn deepgram(s: &Settings, file: &Path, diarize: bool, audio_seconds: f
     Ok((segs, cost))
 }
 
-// ---------------------------------------------------------------- ElevenLabs
-
 #[derive(Deserialize)]
 struct ElResp {
     #[serde(default)]
@@ -113,7 +108,7 @@ pub async fn elevenlabs(s: &Settings, file: &Path, diarize: bool, speakers: supe
         .text("tag_audio_events", "false")
         .text("timestamps_granularity", "word")
         .part("file", file_part(read_file(file).await?, file));
-    // Pour ElevenLabs, `num_speakers` est un maximum.
+    // ElevenLabs treats `num_speakers` as a maximum.
     if let (true, Some(n)) = (diarize, speakers.at_most()) {
         form = form.text("num_speakers", n.to_string());
     }
@@ -126,8 +121,7 @@ pub async fn elevenlabs(s: &Settings, file: &Path, diarize: bool, speakers: supe
         .map_err(|e| e.to_string())?;
     let r: ElResp = check_status(resp).await?.json().await.map_err(|e| e.to_string())?;
 
-    // Regroupe les mots en segments : changement de locuteur, pause > 1,5 s,
-    // ou fin de phrase après 30 s.
+    // Words become segments on speaker change, pause > 1.5 s, or sentence end after 30 s.
     let mut out: Vec<RawSeg> = Vec::new();
     let mut cur: Option<RawSeg> = None;
     for w in r.words {
@@ -166,11 +160,9 @@ pub async fn elevenlabs(s: &Settings, file: &Path, diarize: bool, speakers: supe
         }
     }
     out.extend(cur);
-    // ElevenLabs facture à la durée d'audio envoyée.
+    // ElevenLabs bills the duration of audio sent.
     Ok((out, pricing::by_duration(Engine::ElevenLabs, s, audio_seconds)))
 }
-
-// ---------------------------------------------------------------- OpenAI
 
 #[derive(Deserialize)]
 struct OaResp {
@@ -190,7 +182,7 @@ struct OaSeg {
     speaker: Option<String>,
 }
 
-/// Un appel à l'API de transcription OpenAI, avec nouvelles tentatives sur 429 / 5xx.
+/// Retries on 429 and 5xx.
 async fn openai_request(
     s: &Settings,
     model: &str,
@@ -225,7 +217,7 @@ async fn openai_request(
     }
 }
 
-/// Morceaux envoyés en parallèle (modèles sans horodatage).
+/// Chunks sent in parallel (models without timestamps).
 const PARALLEL: usize = 4;
 
 pub async fn openai(
@@ -240,7 +232,7 @@ pub async fn openai(
     }
     let model = if s.openai_model.trim().is_empty() { "gpt-4o-transcribe-diarize" } else { s.openai_model.trim() }.to_string();
 
-    // Modèle de diarisation : un seul appel, la réponse contient segments + locuteurs + horodatages.
+    // Diarize model: one call returns segments, speakers and timestamps.
     if model.contains("diarize") {
         let bytes = read_file(file).await?;
         if bytes.len() > 25 * 1024 * 1024 {
@@ -257,8 +249,8 @@ pub async fn openai(
         return Ok((segs, cost));
     }
 
-    // Autres modèles (gpt-transcribe...) : texte seul, sans horodatage. On découpe la piste en
-    // tours de parole et on transcrit chaque morceau pour conserver la chronologie.
+    // Other models return text only, no timestamps: split the track into speech turns and
+    // transcribe each chunk to keep the timeline.
     progress(0.0, &tr!("découpage aux silences", "splitting at silences", "dividiendo en los silencios", "Aufteilen an Pausen"));
     let path = file.to_path_buf();
     let chunks = tokio::task::spawn_blocking(move || super::chunks::make_chunks(&path))
@@ -290,8 +282,6 @@ pub async fn openai(
     Ok((segs, cost))
 }
 
-// ---------------------------------------------------------------- liste des modèles
-
 #[derive(Deserialize)]
 struct OaModels {
     data: Vec<OaModel>,
@@ -314,8 +304,6 @@ struct DgModel {
     batch: Option<bool>,
 }
 
-/// Modèles de transcription disponibles pour le compte (fichiers, pas temps réel).
-/// Vérifie la clé API auprès du fournisseur.
 pub async fn verify_key(engine: Engine, s: &Settings) -> Result<String, String> {
     if engine == Engine::ElevenLabs {
         let key = s.elevenlabs_key.trim();
@@ -362,7 +350,7 @@ pub async fn list_models(engine: Engine, s: &Settings) -> Result<Vec<String>, St
                 .filter(|a| a.starts_with("nova"))
                 .collect()
         }
-        // Pas d'endpoint de liste pour la transcription chez ElevenLabs.
+        // ElevenLabs has no model list endpoint for transcription.
         Engine::ElevenLabs => vec!["scribe_v2".into(), "scribe_v1".into()],
         _ => vec![],
     };

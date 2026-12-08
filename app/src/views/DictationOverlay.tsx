@@ -13,23 +13,20 @@ const EASE = [0.22, 1, 0.36, 1] as const;
 
 type Phase = DictationEvent["phase"];
 
-/** Réglages lus à chaque dictée : thème, langue et sons suivent l'app sans redémarrage. */
+/** Read on each dictation so theme, language and sounds follow the app without a restart. */
 async function syncSettings() {
   try {
     const s = await api.getSettings();
-    // Pas d'effet de fenêtre ici (pas d'acrylique) : seul l'attribut compte pour les couleurs.
+    // No window effect here (no acrylic): only the attribute matters for colors.
     if (isTheme(s.theme)) document.documentElement.dataset.theme = s.theme;
     if (isLang(s.language)) setLang(s.language);
     setSoundsEnabled(s.sounds);
   } catch {
-    // Réglages illisibles : on garde l'apparence par défaut.
+    // Unreadable settings: keep the default look.
   }
 }
 
-/**
- * Pilule flottante de la dictée, seule chose dessinée dans la fenêtre `dictation` (transparente,
- * sans focus, traversée par les clics). L'état vient de l'événement `dictation` du backend.
- */
+/** The `dictation` window is transparent, unfocusable and click-through; state comes from the `dictation` event. */
 export default function DictationOverlay() {
   const t = useT();
   const [phase, setPhase] = useState<Phase>("hidden");
@@ -55,7 +52,7 @@ export default function DictationOverlay() {
       }
       if (e.phase === "listening") {
         if (e.mode === "") {
-          // Mise à jour de niveau : échelle perceptive, la voix normale remplit la moitié.
+          // Level update. Perceptual scale: normal speech fills half.
           const v = Math.min(1, Math.sqrt(e.level) * 1.6);
           setLevels((l) => [...l.slice(1), v]);
           setElapsed(e.elapsed);
@@ -76,7 +73,6 @@ export default function DictationOverlay() {
   }, []);
 
   const listening = phase === "starting" || phase === "listening";
-  // Après coup : une simple pastille ronde (coche, micro barré, croix), sans texte.
   const compact = phase === "done" || phase === "empty" || phase === "cancelled";
   const peak = Math.max(...levels.slice(-4));
 
@@ -128,7 +124,6 @@ export default function DictationOverlay() {
   );
 }
 
-/** Point rouge d'enregistrement, qui grossit avec la voix. */
 function RecDot({ peak, active }: { peak: number; active: boolean }) {
   return (
     <span className="relative grid h-3 w-3 shrink-0 place-items-center">
@@ -138,7 +133,6 @@ function RecDot({ peak, active }: { peak: number; active: boolean }) {
   );
 }
 
-/** Forme d'onde défilante : les barres récentes à droite, symétriques autour du centre. */
 function Wave({ levels, active }: { levels: number[]; active: boolean }) {
   return (
     <div className="flex h-5 items-center gap-[2px]">

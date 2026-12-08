@@ -1,24 +1,21 @@
-//! Mesures de performance du moteur local : temps de chargement des modèles, temps de
-//! transcription par étape (modèle déjà chargé), résultats de benchmark.
-//! Stockées dans `stats.json` (dossier de données de l'app), à côté de `models/`.
+//! Local engine performance, stored in `stats.json` next to `models/`.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-/// Historique gardé par type d'entrée : au-delà, les plus anciennes sont oubliées.
+/// History kept per entry type; older entries are dropped.
 const MAX_RUNS: usize = 300;
 const MAX_LOADS: usize = 100;
 
-/// Temps passé dans chaque étape d'une transcription, hors chargement du modèle.
+/// Excludes model loading.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
 pub struct Stages {
-    /// Décodage MP3 vers PCM 16 kHz (0 pour la dictée, déjà en mémoire).
+    /// MP3 to 16 kHz PCM (0 for dictation, already in memory).
     pub decode_ms: u64,
-    /// Diarisation ou détection de parole.
+    /// Diarization or speech detection.
     pub regions_ms: u64,
-    /// Inférence Whisper.
     pub whisper_ms: u64,
 }
 
@@ -33,17 +30,16 @@ impl Stages {
     }
 }
 
-/// Mesure d'une transcription locale, renvoyée par `native::transcribe*`.
 #[derive(Debug, Clone, Default)]
 pub struct Timing {
     pub model: &'static str,
     pub gpu: bool,
     pub audio_s: f64,
-    /// Parole retenue (régions envoyées à Whisper).
+    /// Speech sent to Whisper.
     pub speech_s: f64,
     pub words: u32,
     pub stages: Stages,
-    /// Chargement du modèle fait pendant cette transcription (démarrage à froid).
+    /// Set when the model was loaded during this transcription (cold start).
     pub load_ms: Option<u64>,
 }
 
@@ -64,7 +60,7 @@ pub struct Run {
     pub speech_s: f64,
     pub words: u32,
     pub stages: Stages,
-    /// Dictée : temps entre la fin de l'écoute et le texte prêt (attente et chargement compris).
+    /// Dictation: end of listening to text ready, including waiting and loading.
     #[serde(default)]
     pub latency_ms: Option<u64>,
 }
@@ -82,19 +78,17 @@ pub struct Bench {
     pub at: String,
     pub model: String,
     pub gpu: bool,
-    /// Clé de l'audio : `sample` (extrait livré), `session:<id>` ou `dictation:<id>`.
+    /// `sample` (bundled clip), `session:<id>` or `dictation:<id>`.
     pub source: String,
-    /// Nom lisible de la source (titre de session, début de la dictée).
     #[serde(default)]
     pub source_label: String,
     pub load_ms: u64,
-    /// Passe de chauffe faite avant la mesure (premier passage du modèle).
     #[serde(default)]
     pub warmup_ms: u64,
     pub audio_s: f64,
     pub words: u32,
     pub stages: Stages,
-    /// Texte produit, pour juger la qualité d'un modèle à l'autre.
+    /// Kept to compare quality across models.
     pub text: String,
 }
 
@@ -104,7 +98,7 @@ struct Store {
     runs: Vec<Run>,
     #[serde(default)]
     loads: Vec<Load>,
-    /// Dernier benchmark par (modèle, GPU, source).
+    /// Latest benchmark per (model, GPU, source).
     #[serde(default)]
     benches: Vec<Bench>,
 }
@@ -120,7 +114,7 @@ fn with<T>(f: impl FnOnce(&mut Store) -> T, save: bool) -> T {
     let mut g = STORE.lock().unwrap();
     let st = g.get_or_insert_with(|| {
         let mut st: Store = std::fs::read_to_string(path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-        // Anciennes clés : premier extrait (11 s, remplacé) et sessions repérées par leur titre.
+        // Drop obsolete entries: the old 11 s sample and sessions keyed by title.
         st.benches.retain(|b| (b.source == "sample" && b.audio_s > 20.0) || b.source.contains(':'));
         st
     });
@@ -183,19 +177,18 @@ pub fn clear() {
     with(|s| *s = Store::default(), true);
 }
 
-/// Moyennes sur un ensemble de transcriptions.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct Agg {
     pub runs: u32,
     pub audio_s: f64,
     pub words: u32,
-    /// Somme des temps par étape.
+    /// Sum over runs.
     pub stages: Stages,
-    /// Secondes d'audio traitées par seconde de calcul (x temps réel).
+    /// Audio seconds per compute second (x real time).
     pub speed: f64,
-    /// Mots produits par seconde de calcul.
+    /// Per compute second.
     pub words_per_s: f64,
-    /// Dictée : latence moyenne fin de parole vers texte prêt.
+    /// Dictation: mean latency.
     pub latency_ms: Option<u64>,
 }
 
@@ -227,14 +220,14 @@ pub struct ModelStats {
     pub model: String,
     pub gpu: bool,
     pub loads: u32,
-    /// Temps moyen de chargement (ms).
+    /// Mean.
     pub load_ms: Option<u64>,
     pub session: Option<Agg>,
     pub dictation: Option<Agg>,
     pub benches: Vec<Bench>,
 }
 
-/// Statistiques par (modèle, GPU), triées par modèle.
+/// Per (model, GPU), sorted by model.
 pub fn summary() -> Vec<ModelStats> {
     with(
         |s| {
@@ -262,8 +255,7 @@ pub fn summary() -> Vec<ModelStats> {
     )
 }
 
-/// Nombre de mots d'un texte (séparés par des espaces). Langues sans espaces : un mot par
-/// caractère CJK, pour garder une mesure comparable.
+/// Counts each CJK character as a word, to stay comparable for languages without spaces.
 pub fn count_words(text: &str) -> u32 {
     text.split_whitespace()
         .map(|w| {

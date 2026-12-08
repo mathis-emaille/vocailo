@@ -1,13 +1,9 @@
-//! Enregistrement multi-pistes.
+//! Each source has two threads: WASAPI capture sending timestamped chunks, and a writer (WAV mono
+//! 16-bit 48 kHz) that flushes the header every second, so a crash loses at most ~1 s.
 //!
-//! Chaque source a deux threads :
-//! - capture (WASAPI) → envoie des blocs horodatés,
-//! - écriture → WAV mono 16 bits 48 kHz, en-tête mis à jour chaque seconde
-//!   (en cas de crash, on perd au plus ~1 s ; l'en-tête est de toute façon réparé à la récupération).
-//!
-//! Alignement : le loopback ne livre rien quand l'application est silencieuse. L'écrivain compare
-//! l'heure d'arrivée de chaque bloc au nombre d'échantillons déjà écrits et comble les trous avec du
-//! silence, ce qui garde toutes les pistes synchronisées sur l'horloge de l'enregistrement.
+//! Loopback delivers nothing while the app is silent: the writer compares each chunk's arrival time
+//! with the samples already written and fills gaps with silence, keeping every track in sync with
+//! the recording clock.
 
 use crate::audio::{self, CaptureCtx, Chunk, SourceSpec, SAMPLE_RATE};
 use crate::session::{SessionMeta, Status, TrackMeta};
@@ -87,7 +83,7 @@ fn writer_thread(
     for chunk in rx {
         let n = chunk.samples.len() as u64;
         let expected_start = ((chunk.at * sr as f64) as u64).saturating_sub(n);
-        // Trou de plus de 100 ms => silence (app muette, démarrage tardif du flux...).
+        // Gap over 100 ms: pad with silence (muted app, late stream start...).
         if expected_start > written + sr / 10 {
             let gap = expected_start - written;
             pad(&mut w, gap)?;
@@ -99,14 +95,14 @@ fn writer_thread(
             w.write_sample((s.clamp(-1.0, 1.0) * 32767.0) as i16).map_err(|e| e.to_string())?;
         }
         written += n;
-        // Les flottants positifs ont un ordre binaire monotone : fetch_max fonctionne.
+        // Positive floats sort like their bits, so fetch_max works.
         level.fetch_max(peak.min(1.0).to_bits(), Ordering::Relaxed);
         if last_flush.elapsed() >= Duration::from_secs(1) {
             w.flush().map_err(|e| e.to_string())?;
             last_flush = Instant::now();
         }
     }
-    // Complète jusqu'à la fin de l'enregistrement pour que toutes les pistes aient la même durée.
+    // Pad to the end of the recording so all tracks have the same length.
     let end = (f64::from_bits(end_at.load(Ordering::SeqCst)) * sr as f64) as u64;
     if end > written {
         pad(&mut w, end - written)?;
@@ -142,7 +138,7 @@ impl ActiveRecording {
         for (idx, (spec, folder)) in sources.into_iter().zip(folders).enumerate() {
             let tid = format!("{}{}", spec.kind(), idx + 1);
             let label = labels[idx].clone();
-            // Chemins relatifs au dossier de session, avec `/` (valide aussi sous Windows).
+            // Relative to the session folder, with `/` (also valid on Windows).
             let wav = format!("{folder}/{folder}.wav");
             std::fs::create_dir_all(dir.join(&folder)).map_err(|e| tr!("Impossible de créer le dossier : {e}", "Could not create the folder: {e}", "No se pudo crear la carpeta: {e}", "Ordner konnte nicht erstellt werden: {e}"))?;
             let level = Arc::new(AtomicU32::new(0));
@@ -241,8 +237,7 @@ impl ActiveRecording {
         }
     }
 
-    /// Arrête toutes les captures et ferme proprement les WAV. Renvoie les métadonnées
-    /// (statut `Finalizing`), prêtes pour l'encodage MP3.
+    /// Returns metadata with status `Finalizing`, ready for MP3 encoding.
     pub fn stop(mut self) -> SessionMeta {
         let elapsed = self.started.elapsed().as_secs_f64();
         self.end_at.store(elapsed.to_bits(), Ordering::SeqCst);

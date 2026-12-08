@@ -1,6 +1,6 @@
 import { defineStrings } from "../define";
 
-// Réglages, moteurs de transcription (local et externes), mises à jour.
+// Settings, transcription engines (local and external), updates.
 export const engines = defineStrings(
   {
     "engines.local": "Sur ce PC",

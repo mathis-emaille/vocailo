@@ -8,7 +8,6 @@ import { useContextMenu } from "./ContextMenu";
 import { isMac, isTheme, THEMES, type Theme } from "../theme";
 import { useT } from "../i18n";
 
-/** Barre de titre personnalisée (Windows : boutons à droite ; macOS : feux à gauche, titre centré). */
 const THEME_ICON: Record<Theme, typeof Moon> = { dark: Moon, light: Sun, "blur-dark": MoonStar, "blur-light": SunDim };
 
 export default function TitleBar({ status, theme, onTheme, onPip, onClose }: {

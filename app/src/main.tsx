@@ -10,7 +10,7 @@ import DictationOverlay from "./views/DictationOverlay";
 
 const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
 
-// Fenêtre `dictation` : seulement la pilule flottante, sur fond transparent.
+// The `dictation` window only shows the floating pill on a transparent background.
 if (location.hash === "#dictation") {
   document.documentElement.classList.add("overlay");
   document.getElementById("splash")?.remove();

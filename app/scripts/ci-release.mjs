@@ -1,8 +1,8 @@
-// Compile et signe la version Windows de package.json (lancé par la CI sur un tag vX.Y.Z).
-// Produit l'installeur GPU (auto-update), sa signature et l'installeur hors ligne.
-// Avec --stage-only (CI multi-OS) : écrit platform-windows-x86_64.json sans publier la release.
-// Sans --stage-only (secours local) : écrit latest.json et publie directement via gh release create.
-// Prérequis : TAURI_SIGNING_PRIVATE_KEY(_PASSWORD), gh connecté (GH_TOKEN en CI).
+// Builds and signs the Windows version (run by the CI on a vX.Y.Z tag): GPU installer
+// (auto-update), its signature and the offline installer.
+// --stage-only (multi-OS CI): writes platform-windows-x86_64.json without publishing.
+// Without it (local fallback): writes latest.json and publishes with gh release create.
+// Requires TAURI_SIGNING_PRIVATE_KEY(_PASSWORD) and a logged-in gh (GH_TOKEN in CI).
 import { execFileSync, execSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,7 +14,7 @@ const stageOnly = process.argv.includes("--stage-only");
 const version = JSON.parse(readFileSync("package.json", "utf8")).version;
 const tag = `v${version}`;
 if (!process.env.TAURI_SIGNING_PRIVATE_KEY) throw new Error("TAURI_SIGNING_PRIVATE_KEY manquante");
-// Un secret lu depuis un fichier garde son saut de ligne final : il fausserait le mot de passe.
+// A secret read from a file keeps its trailing newline, which would break the password.
 process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD = (process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ?? "").trim();
 const sh = (c) => execSync(c, { stdio: "inherit", shell: "cmd.exe" });
 const notes = execFileSync("git", ["tag", "-l", "--format=%(contents)", tag], { encoding: "utf8" }).trim() || `Vocailo ${version}`;
@@ -23,7 +23,7 @@ const build = (extra = "") => sh(vsenvCommand(`npm run tauri build -- --features
 prepareVulkanLoader();
 build();
 
-// Les fichiers publiés sont copiés dans release-out/ : l'installeur hors ligne sort sous le même nom.
+// Copy to release-out/: the offline build overwrites the installer under the same name.
 const target = JSON.parse(execSync("cargo metadata --format-version 1 --no-deps", { cwd: "src-tauri" })).target_directory;
 const dir = join(target, "release", "bundle", "nsis");
 const out = join(target, "release-out");
@@ -39,7 +39,7 @@ const platformEntry = {
 };
 writeFileSync(join(out, "platform-windows-x86_64.json"), JSON.stringify(platformEntry, null, 2));
 
-// Installeur hors ligne : même app, modèle Turbo et diarisation inclus. Hors auto-update.
+// Offline installer: same app with the bundled models, not covered by auto-update.
 await prepareOfflineModel();
 build("--config src-tauri/tauri.offline.conf.json");
 const offExe = `Vocailo_${version}_x64-offline-setup.exe`;

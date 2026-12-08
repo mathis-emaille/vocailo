@@ -1,9 +1,6 @@
-//! Transcription d'une session : chaque piste est transcrite séparément, avec diarisation.
-//! - piste micro : une seule voix = l'utilisateur ; plusieurs voix (réunion en présentiel) =
-//!   des intervenants, aucune n'est l'utilisateur ;
-//! - pistes d'applis / système : « Intervenant 1 », « Intervenant 2 »...
-//! Le nombre de voix imposé est un total pour toute la session.
-//! Les segments sont ensuite fusionnés chronologiquement et rendus en Markdown.
+//! Each track is transcribed and diarized separately, then segments are merged by time.
+//! Mic track: a single voice is the user; several voices (in-person meeting) are all speakers.
+//! The requested speaker count is a total for the whole session.
 
 pub(crate) mod chunks;
 mod cloud;
@@ -21,7 +18,7 @@ use std::path::Path;
 pub const TRANSCRIPT_JSON: &str = "transcript.json";
 pub const TRANSCRIPT_MD: &str = "transcript.md";
 
-/// Segment brut renvoyé par un moteur, relatif au début de la piste.
+/// Times are relative to the track start.
 #[derive(Debug, Clone, Deserialize)]
 pub struct RawSeg {
     pub start: f64,
@@ -56,22 +53,21 @@ pub struct Transcript {
     pub created_at: String,
     pub speakers: Vec<Speaker>,
     pub segments: Vec<Segment>,
-    /// Coût réel (API cloud), calculé d'après l'usage renvoyé par le fournisseur.
+    /// Cloud only, computed from the usage the provider reports.
     #[serde(default)]
     pub cost: Option<pricing::Cost>,
-    /// Mesures de cette transcription (absentes des transcriptions antérieures).
+    /// Missing in transcripts made by older versions.
     #[serde(default)]
     pub stats: Option<RunStats>,
 }
 
-/// Temps d'une transcription de session, toutes pistes confondues.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct RunStats {
-    /// Durée totale, attente du fournisseur ou chargement du modèle compris.
+    /// Includes provider wait and model loading.
     pub elapsed_ms: u64,
-    /// Audio traité (somme des pistes).
+    /// Sum over all tracks.
     pub audio_s: f64,
-    /// Moteur local seulement.
+    /// Local engine only.
     #[serde(default)]
     pub gpu: Option<bool>,
     #[serde(default)]
@@ -82,7 +78,7 @@ pub struct RunStats {
     pub words: u32,
 }
 
-/// Nombre de voix indiqué à un moteur pour une piste.
+/// Speaker count hint given to an engine for one track.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Count {
     Auto,
@@ -104,8 +100,8 @@ impl Count {
         }
     }
 
-    /// Consigne par piste pour un moteur qui diarise chaque piste seule : un total de `total`
-    /// voix sur `tracks` pistes laisse au plus `total - (tracks - 1)` voix à chacune.
+    /// For engines that diarize each track alone: `total` voices over `tracks` tracks leaves
+    /// at most `total - (tracks - 1)` voices per track.
     fn per_track(total: Option<u32>, tracks: usize) -> Self {
         match total {
             None => Count::Auto,
@@ -146,7 +142,6 @@ impl Engine {
     }
 }
 
-/// Transcrit un fichier audio avec le moteur choisi.
 async fn transcribe_file(
     engine: Engine,
     s: &Settings,
@@ -154,13 +149,13 @@ async fn transcribe_file(
     diarize: bool,
     speakers: Count,
     audio_seconds: f64,
-    // Moteur local : diarisation déjà lancée en fond pour cette piste.
+    // Local engine: diarization already running in the background for this track.
     pre: Option<native::Prefetch>,
     progress: &(dyn Fn(f32, &str) + Send + Sync),
 ) -> Result<(Vec<RawSeg>, Option<pricing::Cost>, Option<native::stats::Timing>), String> {
     let none = |(r, c)| (r, c, None);
     match engine {
-        // Calcul lourd et bloquant : on libère le thread async le temps du traitement.
+        // Heavy blocking work: block_in_place keeps it off the async worker.
         Engine::Local => {
             let diar = match pre {
                 Some(p) => native::Diar::Pre(p),
@@ -183,7 +178,6 @@ async fn transcribe_file(
     }
 }
 
-/// Transcrit une dictée (MP3 mono, une seule voix) avec un moteur externe.
 pub async fn transcribe_dictation(engine: Engine, s: &Settings, file: &Path, seconds: f64) -> Result<Vec<RawSeg>, String> {
     transcribe_file(engine, s, file, false, Count::Auto, seconds, None, &|_, _| {}).await.map(|(r, _, _)| r)
 }
@@ -201,18 +195,18 @@ pub async fn check_engine(engine: Engine, s: &Settings) -> Result<String, String
     match engine {
         Engine::Local => native::status(s),
         Engine::Remote => server::health(&s.remote_url, &s.remote_token).await,
-        // Appel réel au fournisseur : une clé invalide est refusée ici, pas à la transcription.
+        // Real provider call, so an invalid key fails here rather than at transcription.
         Engine::Deepgram | Engine::ElevenLabs | Engine::OpenAI => cloud::verify_key(engine, s).await,
     }
 }
 
-/// Transcrit toutes les pistes d'une session et écrit transcript.json + transcript.md.
+/// Also writes transcript.json and transcript.md.
 pub async fn transcribe_session(
     engine: Engine,
     s: &Settings,
     dir: &Path,
     meta: &mut SessionMeta,
-    // Nombre total de voix de la session (toutes pistes), None = détection automatique.
+    // Total over all tracks, None = auto.
     num_speakers: Option<u32>,
     progress: &(dyn Fn(f32, &str) + Send + Sync),
 ) -> Result<Transcript, String> {
@@ -227,8 +221,8 @@ pub async fn transcribe_session(
     let n = tracks.len() as f32;
     let started = std::time::Instant::now();
     let mut run = RunStats::default();
-    // Moteur local : téléchargement à la demande des modèles de diarisation (au premier usage),
-    // puis diarisation de toutes les pistes en fond, pendant la transcription des premières.
+    // Local engine: download diarization models on first use, then diarize all tracks in the
+    // background while the first ones are transcribed.
     let mut pre: HashMap<String, native::Prefetch> = HashMap::new();
     if engine == Engine::Local && native::status(s).is_ok() {
         if !native::models::diarization_installed() {
@@ -256,8 +250,7 @@ pub async fn transcribe_session(
             }
         }
     }
-    // Moteurs qui diarisent chaque piste seule : le total devient un maximum par piste.
-    // Le moteur local sans préchargement (modèles absents) ne diarise pas : la consigne n'a pas d'effet.
+    // Ignored by the local engine without prefetch (models missing): it does not diarize then.
     let per_track = Count::per_track(num_speakers, tracks.len());
 
     for (i, t) in tracks.iter().enumerate() {
@@ -286,8 +279,7 @@ pub async fn transcribe_session(
         }
         run.words += raw.iter().map(|r| native::stats::count_words(&r.text)).sum::<u32>();
 
-        // Micro avec une seule voix : l'utilisateur. Plusieurs voix (réunion en présentiel) :
-        // rien ne dit laquelle est l'utilisateur, toutes sont des intervenants (renommables).
+        // Several voices on the mic: nothing tells which one is the user, so all are speakers.
         let me = is_mic && voices(&raw) <= 1;
         for r in raw {
             let text = r.text.trim().to_string();
@@ -307,8 +299,8 @@ pub async fn transcribe_session(
                     .or_insert_with(|| {
                         let n = speakers.iter().filter(|sp| !sp.id.ends_with("_me")).count() + 1;
                         let id = format!("{}_s{n}", t.id);
-                        // Sans diarisation, toute la piste = un « locuteur » nommé d'après l'appli
-                        // (ex. « Discord ») : exact pour un appel à deux, groupé sinon.
+                        // Without diarization the whole track is one speaker named after the app:
+                        // right for a two-person call, merged otherwise.
                         let name = if r.speaker.is_none() { t.label.clone() } else { tr!("Intervenant {n}", "Speaker {n}", "Hablante {n}", "Sprecher {n}") };
                         speakers.push(Speaker { id: id.clone(), name, track: t.id.clone() });
                         id
@@ -336,7 +328,6 @@ pub async fn transcribe_session(
     Ok(tr)
 }
 
-/// Nombre de voix distinctes qui disent quelque chose sur une piste.
 fn voices(raw: &[RawSeg]) -> usize {
     raw.iter().filter(|r| !r.text.trim().is_empty()).filter_map(|r| r.speaker.as_deref()).collect::<std::collections::HashSet<_>>().len()
 }
@@ -394,7 +385,6 @@ mod tests {
         let seg = |sp: Option<&str>, text: &str| RawSeg { start: 0.0, end: 1.0, speaker: sp.map(Into::into), text: text.into(), lang: None };
         assert_eq!(voices(&[seg(Some("a"), "x"), seg(Some("a"), "y")]), 1);
         assert_eq!(voices(&[seg(Some("a"), "x"), seg(Some("b"), "y")]), 2);
-        // Une voix sans texte ne compte pas, une piste non diarisée non plus.
         assert_eq!(voices(&[seg(Some("a"), "x"), seg(Some("b"), " ")]), 1);
         assert_eq!(voices(&[seg(None, "x")]), 0);
     }

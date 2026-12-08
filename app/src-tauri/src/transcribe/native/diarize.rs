@@ -1,11 +1,9 @@
-//! Diarisation d'une piste en Rust sur ONNX Runtime :
-//! - segmentation pyannote 3.0 par lots de fenêtres de 10 s (pas de 2 s, décodage powerset) ;
-//! - banc de filtres Kaldi (80 bandes mel) avec CMN sur les seules trames actives (évite la
-//!   dérive due aux silences numériques exacts des applis VoIP comme Discord ou Teams) ;
-//! - empreintes vocales 3D-Speaker CAM++ ;
-//! - regroupement hiérarchique par centroïdes (style pyannote 3.1 : rattachement des petits
-//!   groupes, gestion du nombre exact de locuteurs imposé) ;
-//! - affectation contrainte par fenêtre et reconstruction par superposition avec lissage temporel.
+//! Single-track diarization on ONNX Runtime, following pyannote 3.1:
+//! - pyannote 3.0 segmentation over 10 s windows with a 2 s step (powerset decoding);
+//! - Kaldi fbank (80 mel bands) with CMN over active frames only, so exact digital silence from
+//!   VoIP apps (Discord, Teams) does not skew the mean;
+//! - 3D-Speaker CAM++ embeddings, centroid AHC (small clusters reattached, forced speaker count);
+//! - constrained per-window assignment, overlap-add reconstruction with temporal smoothing.
 
 use super::{hardware, models, vad};
 use kodama::{linkage, Method, Step};
@@ -37,11 +35,11 @@ const MIN_CLUSTER_SIZE: usize = 12;
 const SMOOTH_EPSILON: f32 = 0.1;
 const MIN_TURN_S: f64 = 0.15;
 const MERGE_GAP_S: f64 = 0.3;
-/// En détection automatique, une voix qui parle moins longtemps au total n'est pas une personne
-/// (bruit, souffle, écho). Vu sur un micro de 31 s de parole : 3 voix dont deux de 2 s.
+/// In auto detection, a voice speaking less than this in total is noise, breath or echo.
+/// Seen on a mic with 31 s of speech: 3 voices, two of them 2 s long.
 const MIN_VOICE_S: f64 = 4.0;
 
-/// Table powerset pyannote 3.0 (7 classes vers 3 locuteurs locaux).
+/// pyannote 3.0 powerset: 7 classes to 3 local speakers.
 const POWERSET: [[f32; 3]; 7] = [
     [0.0, 0.0, 0.0],
     [1.0, 0.0, 0.0],
@@ -52,7 +50,7 @@ const POWERSET: [[f32; 3]; 7] = [
     [0.0, 1.0, 1.0],
 ];
 
-/// Tour de parole : début, fin (s), voix.
+/// Times in seconds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Turn {
     pub start: f64,
@@ -60,8 +58,7 @@ pub struct Turn {
     pub speaker: String,
 }
 
-/// Diarisation complète d'une piste audio mono 16 kHz.
-/// `cancel` interrompt entre deux lots/fenêtres ; `progress` reçoit l'avancement de 0 à 1.
+/// `audio` is mono 16 kHz. `cancel` is checked between batches/windows; `progress` goes 0 to 1.
 pub fn turns(audio: &[f32], speakers: Option<u32>, cancel: &AtomicBool, progress: &(dyn Fn(f32) + Sync)) -> Result<Vec<Turn>, String> {
     let out = match analyze(audio, cancel, progress)? {
         Some(a) => a.turns(speakers.map(|n| n as usize)),
@@ -71,8 +68,8 @@ pub fn turns(audio: &[f32], speakers: Option<u32>, cancel: &AtomicBool, progress
     Ok(out)
 }
 
-/// Piste analysée (segmentation et empreintes), voix pas encore regroupées. Une session
-/// analyse toutes ses pistes avant de répartir entre elles un nombre total de voix.
+/// Segmentation and embeddings, voices not yet clustered: a session analyzes all its tracks
+/// before splitting a total voice count between them.
 pub struct Analysis {
     segs: Array3<f32>,
     embs: Array3<f32>,
@@ -80,10 +77,9 @@ pub struct Analysis {
     dendro: Dendro,
 }
 
-/// Regroupement hiérarchique des empreintes, calculé une fois par piste : la détection
-/// automatique, la répartition d'un total et le regroupement final le partagent.
+/// Computed once per track and shared by auto detection, total splitting and final clustering.
 struct Dendro {
-    /// Empreintes normalisées L2.
+    /// L2-normalized embeddings.
     norm: Array2<f32>,
     steps: Vec<Step<f32>>,
 }
@@ -100,8 +96,7 @@ fn dendrogram(train: &Array2<f32>) -> Dendro {
     Dendro { norm, steps }
 }
 
-/// Segmentation et empreintes d'une piste. `None` : rien d'exploitable (audio vide ou trop court).
-/// `progress` va de 0 à 0,95.
+/// `None`: audio empty or too short. `progress` goes from 0 to 0.95.
 pub fn analyze(audio: &[f32], cancel: &AtomicBool, progress: &(dyn Fn(f32) + Sync)) -> Result<Option<Analysis>, String> {
     if audio.len() < 400 {
         return Ok(None);
@@ -131,7 +126,7 @@ pub fn analyze(audio: &[f32], cancel: &AtomicBool, progress: &(dyn Fn(f32) + Syn
 }
 
 impl Analysis {
-    /// Tours de parole, nombre de voix imposé ou détecté (`None`).
+    /// `None` detects the voice count.
     pub fn turns(&self, speakers: Option<usize>) -> Vec<Turn> {
         match speakers {
             Some(n) => self.cluster(Some(n.max(1))),
@@ -144,8 +139,8 @@ impl Analysis {
         reconstruct_turns(&self.segs, &self.embs, &centroids)
     }
 
-    /// Détection automatique, sans voix trop brèves (`MIN_VOICE_S`) : tant qu'il y en a, on
-    /// regroupe avec autant de voix en moins. Le nombre de voix baisse à chaque tour.
+    /// While some voices are shorter than `MIN_VOICE_S`, recluster with that many fewer voices.
+    /// The count strictly decreases, so this terminates.
     fn auto_turns(&self) -> Vec<Turn> {
         let mut turns = self.cluster(None);
         loop {
@@ -162,22 +157,20 @@ impl Analysis {
         }
     }
 
-    /// Nombre de voix détecté sans consigne.
     fn auto_count(&self) -> usize {
         speaking_time(&self.auto_turns()).len()
     }
 
-    /// Distances des fusions successives du dendrogramme (n - 1 valeurs pour n empreintes).
+    /// Successive merge distances (n - 1 values for n embeddings).
     fn heights(&self) -> Vec<f32> {
         self.dendro.steps.iter().map(|s| s.dissimilarity).collect()
     }
 }
 
-/// Répartit un nombre total de voix entre les pistes d'une session (micro et applications).
-/// Une voix ne passe pas d'une piste à l'autre : chaque piste garde son propre regroupement.
-/// Part de la détection automatique de chaque piste, puis fusionne les deux voix les plus
-/// proches (toutes pistes confondues) tant qu'il y en a trop, ou sépare le groupe le plus
-/// hétérogène tant qu'il en manque. Une piste avec de la parole garde au moins une voix.
+/// Voices never cross tracks: each track keeps its own clustering. Starts from each track's auto
+/// count, then merges the closest two voices (across all tracks) while there are too many, or
+/// splits the most heterogeneous cluster while there are too few. A track with speech keeps at
+/// least one voice.
 pub fn split_total(tracks: &[Option<&Analysis>], total: usize) -> Vec<usize> {
     let info: Vec<(usize, usize, Vec<f32>)> = tracks
         .iter()
@@ -189,12 +182,12 @@ pub fn split_total(tracks: &[Option<&Analysis>], total: usize) -> Vec<usize> {
     distribute(&info, total)
 }
 
-/// Cœur de `split_total` : (empreintes, voix détectées, distances des fusions) par piste.
+/// Per track: (embedding count, auto voice count, merge distances).
 fn distribute(tracks: &[(usize, usize, Vec<f32>)], total: usize) -> Vec<usize> {
     let mut k: Vec<usize> = tracks.iter().map(|&(n, auto, _)| if n == 0 { 0 } else { auto.clamp(1, n) }).collect();
-    // Coût de passer de k à k - 1 voix : distance de la fusion suivante (indice n - k).
+    // Cost of going from k to k - 1 voices: distance of the next merge (index n - k).
     let merge_cost = |i: usize, k: usize| tracks[i].2.get(tracks[i].0 - k).copied().unwrap_or(f32::INFINITY);
-    // Gain de passer de k à k + 1 voix : distance de la dernière fusion faite (indice n - k - 1).
+    // Gain of going from k to k + 1 voices: distance of the last merge done (index n - k - 1).
     let split_gain = |i: usize, k: usize| tracks[i].2.get(tracks[i].0 - k - 1).copied().unwrap_or(f32::NEG_INFINITY);
     while k.iter().sum::<usize>() > total {
         let Some(i) = (0..k.len()).filter(|&i| k[i] > 1).min_by(|&a, &b| merge_cost(a, k[a]).total_cmp(&merge_cost(b, k[b]))) else {
@@ -211,7 +204,6 @@ fn distribute(tracks: &[(usize, usize, Vec<f32>)], total: usize) -> Vec<usize> {
     k
 }
 
-/// Temps de parole total par voix.
 fn speaking_time(turns: &[Turn]) -> HashMap<&str, f64> {
     let mut time = HashMap::new();
     for t in turns {
@@ -220,8 +212,8 @@ fn speaking_time(turns: &[Turn]) -> HashMap<&str, f64> {
     time
 }
 
-/// Voix qui parle à l'instant `t` : le tour le plus court qui le contient (une brève
-/// intervention l'emporte sur le long tour qu'elle coupe), sinon le tour le plus proche.
+/// The shortest turn containing `t` wins (a brief interjection beats the long turn it
+/// interrupts), else the nearest turn.
 pub fn speaker_at(turns: &[Turn], t: f64) -> Option<String> {
     let inside = turns.iter().filter(|r| r.start <= t && t <= r.end).min_by(|a, b| (a.end - a.start).total_cmp(&(b.end - b.start)));
     let near = || turns.iter().min_by(|a, b| gap(a, t).total_cmp(&gap(b, t)));
@@ -231,8 +223,6 @@ pub fn speaker_at(turns: &[Turn], t: f64) -> Option<String> {
 fn gap(r: &Turn, t: f64) -> f64 {
     (r.start - t).max(t - r.end).max(0.0)
 }
-
-// ------------------------------------------------------------------ ONNX Runtime
 
 fn load_session(path: &Path, threads: usize) -> Result<Session, String> {
     let env = vad::ort_env()?;
@@ -307,8 +297,6 @@ fn run_segmentation(sess: &mut Session, audio: &[f32], cancel: &AtomicBool, prog
     Ok(seg_out.unwrap_or_else(|| Array3::zeros((0, 0, 3))))
 }
 
-// ------------------------------------------------------------------ banc de filtres Kaldi + empreintes
-
 struct Fbank {
     fft: Arc<dyn Fft<f64>>,
     hamming: Vec<f64>,
@@ -355,7 +343,7 @@ impl Fbank {
         Self { fft, hamming, mel_bins }
     }
 
-    /// Log-mel Kaldi brut `[T, 80]` sans soustraction de moyenne.
+    /// `[T, 80]`, without mean subtraction.
     fn compute_raw(&self, audio: &[f32]) -> Array2<f32> {
         if audio.len() < 400 {
             return Array2::zeros((0, 80));
@@ -392,8 +380,7 @@ impl Fbank {
         out
     }
 
-    /// Soustrait la moyenne par bande mel (CMN). Appliqué uniquement sur les trames de parole
-    /// actives pour rester insensible aux silences numériques exacts des applis VoIP.
+    /// CMN. Call it on active frames only, to ignore exact digital silence from VoIP apps.
     fn subtract_mean(mut feat: Array2<f32>) -> Array2<f32> {
         let t = feat.nrows();
         if t == 0 {
@@ -431,7 +418,7 @@ fn run_embeddings(sess: &mut Session, audio: &[f32], segs: &Array3<f32>, cancel:
             let single: Vec<bool> = segs.slice(s![c, .., ..]).rows().into_iter().map(|r| (r.iter().sum::<f32>() - 1.0).abs() < 1e-6).collect();
 
             for s_idx in 0..n_local {
-                // Trames propres (un seul locuteur actif) d'abord ; repli sur toutes les trames actives si trop court.
+                // Single-speaker frames first; fall back to all active frames if too few.
                 let mut idx: Vec<usize> = (0..n_fb)
                     .filter(|&fb_i| {
                         let sf = (fb_i * n_seg_frames) / n_fb;
@@ -472,8 +459,6 @@ fn run_embeddings(sess: &mut Session, audio: &[f32], segs: &Array3<f32>, cancel:
     }
     Ok(embs.unwrap_or_else(|| Array3::from_elem((n_chunks, n_local, 0), f32::NAN)))
 }
-
-// ------------------------------------------------------------------ regroupement AHC (pyannote 3.1)
 
 fn l2_normalize_rows(m: &ArrayView2<f32>) -> Array2<f32> {
     let mut out = m.to_owned();
@@ -529,7 +514,7 @@ fn uf_labels(n: usize, parent: &mut [usize]) -> Vec<usize> {
         .collect()
 }
 
-/// Découpe du dendrogramme par distance maximale de sous-arbre (équivalent `scipy.cluster.hierarchy.fcluster`).
+/// Cut by maximum subtree distance, like `scipy.cluster.hierarchy.fcluster`.
 fn fcluster_distance(n: usize, steps: &[Step<f32>], threshold: f32) -> Vec<usize> {
     let total = n + steps.len();
     let mut max_d = vec![0.0f32; total];
@@ -548,7 +533,7 @@ fn fcluster_distance(n: usize, steps: &[Step<f32>], threshold: f32) -> Vec<usize
     uf_labels(n, &mut parent)
 }
 
-/// Découpe du dendrogramme à l'étape `iter_idx` (fusions 0..=iter_idx).
+/// Cut after merges 0..=iter_idx.
 fn fcluster_iteration(n: usize, steps: &[Step<f32>], iter_idx: usize) -> Vec<usize> {
     let total = n + steps.len();
     let mut parent: Vec<usize> = (0..total).collect();
@@ -581,7 +566,7 @@ fn collect_training(segs: &Array3<f32>, embs: &Array3<f32>, min_clean_s: f64) ->
             }
         }
     }
-    // Repli si l'audio est très court et qu'aucun tour n'atteint `min_clean_s`.
+    // Fallback for very short audio where no turn reaches `min_clean_s`.
     if rows.is_empty() {
         for c in 0..n_chunks {
             for s_idx in 0..n_local {
@@ -699,9 +684,7 @@ fn cluster_embeddings(train: &Array2<f32>, dendro: &Dendro, threshold: f32, min_
     centroids
 }
 
-// ------------------------------------------------------------------ affectation et reconstruction
-
-/// Affectation optimale sans doublon pour une fenêtre (au plus 3 locuteurs locaux).
+/// Optimal assignment without duplicate clusters, for at most 3 local speakers.
 fn constrained_assign(scores: &Array2<f32>, active: &[usize]) -> Vec<(usize, usize)> {
     let k = scores.ncols();
     if active.is_empty() || k == 0 {
@@ -820,8 +803,8 @@ fn reconstruct_turns(segs: &Array3<f32>, embs: &Array3<f32>, centroids: &Array2<
         }
     }
 
-    // Diarisation exclusive (une voix dominante par trame) avec lissage temporel :
-    // correspond au rattachement mot à mot de Whisper dans `native::group`.
+    // Exclusive diarization (one voice per frame) with smoothing, matching the per-word
+    // assignment in `native::group`.
     let mut winner_track: Vec<Option<usize>> = vec![None; total_frames];
     let mut prev: Option<usize> = None;
     for f in 0..total_frames {
@@ -876,9 +859,9 @@ mod tests {
         let t = |s, e, k: &str| Turn { start: s, end: e, speaker: k.into() };
         let turns = vec![t(0.0, 20.0, "a"), t(5.0, 6.0, "b"), t(25.0, 30.0, "b")];
         assert_eq!(speaker_at(&turns, 2.0).as_deref(), Some("a"));
-        // Brève intervention au milieu d'un long tour.
+        // Brief interjection inside a long turn.
         assert_eq!(speaker_at(&turns, 5.5).as_deref(), Some("b"));
-        // Dans un silence : le tour le plus proche.
+        // In a silence: nearest turn.
         assert_eq!(speaker_at(&turns, 21.0).as_deref(), Some("a"));
         assert_eq!(speaker_at(&turns, 24.0).as_deref(), Some("b"));
         assert_eq!(speaker_at(&[], 1.0), None);
@@ -886,7 +869,7 @@ mod tests {
 
     #[test]
     fn active_only_cmn_is_invariant_to_digital_silence() {
-        // Même signal sinusoïdal seul (2 s) vs entouré de 8 s de silence numérique exact.
+        // Same 2 s signal alone vs surrounded by 8 s of exact digital silence.
         let speech: Vec<f32> = (0..32_000).map(|i| 0.2 * (i as f32 * 0.17).sin() + 0.1 * (i as f32 * 0.43).cos()).collect();
         let mut padded = vec![0.0f32; WINDOW_SAMPLES];
         padded[16_000..48_000].copy_from_slice(&speech);
@@ -894,7 +877,7 @@ mod tests {
         let fb = fbank();
         let a = Fbank::subtract_mean(fb.compute_raw(&speech));
         let full = fb.compute_raw(&padded);
-        // Trames internes au bloc de parole (loin des bords de fenêtre 400 échantillons).
+        // Inner frames, away from the 400-sample window edges.
         let b = Fbank::subtract_mean(full.slice(s![105..295, ..]).to_owned());
         let a_inner = Fbank::subtract_mean(a.slice(s![5..195, ..]).to_owned());
         let max_diff = a_inner.iter().zip(b.iter()).map(|(x, y)| (x - y).abs()).fold(0.0f32, f32::max);
@@ -903,7 +886,7 @@ mod tests {
 
     #[test]
     fn ahc_separates_two_voices_and_reassigns_outliers() {
-        // 20 empreintes autour de (1, 0, 0), 20 autour de (0, 1, 0), 2 isolées proches du premier.
+        // 20 embeddings near (1, 0, 0), 20 near (0, 1, 0), 2 outliers closer to the first.
         let mut data = Array2::<f32>::zeros((42, 3));
         for i in 0..20 {
             data[[i, 0]] = 1.0;
@@ -927,16 +910,15 @@ mod tests {
 
     #[test]
     fn total_is_split_between_tracks() {
-        // Micro : 2 voix détectées, la fusion suivante est proche (0,3). Appli : 2 voix bien
-        // séparées (fusion suivante à 1,2).
+        // Mic: 2 voices, next merge is close (0.3). App: 2 well separated voices (next merge 1.2).
         let mic = (10, 2, vec![0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.2, 0.3]);
         let app = (10, 2, vec![0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.5, 1.2]);
         assert_eq!(distribute(&[mic.clone(), app.clone()], 4), vec![2, 2]);
-        // 3 au total : les deux voix les plus proches (micro) fusionnent.
+        // Total 3: the closest two voices (mic) merge.
         assert_eq!(distribute(&[mic.clone(), app.clone()], 3), vec![1, 2]);
-        // Jamais moins d'une voix par piste parlée, aucune pour une piste muette.
+        // At least one voice per track with speech, none for a silent track.
         assert_eq!(distribute(&[mic.clone(), app.clone(), (0, 0, vec![])], 1), vec![1, 1, 0]);
-        // 5 au total : le groupe le plus hétérogène (appli, 0,5) se sépare.
+        // Total 5: the most heterogeneous cluster (app, 0.5) splits.
         assert_eq!(distribute(&[mic, app], 5), vec![2, 3]);
     }
 

@@ -1,6 +1,6 @@
 import { defineStrings } from "../define";
 
-// Dictée : vue Dictée (raccourcis, historique) et overlay flottant.
+// Dictation view (shortcuts, history) and floating overlay.
 export const dictation = defineStrings(
   {
     "nav.dictation": "Dictée",

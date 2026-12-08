@@ -1,7 +1,7 @@
-// Prépare une version : met le numéro partout, commite, crée le tag annoté et pousse.
-// Le push du tag déclenche la CI (.github/workflows/release.yml), approuvée ici, qui compile, signe et publie.
-// Usage (depuis app/) : npm run release -- 0.2.0 [--notes "Texte" | --notes-file notes.md]
-// Depuis WSL, préférer --notes-file : cmd.exe coupe --notes au premier espace.
+// Bumps the version everywhere, commits, tags and pushes. The tag push triggers the CI
+// (.github/workflows/release.yml), approved here, which builds, signs and publishes.
+// Usage (from app/): npm run release -- 0.2.0 [--notes "Text" | --notes-file notes.md]
+// From WSL, prefer --notes-file: cmd.exe cuts --notes at the first space.
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { approveRelease } from "./approve-release.mjs";
@@ -45,8 +45,7 @@ writeFileSync(lock, readFileSync(lock, "utf8").replace(/(name = "vocailo"\r?\nve
 
 const files = ["package.json", "src-tauri/tauri.conf.json", cargo, lock];
 if (out("status", "--porcelain", "--", ...files)) git("commit", "-s", "-m", `Chore: release v${version}`, "--", ...files);
-// Les notes de version voyagent dans le message du tag annoté : la CI les relit.
+// Release notes travel in the annotated tag message: the CI reads them back.
 git("tag", "-a", `v${version}`, "-m", notes);
 git("push", "origin", "main", `v${version}`);
-// L'environnement "release" exige l'approbation d'un reviewer : on la donne avec le compte gh courant.
 console.log(`\nv${version} poussée, build en cours : ${await approveRelease(`v${version}`)}`);

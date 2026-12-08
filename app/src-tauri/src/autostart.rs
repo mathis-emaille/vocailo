@@ -1,13 +1,5 @@
-//! Lancement au démarrage de la session :
-//! - Windows : valeur `Vocailo` sous `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
-//! - macOS : LaunchAgent `~/Library/LaunchAgents/com.vocailo.app.plist`.
-//! L'exécutable est lancé avec `--autostart` : l'app démarre alors réduite.
-//! Synchronisé au lancement et à chaque enregistrement des réglages. Jamais en build de dev.
-
-/// Argument passé par Windows au lancement automatique.
 pub const ARG: &str = "--autostart";
 
-/// L'app a été lancée par Windows à l'ouverture de session.
 pub fn launched_at_login() -> bool {
     std::env::args().any(|a| a == ARG)
 }
@@ -32,14 +24,14 @@ mod imp {
     pub fn set(enabled: bool) -> Result<(), String> {
         unsafe {
             if !enabled {
-                // Valeur absente : rien à faire.
+                // Fails if the value is already absent: nothing to do.
                 let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, KEY, NAME);
                 return Ok(());
             }
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
             let cmd = format!("\"{}\" {}", exe.display(), super::ARG);
             let data = HSTRING::from(cmd);
-            let bytes = (data.len() + 1) * 2; // UTF-16 avec le zéro final
+            let bytes = (data.len() + 1) * 2; // UTF-16 with the trailing NUL
             RegSetKeyValueW(HKEY_CURRENT_USER, KEY, NAME, REG_SZ.0, Some(data.as_ptr().cast()), bytes as u32)
                 .ok()
                 .map_err(|e| e.to_string())

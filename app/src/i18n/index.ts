@@ -1,6 +1,5 @@
-// Traduction de l'interface. Le français est la langue source : chaque fichier de `strings/`
-// définit ses textes en français, puis en anglais, espagnol et allemand avec exactement les
-// mêmes clés (vérifié par TypeScript).
+// French is the source language: each `strings/` file defines French texts, then the other
+// languages with exactly the same keys (checked by TypeScript).
 
 import { useSyncExternalStore } from "react";
 import type { Lang } from "./define";
@@ -23,7 +22,7 @@ export const LANGS: { id: Lang; label: string }[] = [
 
 const INTL: Record<Lang, string> = { fr: "fr-FR", en: "en-US", es: "es-ES", de: "de-DE" };
 
-// Ajouter ici chaque nouveau groupe de `strings/`.
+// Register each new `strings/` group here.
 const groups = [app, record, sessions, engines, dictation, stats, claude] as const;
 
 type Merge<G> = G extends readonly [infer H, ...infer R] ? (H extends Record<Lang, infer D> ? D : never) & Merge<R> : unknown;
@@ -33,7 +32,6 @@ const dicts = Object.fromEntries(
   (["fr", "en", "es", "de"] as Lang[]).map((l) => [l, Object.assign({}, ...groups.map((g) => g[l]))]),
 ) as Record<Lang, Record<Key, string>>;
 
-/** Langue du système si elle est prise en charge, sinon l'anglais. */
 export function systemLang(): Lang {
   for (const l of navigator.languages ?? [navigator.language]) {
     const code = l.slice(0, 2).toLowerCase();
@@ -55,13 +53,11 @@ export function setLang(l: Lang) {
 }
 
 export const getLang = () => current;
-/** Locale `Intl` de la langue courante (dates, nombres). */
 export const locale = () => INTL[current];
 
 /**
- * Texte traduit. `{nom}` est remplacé par `vars.nom`.
- * Pluriel : si `vars.n` est défini et que la clé `<clé>_one` existe, elle est utilisée pour n = 1
- * (et n = 0 en français).
+ * `{name}` is replaced by `vars.name`. Plural: when `vars.n` is set and `<key>_one` exists,
+ * it is used for n = 1 (and n = 0 in French).
  */
 export function t(key: Key, vars?: Record<string, string | number>): string {
   const d = dicts[current];
@@ -75,7 +71,7 @@ export function t(key: Key, vars?: Record<string, string | number>): string {
   return s;
 }
 
-/** Abonne le composant aux changements de langue et renvoie `t`. */
+/** Subscribes the component to language changes, so call it even when `t` is imported. */
 export function useT() {
   useSyncExternalStore(
     (f) => {

@@ -13,16 +13,13 @@ type Open = (e: { clientX: number; clientY: number; preventDefault: () => void; 
 
 const Ctx = createContext<Open>(() => {});
 
-/** Ouvre un menu contextuel : `onContextMenu={(e) => menu(e, [...])}`. */
+/** Usage: `onContextMenu={(e) => menu(e, [...])}`. */
 export const useContextMenu = () => useContext(Ctx);
 
 const editable = (el: EventTarget | null): el is HTMLInputElement | HTMLTextAreaElement =>
   el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !["checkbox", "radio", "range", "button"].includes(el.type));
 
-/**
- * Remplace le menu du navigateur dans toute l'application : rien par défaut, un menu
- * d'édition dans les champs de texte et sur une sélection, ou celui fourni par un élément.
- */
+/** Replaces the webview menu app-wide: none by default, an edit menu on text fields and selections. */
 export function ContextMenuProvider({ children }: { children: ReactNode }) {
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
 
@@ -34,7 +31,7 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onMenu = (e: MouseEvent) => {
-      if (e.defaultPrevented) return; // déjà géré par un composant
+      if (e.defaultPrevented) return; // handled by a component
       e.preventDefault();
       const t = e.target;
       const sel = window.getSelection()?.toString() ?? "";
@@ -91,7 +88,6 @@ function Menu({ x, y, items, onClose }: { x: number; y: number; items: MenuItem[
   const [pos, setPos] = useState({ left: x, top: y, origin: "top left" });
   const [active, setActive] = useState(-1);
 
-  // Reste dans la fenêtre : s'ouvre vers la gauche ou le haut si besoin.
   useLayoutEffect(() => {
     const r = ref.current!.getBoundingClientRect();
     const flipX = x + r.width > window.innerWidth - 6;

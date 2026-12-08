@@ -1,6 +1,4 @@
-//! Petit ping d'usage, activé par défaut, désactivable (réglage `telemetry`).
-//! Envoie seulement `app`, `id` (aléatoire, généré à l'installation), `version` et `lang`.
-//! Un ping 20 s après le lancement, puis toutes les 12 h. Les erreurs sont ignorées.
+//! Usage ping: sends only `app`, the random install id, `version` and `lang`. Errors are ignored.
 
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
@@ -10,7 +8,7 @@ use tauri::{AppHandle, Manager};
 const URL: &str = "https://youtube-music-desktop-telemetry.mathis-emaille.workers.dev/ping";
 const APP: &str = "vocailo";
 
-/// UUID v4 tiré de `RandomState` (aléatoire du système), sans dépendance.
+/// UUID v4 from `RandomState` (OS randomness), to avoid a dependency.
 pub fn new_install_id() -> String {
     let mut b = [0u8; 16];
     for chunk in b.chunks_mut(8) {

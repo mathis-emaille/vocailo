@@ -19,7 +19,6 @@ import type { LocalEngine } from "../localEngine";
 import type { Jobs } from "../App";
 import { locale, t, useT } from "../i18n";
 
-/** Moteurs qui acceptent un nombre de locuteurs imposé. */
 const SPEAKER_ENGINES: EngineId[] = ["local", "remote", "elevenlabs"];
 
 interface Props {
@@ -50,9 +49,9 @@ function statusBadge(s: SessionMeta, jobs: Jobs) {
 export default function SessionsView(props: Props) {
   const { sessions, selected, setSelected, jobs } = props;
   const current = sessions.find((s) => s.id === selected) ?? sessions[0];
-  // Petites fenêtres : liste OU détail (maître/détail), avec retour.
+  // Narrow windows show the list or the detail, with a back button.
   const [showDetail, setShowDetail] = useState(selected !== null);
-  // Actions demandées depuis le menu contextuel, exécutées par le détail de la session.
+  // Context menu actions, run by the session detail.
   const [request, setRequest] = useState<Request | null>(null);
   const menu = useContextMenu();
   useT();
@@ -177,14 +176,11 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
   const [title, setTitle] = useState(s.title);
   const [transcript, setTranscript] = useState<Transcript | null>(null);
   const [summary, setSummary] = useState<string | null>(null);
-  // Claude on this computer, checked when the session opens.
   const [claude, setClaude] = useState<ClaudeStatus | null>(null);
   const [view, setView] = useState<"text" | "summary">("text");
-  // Toujours le moteur local par défaut : les autres restent un choix ponctuel.
   const [engine, setEngine] = useState<EngineId>("local");
-  // Nombre de locuteurs pour cette transcription : 0 = détection automatique.
   const [speakers, setSpeakers] = useState(0);
-  // Transcription demandée pendant le téléchargement du modèle : lancée dès qu'il est prêt.
+  // Transcription requested during the model download, started once it is ready.
   const [queued, setQueued] = useState(false);
   const hadProgress = useRef(false);
   const player = useRef<PlayerHandle>(null);
@@ -193,13 +189,11 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
   const modelKey = isCloud(engine) ? (`${engine}_model` as `${CloudEngine}_model`) : null;
   const model = modelKey ? settings[modelKey] : "";
 
-  // Moteurs proposés : le local et les moteurs externes connectés dans les Réglages.
   const engines = availableEngines(settings);
   useEffect(() => {
     if (!engines.some((e) => e.id === engine)) setEngine("local");
   }, [engines.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Estimation du coût (recalculée si le moteur, le modèle ou les tarifs changent).
   useEffect(() => {
     if (s.status !== "ready") return;
     api.estimateCost(s.id, engine).then(setEstimate).catch(() => setEstimate(null));
@@ -219,7 +213,6 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
     api.claudeStatus().then(setClaude).catch(() => setClaude(null));
   }, [s.id]);
 
-  // Opens on the summary when there is one.
   useEffect(() => {
     api.getSummary(s.id).then((sum) => setView(sum ? "summary" : "text")).catch(() => {});
   }, [s.id]);
@@ -260,7 +253,6 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
   };
 
   const needsModel = engine === "local" && !local.ready;
-  // Modèle local et matériel, affichés en deuxième ligne de la liste des moteurs.
   const localHint = local.active
     ? `${local.active.label}${local.status ? ` · ${local.status.hardware.gpu_build && settings.local_use_gpu && local.status.hardware.gpus.length ? "GPU" : t("sessions.cpu")}` : ""}`
     : "";
@@ -271,7 +263,6 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
     } else run();
   };
 
-  // Actions venues du menu contextuel de la liste.
   const handled = useRef(0);
   useEffect(() => {
     if (!request || request.id !== s.id || request.n === handled.current) return;
@@ -289,7 +280,7 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
     }
   }, [queued, local.ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Téléchargement annulé ou échoué : on oublie la transcription en attente.
+  // Download cancelled or failed: drop the queued transcription.
   useEffect(() => {
     if (local.progress) hadProgress.current = true;
     else if (hadProgress.current) {
@@ -545,7 +536,6 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
   );
 }
 
-/** Segmented control with a sliding indicator. */
 function Tabs<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { value: T; label: string; icon: React.ReactNode }[] }) {
   return (
     <div className="flex rounded-xl border border-line bg-bg p-0.5">
@@ -559,13 +549,12 @@ function Tabs<T extends string>({ value, onChange, options }: { value: T; onChan
   );
 }
 
-// Mêmes teintes que PALETTE pour la timeline du lecteur : variables --spk-0 à --spk-7 de styles.css
-// (plus foncées dans les thèmes clairs).
+// Same hues as PALETTE, from the --spk-* variables in styles.css (darker in light themes).
 const speakerColor = (i: number) => `var(--spk-${i % 8})`;
 const PALETTE = ["text-violet-300", "text-pink-300", "text-sky-300", "text-emerald-300", "text-amber-300", "text-orange-300", "text-teal-300", "text-fuchsia-300"];
 
 function TranscriptView({ id, transcript, setTranscript, onSeek, toast, time = -1 }: {
-  /** Position de lecture (s) : le tour de parole en cours est mis en avant. */
+  /** Playback position in seconds: the current turn is highlighted. */
   time?: number;
   id: string;
   transcript: Transcript;
@@ -577,7 +566,7 @@ function TranscriptView({ id, transcript, setTranscript, onSeek, toast, time = -
   const color = useMemo(() => Object.fromEntries(transcript.speakers.map((sp, i) => [sp.id, PALETTE[i % PALETTE.length]])), [transcript.speakers]);
   const names = useMemo(() => Object.fromEntries(transcript.speakers.map((sp) => [sp.id, sp.name])), [transcript.speakers]);
 
-  // Regroupe les segments consécutifs d'un même locuteur (pause < 2 s), comme le Markdown.
+  // Merges consecutive same-speaker segments (gap < 2 s), like the Markdown export.
   const turns = useMemo(() => {
     const out: { start: number; end: number; speaker: string; text: string; langs: Set<string> }[] = [];
     for (const seg of transcript.segments) {

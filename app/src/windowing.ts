@@ -12,7 +12,6 @@ interface Saved {
 }
 let saved: Saved | null = null;
 
-/** Réduit la fenêtre en mini-lecteur flottant, toujours au premier plan, en bas à droite. */
 export async function enterPip() {
   const w = getCurrentWindow();
   saved = { size: await w.innerSize(), pos: await w.outerPosition(), maximized: await w.isMaximized() };
@@ -33,11 +32,10 @@ export async function enterPip() {
   try {
     await w.setEffects({ effects: [Effect.Acrylic, Effect.HudWindow], radius: isMac ? 12 : undefined });
   } catch {
-    // Effet indisponible sur cet OS.
+    // Unsupported on this OS.
   }
 }
 
-/** Restaure la fenêtre telle qu'elle était avant le mode PIP. */
 export async function exitPip() {
   const w = getCurrentWindow();
   await w.setAlwaysOnTop(false);

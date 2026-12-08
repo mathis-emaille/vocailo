@@ -8,18 +8,17 @@ export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test
 
 let current: Theme = "dark";
 
-/** Pose le thème sur `<html>` et l'effet de fenêtre qui va avec (acrylique Windows / vibrancy macOS). */
 export async function applyTheme(t: Theme) {
   current = t;
   document.documentElement.dataset.theme = t;
   await applyWindowEffect();
 }
 
-/** Réapplique l'effet de fenêtre du thème courant (après la sortie du mode PIP, par exemple). */
+/** Reapplies the current theme's window effect, e.g. after leaving PIP mode. */
 export async function applyWindowEffect() {
   const w = getCurrentWindow();
   try {
-    // Teinte de l'acrylique : sans elle, Windows pose un gris terne sous le thème clair.
+    // Without a tint, Windows draws a dull gray under the light theme.
     if (isBlur(current)) {
       await w.setEffects({
         effects: [Effect.Acrylic, Effect.UnderWindowBackground],
@@ -30,6 +29,6 @@ export async function applyWindowEffect() {
       await w.clearEffects();
     }
   } catch {
-    // Effet indisponible (Linux, ancienne version de Windows) : le fond semi-transparent reste lisible.
+    // Unsupported (Linux, old Windows): the semi-transparent background stays readable.
   }
 }

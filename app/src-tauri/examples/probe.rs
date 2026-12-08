@@ -1,6 +1,5 @@
-//! Test sans interface : liste les sources, enregistre quelques secondes (micro + système,
-//! + chaque appli qui joue du son) puis encode en MP3.
-//! Usage : cargo run --example probe -- <dossier_sortie> [secondes]
+//! Records mic, system and each app playing sound, then encodes to MP3.
+//! Usage: cargo run --example probe -- <out_dir> [seconds]
 use vocailo_lib::{audio, finalize, recorder::ActiveRecording};
 
 fn main() {
@@ -20,7 +19,7 @@ fn main() {
     }
 
     let mut sources = vec![audio::SourceSpec::Mic { device_id: None }, audio::SourceSpec::System];
-    // PROBE_APPS=discord.exe,opera.exe force la capture d'applis même silencieuses.
+    // PROBE_APPS=discord.exe,opera.exe also captures silent apps.
     let forced: Vec<String> = std::env::var("PROBE_APPS").unwrap_or_default().split(',').map(|s| s.trim().to_lowercase()).collect();
     for a in apps.iter().filter(|a| a.active || forced.contains(&a.exe)) {
         sources.push(audio::SourceSpec::App { exe: a.exe.clone(), name: a.name.clone() });

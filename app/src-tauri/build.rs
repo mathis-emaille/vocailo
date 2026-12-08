@@ -15,9 +15,9 @@ fn compile_macos_bridge() {
         .flag("-Wno-unused-parameter")
         .compile("vocailo_macos_bridge");
 
-    // whisper.cpp (Metal) et onnxruntime (CoreML) utilisent `@available(...)` qui appelle
-    // `___isPlatformVersionAtLeast` dans libclang_rt.osx.a : rustc en release (-nodefaultlibs)
-    // ne le lie pas automatiquement.
+    // `@available(...)` in whisper.cpp (Metal) and onnxruntime (CoreML) calls
+    // `___isPlatformVersionAtLeast` from libclang_rt.osx.a, which rustc does not link in release
+    // (-nodefaultlibs).
     if let Ok(out) = std::process::Command::new("clang").arg("--print-resource-dir").output() {
         if out.status.success() {
             let dir = String::from_utf8_lossy(&out.stdout).trim().to_string();

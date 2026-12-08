@@ -13,11 +13,8 @@
   --color-accent-2: var(--c-accent-2);
 }
 
-/* ── Thèmes ─────────────────────────────────────────────────
-   `html[data-theme]` : dark, light, blur-dark, blur-light (posé par theme.ts).
-   Les tokens ci-dessus pointent vers ces variables. Les thèmes clairs inversent aussi l'échelle
-   `zinc` et assombrissent les teintes claires (100 à 400) des couleurs d'état, pour que les
-   classes existantes (text-zinc-200, text-red-300...) restent lisibles sur fond clair. */
+/* `html[data-theme]` is set by theme.ts. Light themes also invert the `zinc` scale and darken
+   the 100-400 status shades so existing classes (text-zinc-200, text-red-300...) stay readable. */
 :root {
   color-scheme: dark;
   --c-bg: #0b0b10;
@@ -29,7 +26,6 @@
   --c-accent: #8b5cf6;
   --c-accent-2: #ec4899;
   --c-scroll: #2a2a38;
-  /* Fond des cartes à dégradé (hero, PIP). */
   --c-card-a: rgba(26, 26, 36, 0.85);
   --c-card-b: rgba(19, 19, 27, 0.85);
   --c-glow: 1;
@@ -119,12 +115,8 @@ html[data-theme="blur-light"] {
   --glass-divider: rgba(0, 0, 0, 0.06);
 }
 
-/* ── Verre (thèmes flous) ─────────────────────────────────────
-   Façon « liquid glass » : aplats translucides floutés, liseré fin, ombre douce, chrome discret.
-   Les classes de fond existantes portent l'effet, aucun
-   composant n'a besoin de variante. Les taches de couleur de .ambient donnent de la matière
-   à réfracter sous le verre. */
-/* Surfaces : aplat translucide, liseré fin, ombre douce. Pas de dégradé vertical (rendu daté). */
+/* Blur themes: the existing background classes carry the glass effect, so no component needs a
+   variant. The .ambient color blobs give the glass something to refract. */
 html[data-theme^="blur"] :is(.bg-panel, .bg-panel\/95, .bg-panel-2\/95) {
   backdrop-filter: blur(24px) saturate(160%);
   box-shadow:
@@ -136,13 +128,11 @@ html[data-theme^="blur"] :is(.hero-card, .pip-card) {
   backdrop-filter: blur(24px) saturate(160%);
   box-shadow: inset 0 0.5px 0 0 var(--glass-hi), inset 0 0 0 1px var(--glass-edge);
 }
-/* Éléments flottants (listes, menus, confirmations, barre d'enregistrement) : presque opaques,
-   sinon le contenu dessous reste lisible au travers et les options deviennent illisibles. */
+/* Floating elements stay almost opaque, otherwise the content below shows through their options. */
 html[data-theme^="blur"] :is(.bg-panel\/95, .bg-panel-2\/95) {
   background-color: var(--glass-float);
   backdrop-filter: blur(40px) saturate(180%);
 }
-/* Chrome (barre de titre, barre latérale) : se fond dans la fenêtre, un simple trait la sépare. */
 html[data-theme^="blur"] :is(header.bg-panel\/80, aside.bg-panel\/40) {
   background-color: var(--glass-chrome);
   backdrop-filter: none;
@@ -165,7 +155,7 @@ html[data-theme="blur-light"] .ambient {
     radial-gradient(30rem 22rem at 45% 55%, rgba(56, 189, 248, 0.14), transparent 65%);
 }
 
-/* Thèmes flous : la fenêtre est transparente, l'effet acrylique de Windows est derrière. */
+/* The window is transparent, with the OS acrylic effect behind it. */
 html[data-theme^="blur"],
 html[data-theme^="blur"] body {
   background: transparent;
@@ -190,12 +180,11 @@ body {
   overflow: hidden;
 }
 
-/* Mode PIP : fenêtre transparente sur l'effet acrylique (Windows) / vibrancy (macOS). */
 html.pip body {
   background: transparent;
 }
 
-/* macOS (fenêtre sans décorations) : coins arrondis natifs et bordure fine. */
+/* Undecorated macOS window: rounded corners and border drawn here. */
 html.mac,
 html.mac body {
   background: transparent;
@@ -264,7 +253,6 @@ audio {
   height: 40px;
 }
 
-/* ── Ambiance ─────────────────────────────────────────────── */
 .ambient {
   opacity: var(--c-glow);
   background:
@@ -299,7 +287,6 @@ audio {
   backdrop-filter: blur(16px);
 }
 
-/* Halo au repos autour du bouton d'enregistrement. */
 .idle-halo {
   animation: idle-halo 2.6s ease-out infinite;
 }
@@ -332,7 +319,6 @@ audio {
   }
 }
 
-/* Curseur de volume du lecteur audio */
 input.volume {
   appearance: none;
   height: 4px;
@@ -349,8 +335,7 @@ input.volume::-webkit-slider-thumb {
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15), 0 0 0 3px rgba(139, 92, 246, 0.35);
 }
 
-/* ---- Couleurs des locuteurs (timeline du lecteur, SessionsView) ----
-   Mêmes teintes que les classes *-300 de PALETTE, plus foncées (-600) dans les thèmes clairs. */
+/* Speaker colors: same hues as the PALETTE *-300 classes, darker (-600) in light themes. */
 :root {
   --spk-0: #c4b5fd; --spk-1: #f9a8d4; --spk-2: #7dd3fc; --spk-3: #6ee7b7;
   --spk-4: #fcd34d; --spk-5: #fdba74; --spk-6: #5eead4; --spk-7: #f0abfc;
@@ -361,9 +346,7 @@ html[data-theme="blur-light"] {
   --spk-4: #d97706; --spk-5: #ea580c; --spk-6: #0d9488; --spk-7: #c026d3;
 }
 
-/* ── Overlay de dictée ──────────────────────────────────────
-   Fenêtre transparente sans focus : seule la pilule est dessinée. Pas d'acrylique (la fenêtre
-   change de place à chaque dictée), donc un fond presque opaque qui reste lisible partout. */
+/* Dictation overlay: no acrylic (the window moves on each dictation), so a near-opaque pill. */
 html.overlay,
 html.overlay body,
 html.overlay #root {
@@ -395,7 +378,6 @@ html[data-theme="blur-light"] .dict-pill {
   from { background-position: 100% 0; }
   to { background-position: -100% 0; }
 }
-/* Héros de la dictée : lueur aux couleurs d'accent plutôt que le rouge de l'enregistrement. */
 .hero-card.dict-hero {
   background:
     radial-gradient(26rem 14rem at 10% 50%, color-mix(in srgb, var(--c-accent) 16%, transparent), transparent 70%),

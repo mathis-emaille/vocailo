@@ -18,7 +18,6 @@ interface Props {
   toast: (t: string, kind?: "error" | "info") => void;
   onStarted: () => void;
   onStopped: (id: string) => void;
-  /** Encart affiché sous le titre (ex. préparation de la transcription locale). */
   banner?: ReactNode;
   sessions: SessionMeta[];
   onOpenSession: (id: string) => void;
@@ -41,8 +40,6 @@ export default function RecordView(props: Props) {
     </LayoutGroup>
   );
 }
-
-/* ───────────────────────── Préparation ───────────────────────── */
 
 function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, sessions, onOpenSession, busy, setBusy }: Props & { busy: boolean; setBusy: (b: boolean) => void }) {
   const [apps, setApps] = useState<AudioApp[]>([]);
@@ -73,7 +70,7 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
     return () => clearInterval(iv);
   }, [refresh]);
 
-  // Favoris non détectés (app fermée ou sans session audio) affichés en grisé.
+  // Undetected favorites (app closed or no audio session) are shown grayed out.
   const rows = useMemo(() => {
     const known = new Set(apps.map((a) => a.exe));
     const missing: AudioApp[] = settings.favorite_apps
@@ -132,7 +129,6 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
     >
       {banner}
 
-      {/* Héros : bouton d'enregistrement et pistes sélectionnées. */}
       <section className={HERO}>
         <div className="relative flex items-center gap-5 sm:gap-6">
           <div className="relative grid shrink-0 place-items-center" title={busy ? undefined : ready ? t("record.start") : t("record.needSource")}>
@@ -183,7 +179,6 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
       </section>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
-        {/* Micro */}
         <Panel delay={0.05} icon={<Mic size={18} />} tone="violet" on={settings.mic_enabled} title={t("record.mic")} hint={t("record.micInfo")} actions={<Toggle checked={settings.mic_enabled} onChange={(v) => updateSettings({ ...settings, mic_enabled: v })} />}>
           <motion.div animate={{ opacity: settings.mic_enabled ? 1 : 0.4 }}>
             <Select
@@ -204,7 +199,6 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
           </motion.div>
         </Panel>
 
-        {/* Applications */}
         <Panel
           delay={0.1}
           icon={<AppWindow size={18} />}
@@ -299,7 +293,6 @@ function Setup({ settings, updateSettings, setStatus, toast, onStarted, banner, 
   );
 }
 
-/** Jour d'une session, en clair (« Aujourd'hui », « Hier », sinon la date). */
 function dayLabel(iso: string, t: ReturnType<typeof useT>): string {
   const d = new Date(iso);
   const today = new Date();
@@ -310,7 +303,6 @@ function dayLabel(iso: string, t: ReturnType<typeof useT>): string {
   return d.toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" });
 }
 
-/** Les dernières sessions, au format de l'historique de la Dictée. Un clic ouvre la session dans l'onglet Sessions. */
 function RecentSessions({ sessions, onOpen }: { sessions: SessionMeta[]; onOpen: (id: string) => void }) {
   const t = useT();
   const groups = useMemo(() => {
@@ -363,8 +355,6 @@ function RecentSessions({ sessions, onOpen }: { sessions: SessionMeta[]; onOpen:
     </section>
   );
 }
-
-/* ───────────────────────── Enregistrement ───────────────────────── */
 
 function Recording({ status, setStatus, toast, onStopped, busy, setBusy }: Props & { status: RecordStatus; busy: boolean; setBusy: (b: boolean) => void }) {
   const t = useT();
@@ -427,7 +417,6 @@ function Recording({ status, setStatus, toast, onStopped, busy, setBusy }: Props
       </div>
 
       <div className="relative mt-10 grid place-items-center sm:mt-12">
-        {/* Halo qui réagit au volume. */}
         <motion.span
           className="absolute h-24 w-24 rounded-full bg-red-500/30 blur-md"
           animate={{ scale: 1 + peak * 0.9, opacity: 0.35 + peak * 0.6 }}
@@ -452,13 +441,12 @@ function Recording({ status, setStatus, toast, onStopped, busy, setBusy }: Props
   );
 }
 
-/** Niveau 0..1 sur une échelle perceptive (−60 dB → 0). */
+/** 0..1 on a -60..0 dB scale. */
 function level01(level: number) {
   const db = level > 0 ? 20 * Math.log10(level) : -60;
   return Math.max(0, Math.min(1, (db + 60) / 60));
 }
 
-/** Chronomètre dont les chiffres défilent. */
 function Timer({ seconds }: { seconds: number }) {
   const text = fmtDuration(seconds);
   return (
@@ -490,7 +478,6 @@ function Timer({ seconds }: { seconds: number }) {
 
 const BARS = 64;
 
-/** Forme d'onde défilante construite à partir des niveaux successifs de la piste. */
 function Waveform({ track }: { track: TrackStatus }) {
   const hist = useRef<number[]>(Array(BARS).fill(0));
   const [, tick] = useState(0);

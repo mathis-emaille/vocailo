@@ -1,6 +1,6 @@
 import { defineStrings } from "../define";
 
-// Statistiques de performance et benchmark du moteur local.
+// Local engine performance stats and benchmark.
 export const stats = defineStrings(
   {
     "stats.load": "Chargement moyen : {s} ({n} mesures)",

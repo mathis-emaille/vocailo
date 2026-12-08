@@ -23,7 +23,7 @@ const EXTERNAL_FIELDS = [
 
 const pick = (s: Settings, keys: readonly (keyof Settings)[]): Partial<Settings> => Object.fromEntries(keys.map((k) => [k, s[k]]));
 
-/** Couleurs fixes des aperçus : chaque tuile montre son thème, quel que soit le thème courant. */
+/** Fixed colors: each tile shows its own theme whatever the current one. */
 const PREVIEW: Record<Theme, { bg: string; panel: string; line: string; fg: string }> = {
   dark: { bg: "#0b0b10", panel: "#1a1a24", line: "#262633", fg: "#e8e8f0" },
   light: { bg: "#f5f5f8", panel: "#ffffff", line: "#dedee7", fg: "#17171f" },
@@ -31,7 +31,6 @@ const PREVIEW: Record<Theme, { bg: string; panel: string; line: string; fg: stri
   "blur-light": { bg: "rgba(245, 245, 248, 0.55)", panel: "rgba(255, 255, 255, 0.7)", line: "rgba(0, 0, 0, 0.1)", fg: "#17171f" },
 };
 
-/** Mini maquette d'un thème : fond, panneau, ligne d'accent. Les thèmes flous laissent voir un fond coloré. */
 function ThemePreview({ theme }: { theme: Theme }) {
   const c = PREVIEW[theme];
   return (
@@ -66,7 +65,7 @@ export default function SettingsView({ settings, updateSettings, toast, engine }
     api.recordingsDir().then(setRecDir);
   }, [settings.recordings_dir]);
 
-  // Le thème peut aussi changer depuis la barre de titre : le brouillon suit.
+  // The theme can also change from the title bar: the draft follows.
   useEffect(() => {
     setD((x) => ({ ...x, theme: settings.theme, language: settings.language }));
   }, [settings.theme, settings.language]);
@@ -78,7 +77,7 @@ export default function SettingsView({ settings, updateSettings, toast, engine }
     toast(t("engines.settings.saved"), "info");
   };
 
-  // Thème et langue : enregistrés tout de suite (App.tsx les applique), sans passer par la barre.
+  // Saved right away (App.tsx applies them), not through the save bar.
   const saveNow = <K extends "theme" | "language">(k: K, v: Settings[K]) => {
     setD((x) => ({ ...x, [k]: v }));
     return updateSettings({ ...settings, [k]: v });
@@ -208,7 +207,7 @@ export default function SettingsView({ settings, updateSettings, toast, engine }
         <LocalEngineCard
           engine={engine}
           settings={settings}
-          // Choix du modèle / GPU : appliqué tout de suite, sans passer par la barre d'enregistrement.
+          // Applied right away, not through the save bar.
           updateSettings={(n) => {
             setD((x) => ({ ...x, local_model: n.local_model, local_use_gpu: n.local_use_gpu }));
             return updateSettings({ ...settings, local_model: n.local_model, local_use_gpu: n.local_use_gpu });
@@ -220,7 +219,7 @@ export default function SettingsView({ settings, updateSettings, toast, engine }
         <ExternalEngines
           settings={settings}
           toast={toast}
-          // Enregistré tout de suite : on ne touche qu'aux champs des moteurs externes du brouillon.
+          // Saved right away: only the draft's external engine fields are touched.
           updateSettings={(n) => {
             const patch = pick(n, EXTERNAL_FIELDS);
             setD((x) => ({ ...x, ...patch }));

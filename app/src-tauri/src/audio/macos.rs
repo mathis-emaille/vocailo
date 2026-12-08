@@ -1,9 +1,6 @@
-//! Backend macOS : Core Audio + Core Audio Process Taps (macOS 14.2+).
-//!
-//! - Micro : périphérique d'entrée Core Audio (rééchantillonné en mono f32 @ 48 kHz si besoin).
-//! - Son système : tap global Core Audio excluant les processus de Vocailo.
-//! - Application : tap Core Audio mixant tous les processus de l'application (y compris ses helpers).
-//!   Si l'application redémarre ou ouvre un nouveau helper audio, le tap est rouvert automatiquement.
+//! Core Audio Process Taps (macOS 14.2+). System: global tap excluding Vocailo's processes.
+//! App: tap mixing all of the app's processes, helpers included; reopened when the app restarts
+//! or starts a new audio helper.
 
 use super::{friendly_name, AudioApp, CaptureCtx, Chunk, InputDevice, SourceSpec};
 use crate::macos;
@@ -163,8 +160,8 @@ impl Stream {
 
 impl Drop for Stream {
     fn drop(&mut self) {
-        // AudioDeviceStop dans le pont attend la fin du callback IOProc avant de rendre la main :
-        // libérer tx_raw juste après est sans course.
+        // AudioDeviceStop in the bridge waits for the IOProc callback to return, so freeing
+        // tx_raw right after is race-free.
         unsafe {
             macos::vocailo_mac_capture_stop(self.handle);
             drop(Box::from_raw(self.tx_raw));
@@ -209,7 +206,6 @@ pub fn capture_loop(
                     stream = None;
                     fp = 0;
                 } else if cur != fp || stream.is_none() {
-                    // L'application a redémarré ou lancé un nouveau processus audio : on rouvre le tap.
                     stream = None;
                     if let Ok(s) = Stream::open(spec) {
                         stream = Some(s);

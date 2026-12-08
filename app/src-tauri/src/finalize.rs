@@ -1,6 +1,5 @@
-//! Après l'arrêt (ou lors d'une récupération après crash) :
-//! réparation des en-têtes WAV, encodage MP3 de chaque piste (pour la transcription)
-//! et du mixage final, en streaming pour ne pas charger des heures d'audio en mémoire.
+//! Repairs WAV headers, then encodes each track and the mix to MP3. Streams so hours of audio
+//! never sit in memory. Also runs on crash recovery.
 
 use crate::audio::SAMPLE_RATE;
 use crate::session::{SessionMeta, Status};
@@ -9,7 +8,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
-/// Corrige les tailles RIFF/data d'un WAV dont l'écriture a été interrompue.
+/// Fixes the RIFF/data sizes after an interrupted write.
 pub fn repair_wav(path: &Path) -> Result<(), String> {
     let mut f = OpenOptions::new().read(true).write(true).open(path).map_err(|e| e.to_string())?;
     let len = f.metadata().map_err(|e| e.to_string())?.len();
@@ -96,7 +95,7 @@ impl Mp3Out {
     }
 }
 
-/// Encode de l'audio mono en mémoire dans un MP3 (dictée envoyée à un moteur externe).
+/// For dictations sent to an external engine.
 pub fn write_mp3(path: &Path, samples: &[f32], rate: u32, kbps: u32) -> Result<(), String> {
     let mut out = Mp3Out { enc: mono_encoder_at(kbps, rate)?, out: BufWriter::new(File::create(path).map_err(|e| e.to_string())?), buf: Vec::new() };
     for c in samples.chunks(rate as usize) {
@@ -105,7 +104,7 @@ pub fn write_mp3(path: &Path, samples: &[f32], rate: u32, kbps: u32) -> Result<(
     out.finish()
 }
 
-/// Limiteur doux : linéaire jusqu'à 0.8, compression au-delà, jamais > 1.
+/// Linear up to 0.8, compressed above, never > 1.
 fn soft_clip(x: f32) -> f32 {
     let a = x.abs();
     if a <= 0.8 {
@@ -115,7 +114,7 @@ fn soft_clip(x: f32) -> f32 {
     }
 }
 
-/// Bitrate des MP3 par piste (destinés à la transcription : compacts pour l'upload).
+/// Per-track MP3s feed transcription: kept small for upload.
 const TRACK_KBPS: u32 = 64;
 
 pub fn finalize(
@@ -139,7 +138,6 @@ pub fn finalize(
         let r = hound::WavReader::open(&wav).map_err(|e| format!("{} : {e}", t.wav))?;
         total = total.max(r.duration() as u64);
         readers.push(Some(r));
-        // À côté du WAV : dans le dossier de la source.
         let mp3 = std::path::Path::new(&t.wav).with_extension("mp3").to_string_lossy().replace('\\', "/");
         outs.push(Some((Mp3Out::new(&dir.join(&mp3), TRACK_KBPS)?, mp3)));
     }
@@ -209,12 +207,12 @@ mod tests {
             w.write_sample(i as i16).unwrap();
         }
         w.flush().unwrap();
-        std::mem::forget(w); // simule un crash : pas de finalize
-        // Données écrites après le dernier flush + octet orphelin.
+        std::mem::forget(w); // simulate a crash: no finalize
+        // Data written after the last flush, plus an orphan byte.
         let mut f = OpenOptions::new().append(true).open(&p).unwrap();
         f.write_all(&[0u8; 501]).unwrap();
         drop(f);
-        // En-tête corrompu (taille data à 0).
+        // Corrupt header (data size 0).
         let mut f = OpenOptions::new().write(true).open(&p).unwrap();
         f.seek(SeekFrom::Start(40)).unwrap();
         f.write_all(&0u32.to_le_bytes()).unwrap();

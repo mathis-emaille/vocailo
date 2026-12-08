@@ -1,13 +1,7 @@
-//! Backend Linux : serveur PulseAudio ou PipeWire (via pipewire-pulse).
-//!
-//! On passe par les outils `pactl` et `parec` (paquet pulseaudio-utils) plutôt que par une
-//! bibliothèque native : aucune dépendance de compilation, et le même code sert sous
-//! PulseAudio et PipeWire.
-//!
-//! - Micro : `parec -d <source>`.
-//! - Son système : moniteur de la sortie par défaut (`@DEFAULT_MONITOR@`).
-//! - Application : `parec --monitor-stream=<index>` sur le flux de lecture de l'app. Le flux
-//!   est surveillé : si l'app le recrée (relance, changement de sortie), on suit le nouveau.
+//! PulseAudio or PipeWire (via pipewire-pulse), through the `pactl` and `parec` tools rather
+//! than a native library: no build dependency, and the same code serves both servers.
+//! App capture monitors the app's playback stream; if the app recreates it (restart, output
+//! change), the new one is followed.
 
 use super::{friendly_name, AudioApp, CaptureCtx, Chunk, InputDevice, SourceSpec, SAMPLE_RATE};
 use serde_json::Value;
@@ -32,7 +26,7 @@ fn pactl_json(args: &[&str]) -> Result<Value, String> {
     serde_json::from_slice(&out.stdout).map_err(|e| tr!("Sortie de pactl illisible : {e}", "Unreadable pactl output: {e}", "Salida de pactl ilegible: {e}", "pactl-Ausgabe unlesbar: {e}"))
 }
 
-/// Flux de lecture en cours : (index, exe en minuscules, nom lisible, actif).
+/// A playback stream. `exe` is lowercase.
 struct SinkInput {
     index: u64,
     exe: String,
@@ -90,7 +84,7 @@ pub fn list_input_devices() -> Result<Vec<InputDevice>, String> {
     let mut out = Vec::new();
     for s in v.as_array().into_iter().flatten() {
         let id = s["name"].as_str().unwrap_or("").to_string();
-        // Les moniteurs de sorties ne sont pas des micros.
+        // Output monitors are not mics.
         if id.is_empty() || id.ends_with(".monitor") {
             continue;
         }
@@ -100,7 +94,7 @@ pub fn list_input_devices() -> Result<Vec<InputDevice>, String> {
     Ok(out)
 }
 
-/// Meilleur flux de lecture pour un exécutable (un flux actif d'abord).
+/// Prefers an active stream.
 fn resolve_stream(exe: &str) -> Option<u64> {
     let mut v: Vec<_> = sink_inputs().ok()?.into_iter().filter(|s| s.exe == exe).collect();
     v.sort_by(|a, b| b.active.cmp(&a.active));
@@ -111,7 +105,6 @@ fn stream_exists(index: u64) -> bool {
     sink_inputs().is_ok_and(|v| v.iter().any(|s| s.index == index))
 }
 
-/// Processus `parec` qui écrit du float 32 bits mono 48 kHz sur sa sortie standard.
 struct Parec {
     child: Child,
     rx: Receiver<Vec<f32>>,
@@ -149,7 +142,7 @@ impl Parec {
                 }
             }
         });
-        // parec échoue tout de suite si la cible n'existe pas.
+        // parec exits at once if the target does not exist: give it time to fail.
         std::thread::sleep(Duration::from_millis(150));
         if let Ok(Some(st)) = child.try_wait() {
             return Err(format!("parec s'est arrêté ({st})"));
@@ -185,7 +178,7 @@ fn open(spec: &SourceSpec, stream: Option<u64>) -> Result<Parec, String> {
 
 const WATCH_EVERY: Duration = Duration::from_secs(2);
 
-/// Boucle de capture bloquante. Envoie `Ok(())` sur `ready` une fois le flux démarré.
+/// Sends `Ok(())` on `ready` once the stream has started.
 pub fn capture_loop(
     spec: &SourceSpec,
     ctx: CaptureCtx,

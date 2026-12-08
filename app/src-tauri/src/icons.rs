@@ -1,6 +1,5 @@
-//! Icônes des applications audio, extraites de leur exécutable et gardées en cache PNG dans
-//! `<app_data>/icons/<exe>.png`. Le cache permet d'afficher l'icône d'une appli fermée
-//! (historique des sessions).
+//! Icons are extracted from each app's exe and cached as PNG, so a closed app still shows its
+//! icon in the session history.
 
 use base64::Engine as _;
 use std::path::{Path, PathBuf};
@@ -9,19 +8,18 @@ use std::time::{Duration, SystemTime};
 
 static DIR: OnceLock<PathBuf> = OnceLock::new();
 
-/// Une icône en cache est réextraite au-delà de cet âge (mise à jour de l'appli).
+/// Re-extract past this age to pick up app updates.
 const MAX_AGE: Duration = Duration::from_secs(7 * 24 * 3600);
-/// Taille demandée au système (affichée en 32 px max, nette en HiDPI).
+/// Requested from the OS: shown at 32 px max, sharp on HiDPI.
 const SIZE: u32 = 64;
 
 pub fn init(dir: PathBuf) {
     let _ = DIR.set(dir);
 }
 
-/// Icône d'une application en data URL PNG, ou `None` (l'interface affiche une initiale).
+/// PNG data URL, or `None` (the UI shows an initial).
 pub fn get(exe: &str) -> Option<String> {
     let dir = DIR.get()?;
-    // Nom de fichier sûr : exe en minuscules, caractères simples uniquement.
     let safe: String = exe.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' }).collect();
     let file = dir.join(format!("{safe}.png"));
     let fresh = std::fs::metadata(&file)
@@ -48,7 +46,7 @@ fn extract(path: &Path) -> Option<Vec<u8>> {
 
     unsafe {
         let mut icon = HICON::default();
-        // niconsize : grande icône dans le mot bas.
+        // niconsize: large icon in the low word.
         SHDefExtractIconW(&HSTRING::from(path.as_os_str()), 0, 0, Some(&mut icon), None, SIZE).ok().ok()?;
         if icon.is_invalid() {
             return None;
@@ -61,13 +59,13 @@ fn extract(path: &Path) -> Option<Vec<u8>> {
         let dc = GetDC(None);
         let mut bmi = BITMAPINFO::default();
         bmi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
-        // Premier appel : dimensions du bitmap.
+        // First call: bitmap size only.
         GetDIBits(dc, info.hbmColor, 0, 0, None, &mut bmi, DIB_RGB_COLORS);
         let (w, h) = (bmi.bmiHeader.biWidth.unsigned_abs(), bmi.bmiHeader.biHeight.unsigned_abs());
         let mut px = vec![0u8; (w * h * 4) as usize];
         bmi.bmiHeader.biBitCount = 32;
         bmi.bmiHeader.biCompression = BI_RGB.0;
-        bmi.bmiHeader.biHeight = -(h as i32); // lignes de haut en bas
+        bmi.bmiHeader.biHeight = -(h as i32); // top-down rows
         let lines = if w > 0 { GetDIBits(dc, info.hbmColor, 0, h, Some(px.as_mut_ptr().cast()), &mut bmi, DIB_RGB_COLORS) } else { 0 };
         ReleaseDC(None, dc);
         let _ = DeleteObject(HGDIOBJ(info.hbmColor.0));
@@ -76,7 +74,7 @@ fn extract(path: &Path) -> Option<Vec<u8>> {
             return None;
         }
 
-        // BGRA -> RGBA. Icône ancienne sans canal alpha : on la rend opaque.
+        // Old icons have no alpha channel: make them opaque.
         let has_alpha = px.chunks_exact(4).any(|p| p[3] != 0);
         for p in px.chunks_exact_mut(4) {
             p.swap(0, 2);

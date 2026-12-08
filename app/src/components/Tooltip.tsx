@@ -4,10 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Info as InfoIcon } from "lucide-react";
 import { cx } from "./ui";
 
-/**
- * Infobulles de toute l'application : tout élément avec un attribut `title` reçoit une bulle
- * au thème (le `title` natif est neutralisé pendant le survol).
- */
+/** Any element with a `title` gets a themed bubble; the native `title` is removed while hovered. */
 export function TooltipProvider() {
   const [tip, setTip] = useState<{ text: string; rect: DOMRect } | null>(null);
 
@@ -81,7 +78,6 @@ function Bubble({ text, rect }: { text: string; rect: DOMRect }) {
   );
 }
 
-/** Petite icône « i » qui explique un réglage au survol. */
 export function Info({ children, className }: { children: string; className?: string }) {
   return (
     <span title={children} className={cx("inline-grid cursor-help place-items-center text-zinc-500 transition hover:text-zinc-200", className)}>

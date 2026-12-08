@@ -1,14 +1,14 @@
-//! Historique des dictées. Une entrée = un dossier :
+//! One folder per dictation:
 //!
 //! ```text
-//! <données de l'app>/dictation/2026-11-28_14-03-12-481/
-//!   entry.json      métadonnées et texte
-//!   part-000.wav    audio en tranches de 5 s (mono 16 bits 16 kHz)
+//! <app_data>/dictation/2026-11-28_14-03-12-481/
+//!   entry.json      metadata and text
+//!   part-000.wav    5 s audio slices (mono 16-bit 16 kHz)
 //!   part-001.wav
 //! ```
 //!
-//! Les tranches sont écrites pendant la dictée : après un plantage, l'entrée reste en statut
-//! `recording` ou `transcribing` et peut être transcrite plus tard.
+//! Slices are written during the dictation: after a crash the entry stays `recording` or
+//! `transcribing` and can be transcribed later.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -34,9 +34,9 @@ pub struct Entry {
     pub text: String,
     #[serde(default)]
     pub error: Option<String>,
-    /// "hold" ou "toggle".
+    /// "hold" or "toggle".
     pub mode: String,
-    /// Calculé à la lecture : dictée coupée par un plantage, audio récupérable.
+    /// Cut by a crash, audio recoverable. Computed on list.
     #[serde(default, skip_deserializing)]
     pub interrupted: bool,
 }
@@ -55,7 +55,7 @@ impl Entry {
     }
 }
 
-/// Dossier d'une entrée, en refusant tout identifiant qui sortirait de la racine.
+/// Rejects any id that would escape the root.
 pub fn dir_of(root: &Path, id: &str) -> Result<PathBuf, String> {
     if id.is_empty() || id.contains(['/', '\\', '.']) {
         return Err(tr!("Dictée introuvable", "Dictation not found", "Dictado no encontrado", "Diktat nicht gefunden"));
@@ -68,7 +68,7 @@ pub fn dir_of(root: &Path, id: &str) -> Result<PathBuf, String> {
     }
 }
 
-/// Toutes les entrées, la plus récente d'abord. `current` : dictée en cours, jamais « interrompue ».
+/// Newest first. `current`: dictations in progress, never marked interrupted.
 pub fn list(root: &Path, current: &[String]) -> Vec<Entry> {
     let Ok(rd) = std::fs::read_dir(root) else { return vec![] };
     let mut out: Vec<Entry> = rd
@@ -83,7 +83,6 @@ pub fn list(root: &Path, current: &[String]) -> Vec<Entry> {
     out
 }
 
-/// Tranches audio d'une entrée, dans l'ordre.
 pub fn parts(dir: &Path) -> Vec<PathBuf> {
     let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
     let mut v: Vec<PathBuf> = rd
@@ -95,8 +94,8 @@ pub fn parts(dir: &Path) -> Vec<PathBuf> {
     v
 }
 
-/// Relit l'audio de toutes les tranches (mono f32 16 kHz). Tolère une tranche dont l'en-tête
-/// n'a pas été finalisé (plantage) : les données sont lues jusqu'à la fin du fichier.
+/// Mono f32 16 kHz. Tolerates a slice whose header was never finalized (crash): data is read
+/// to the end of the file.
 pub fn read_audio(dir: &Path) -> Vec<f32> {
     let mut out = Vec::new();
     for p in parts(dir) {
@@ -107,7 +106,6 @@ pub fn read_audio(dir: &Path) -> Vec<f32> {
     out
 }
 
-/// Début des données PCM d'un WAV (après le bloc `data`).
 fn data_offset(raw: &[u8]) -> Option<usize> {
     if raw.len() < 12 || &raw[0..4] != b"RIFF" || &raw[8..12] != b"WAVE" {
         return None;
@@ -124,8 +122,7 @@ fn data_offset(raw: &[u8]) -> Option<usize> {
     None
 }
 
-/// Supprime les entrées plus vieilles que `retention_min` minutes (0 = jamais). Renvoie le nombre
-/// d'entrées supprimées. `keep` : entrées en cours, jamais supprimées.
+/// `retention_min` 0 = never. Returns the number removed. `keep`: in progress, never removed.
 pub fn purge(root: &Path, retention_min: u32, keep: &[String]) -> usize {
     if retention_min == 0 {
         return 0;
@@ -159,7 +156,7 @@ mod tests {
             w.write_sample(16384i16).unwrap();
         }
         w.finalize().unwrap();
-        // Deuxième tranche jamais finalisée : en-tête à zéro, données quand même présentes.
+        // Second slice never finalized: header at zero, data still there.
         let mut w = hound::WavWriter::create(dir.join("part-001.wav"), spec).unwrap();
         for _ in 0..800 {
             w.write_sample(-16384i16).unwrap();

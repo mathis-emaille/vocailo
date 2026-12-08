@@ -1,9 +1,7 @@
-//! Moteur local embarqué : aucune installation côté utilisateur.
-//! - détection de parole : Silero VAD (ONNX Runtime) ;
-//! - diarisation : segmentation pyannote 3.0 + empreintes CAM++ + AHC (ONNX Runtime) ;
-//! - transcription : whisper.cpp, sur GPU via Vulkan si disponible, sinon CPU.
-//! L'audio est découpé en tours de parole, chacun transcrit séparément : pas d'hallucination
-//! sur les silences, et la langue est détectée par tour (franglais).
+//! Embedded local engine: Silero VAD, diarization (pyannote 3.0 segmentation + CAM++ embeddings
+//! + AHC, ONNX Runtime), whisper.cpp (Vulkan GPU if available, else CPU).
+//! Audio is cut into speech turns transcribed separately: no hallucination on silences, and the
+//! language is detected per turn (mixed-language speech).
 
 pub mod diarize;
 pub mod hardware;
@@ -27,7 +25,7 @@ const SR: f64 = chunks::SR as f64;
 const PAD: f64 = 0.2;
 const MAX_GAP: f64 = 1.0;
 const MAX_REGION: f64 = 30.0;
-/// En dessous, la langue d'un tour est celle dominante de la piste (détection peu fiable).
+/// Turns shorter than this (s) use the track's dominant language: detection is unreliable.
 const SHORT_REGION: f64 = 4.0;
 
 type Progress<'a> = &'a (dyn Fn(f32, &str) + Send + Sync);
@@ -35,23 +33,23 @@ type Progress<'a> = &'a (dyn Fn(f32, &str) + Send + Sync);
 struct Loaded {
     file: PathBuf,
     model_id: &'static str,
-    /// GPU demandé (sert de clé de cache, même si le chargement a dû se replier sur le CPU).
+    /// Requested GPU: the cache key, even if loading fell back to CPU.
     want_gpu: bool,
-    /// GPU effectivement utilisé.
+    /// GPU actually used.
     gpu: bool,
     ctx: WhisperContext,
 }
 
 static ENGINE: Mutex<Option<Loaded>> = Mutex::new(None);
-/// Fin de la dernière transcription. Le modèle est libéré après `IDLE_UNLOAD` sans usage.
+/// End of the last transcription. The model is freed after `IDLE_UNLOAD` without use.
 static LAST_USED: Mutex<Option<Instant>> = Mutex::new(None);
 static IDLE_WATCH: Once = Once::new();
-/// Usages annoncés (dictée en cours d'écoute...) : le modèle n'expire pas tant qu'il y en a.
-/// Copie de (modèle, gpu) chargés, lisible pendant qu'une transcription tient `ENGINE`.
+/// Copy of the loaded (model, gpu), readable while a transcription holds `ENGINE`.
 static BUSY_MODEL: Mutex<Option<(&'static str, bool)>> = Mutex::new(None);
+/// Announced uses (dictation listening...): the model does not expire while non-zero.
 static HOLDS: AtomicUsize = AtomicUsize::new(0);
 
-/// Garde le modèle chargé tant qu'elle vit. À sa fin, le délai d'expiration repart.
+/// Keeps the model loaded while alive. Dropping it restarts the expiry delay.
 pub struct Hold(());
 impl Drop for Hold {
     fn drop(&mut self) {
@@ -60,7 +58,6 @@ impl Drop for Hold {
     }
 }
 
-/// Annonce un usage imminent du modèle (ex. début de dictée).
 pub fn hold() -> Hold {
     HOLDS.fetch_add(1, Ordering::SeqCst);
     Hold(())
@@ -74,8 +71,7 @@ impl Drop for Touch {
     }
 }
 
-/// Thread de fond lancé au premier chargement : libère la VRAM/RAM après inactivité.
-/// `try_lock` : un modèle en cours d'usage n'est jamais libéré.
+/// `try_lock`: a model in use is never freed.
 fn watch_idle() {
     IDLE_WATCH.call_once(|| {
         std::thread::spawn(|| loop {
@@ -95,12 +91,12 @@ static HARDWARE: OnceLock<Hardware> = OnceLock::new();
 
 pub fn hardware() -> &'static Hardware {
     HARDWARE.get_or_init(|| {
-        whisper_rs::install_logging_hooks(); // redirige les logs de whisper.cpp (silencieux)
+        whisper_rs::install_logging_hooks(); // silences whisper.cpp logs
         hardware::detect()
     })
 }
 
-/// Modèle effectivement utilisé : celui choisi, ou la recommandation (« auto »).
+/// The chosen model, or the recommended one for "auto".
 pub fn resolve_model(s: &Settings) -> &'static ModelInfo {
     models::get(&s.local_model).unwrap_or_else(|| models::recommend(hardware()))
 }
@@ -125,13 +121,12 @@ pub fn status(s: &Settings) -> Result<String, String> {
     })
 }
 
-/// Libère le modèle chargé (ex. après sa suppression).
 pub fn unload() {
     *ENGINE.lock().unwrap() = None;
     *BUSY_MODEL.lock().unwrap() = None;
 }
 
-/// Déchargement demandé par l'utilisateur : refusé si le modèle sert ou va servir.
+/// Refused while the model is in use or held.
 pub fn force_unload() -> Result<(), String> {
     let busy = || tr!("Modèle en cours d'utilisation", "Model in use", "Modelo en uso", "Modell wird verwendet");
     if HOLDS.load(Ordering::SeqCst) > 0 {
@@ -146,21 +141,19 @@ pub fn force_unload() -> Result<(), String> {
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct EngineInfo {
-    /// Modèle en mémoire, `None` si rien n'est chargé.
     pub model: Option<String>,
     pub gpu: bool,
-    /// Taille des poids du modèle (Mo).
+    /// Model weights size (MB).
     pub model_mb: u64,
-    /// En cours d'utilisation (transcription ou dictée).
     pub in_use: bool,
-    /// Secondes avant libération automatique.
+    /// Seconds before automatic unload.
     pub expires_in: Option<u64>,
     pub vram: Option<hardware::VramUsage>,
 }
 
 pub fn engine_info() -> EngineInfo {
     let holds = HOLDS.load(Ordering::SeqCst) > 0;
-    // Verrou pris = transcription en cours : le modèle est chargé mais illisible ici.
+    // Lock taken = transcription running: the model is loaded but unreadable here.
     let (model, locked) = match ENGINE.try_lock() {
         Ok(g) => (g.as_ref().map(|l| (l.model_id, l.gpu)), false),
         Err(_) => (BUSY_MODEL.lock().unwrap().clone(), true),
@@ -179,7 +172,6 @@ pub fn engine_info() -> EngineInfo {
     }
 }
 
-/// Charge le modèle en avance (ex. pendant que l'utilisateur dicte).
 pub fn warm(s: &Settings) {
     let m = resolve_model(s);
     if !models::installed(m) {
@@ -191,14 +183,13 @@ pub fn warm(s: &Settings) {
     }
 }
 
-/// Charge le modèle si besoin. Renvoie la durée du chargement s'il a eu lieu (enregistrée
-/// dans les statistiques).
+/// Returns the load time (ms) if the model had to be loaded.
 fn ensure(guard: &mut Option<Loaded>, s: &Settings, m: &'static ModelInfo) -> Result<Option<u64>, String> {
     let use_gpu = s.local_use_gpu && hardware().gpu_usable();
     let path = models::path_of(m);
     if !matches!(&*guard, Some(l) if l.file == path && l.want_gpu == use_gpu) {
         *BUSY_MODEL.lock().unwrap() = None;
-        *guard = None; // libère la VRAM avant de charger un autre modèle
+        *guard = None; // free VRAM before loading another model
         let t0 = Instant::now();
         let mut l = load(&path, m.id, use_gpu)?;
         let ms = t0.elapsed().as_millis() as u64;
@@ -220,17 +211,16 @@ struct Region {
     speaker: Option<String>,
 }
 
-/// Diarisation d'une piste.
 pub enum Diar {
     Off,
-    /// Lancée avec la transcription (nombre de locuteurs imposé ou non).
+    /// Run alongside the transcription, with an optional forced speaker count.
     Run(Option<u32>),
-    /// Déjà lancée en fond (`prefetch_session`).
+    /// Already running in the background (`prefetch_session`).
     Pre(Prefetch),
 }
 
-/// Diarisation lancée à l'avance, pendant la transcription d'une autre piste. Abandonnée
-/// entre deux lots/fenêtres si elle est lâchée (transcription en erreur).
+/// Diarization started ahead, during another track's transcription. Dropping it cancels the
+/// work at the next batch/window boundary.
 pub struct Prefetch {
     done: Arc<AtomicU32>,
     cancel: Arc<AtomicBool>,
@@ -238,7 +228,7 @@ pub struct Prefetch {
 }
 
 impl Prefetch {
-    /// Attend les tours de la piste. `None` si déjà reçus.
+    /// `None` if already received.
     pub fn wait(&mut self) -> Option<Result<Vec<diarize::Turn>, String>> {
         self.rx.take().map(|rx| rx.recv().unwrap_or_else(|_| Err("diarisation interrompue".into())))
     }
@@ -250,15 +240,14 @@ impl Drop for Prefetch {
     }
 }
 
-/// Une diarisation à la fois : les pistes d'une session ne se disputent pas le CPU.
+/// One diarization at a time, so session tracks do not compete for the CPU.
 static DIAR_QUEUE: Mutex<()> = Mutex::new(());
 
-/// Lance en fond la diarisation de toutes les pistes d'une session, dans l'ordre, dès le début :
-/// elle tourne pendant la transcription des pistes précédentes.
+/// Diarizes all session tracks in order in the background, while earlier tracks are transcribed.
 ///
-/// `total` : nombre total de voix de la session, toutes pistes confondues. Sans lui, chaque piste
-/// est rendue dès son analyse finie, avec son nombre de voix détecté. Avec lui, toutes les pistes
-/// sont analysées d'abord, puis le total est réparti entre elles (`diarize::split_total`).
+/// `total`: voice count across the whole session. Without it, each track is sent as soon as it is
+/// analyzed, with its detected count. With it, all tracks are analyzed first, then the total is
+/// split between them (`diarize::split_total`).
 pub fn prefetch_session(files: &[PathBuf], total: Option<u32>) -> Vec<Prefetch> {
     let n = files.len();
     let done: Vec<_> = (0..n).map(|_| Arc::new(AtomicU32::new(0))).collect();
@@ -267,7 +256,7 @@ pub fn prefetch_session(files: &[PathBuf], total: Option<u32>) -> Vec<Prefetch> 
     let (d, c, files) = (done.clone(), cancel.clone(), files.to_vec());
     std::thread::spawn(move || {
         let _queue = DIAR_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
-        // Chaque piste reçoit un seul message. Piste en échec : transcrite sans locuteurs.
+        // Exactly one message per track. A failed track is transcribed without speakers.
         let send = |i: usize, r: Result<Vec<diarize::Turn>, String>| {
             d[i].store(1000, Ordering::Relaxed);
             let _ = txs[i].send(r);
@@ -275,7 +264,7 @@ pub fn prefetch_session(files: &[PathBuf], total: Option<u32>) -> Vec<Prefetch> 
         let mut analyses = Vec::with_capacity(n);
         for (i, file) in files.iter().enumerate() {
             if c.iter().any(|c| c.load(Ordering::Relaxed)) && total.is_some() {
-                return; // Session abandonnée : la répartition n'aura pas lieu.
+                return; // the split needs every track
             }
             let analysis = if c[i].load(Ordering::Relaxed) {
                 Err("diarisation annulée".to_string())
@@ -301,12 +290,11 @@ pub fn prefetch_session(files: &[PathBuf], total: Option<u32>) -> Vec<Prefetch> 
     done.into_iter().zip(cancel).zip(rxs).map(|((done, cancel), rx)| Prefetch { done, cancel, rx: Some(rx) }).collect()
 }
 
-/// Transcrit un fichier (appel bloquant : à exécuter hors du runtime async).
+/// Blocking: run off the async runtime.
 pub fn transcribe(s: &Settings, file: &Path, diarize: bool, speakers: Option<u32>, progress: Progress) -> Result<(Vec<RawSeg>, Timing), String> {
     transcribe_with(s, file, if diarize { Diar::Run(speakers) } else { Diar::Off }, progress)
 }
 
-/// Comme `transcribe`, avec une diarisation éventuellement déjà lancée.
 pub fn transcribe_with(s: &Settings, file: &Path, diar: Diar, progress: Progress) -> Result<(Vec<RawSeg>, Timing), String> {
     installed_model(s)?;
     progress(0.02, &tr!("décodage audio", "decoding audio", "decodificando audio", "Audio dekodieren"));
@@ -318,7 +306,6 @@ pub fn transcribe_with(s: &Settings, file: &Path, diar: Diar, progress: Progress
     Ok((segs, timing))
 }
 
-/// Modèle local choisi, s'il est téléchargé.
 fn installed_model(s: &Settings) -> Result<&'static ModelInfo, String> {
     let m = resolve_model(s);
     if !models::installed(m) {
@@ -328,12 +315,11 @@ fn installed_model(s: &Settings) -> Result<&'static ModelInfo, String> {
     Ok(m)
 }
 
-/// Transcrit de l'audio mono 16 kHz déjà en mémoire (dictée, fichiers décodés).
-/// Renvoie aussi les temps mesurés : le chargement du modèle est compté à part.
+/// `audio` is mono 16 kHz. Model load time is counted separately in `Timing`.
 ///
-/// Avec diarisation, la séparation des voix (ONNX Runtime CPU) tourne en même temps que Whisper,
-/// qui transcrit les tours de la détection de parole. Chaque mot reçoit ensuite la voix qui parlait
-/// à son instant. Durée d'une piste : la plus longue des deux étapes au lieu de leur somme.
+/// Diarization (ONNX Runtime CPU) runs concurrently with Whisper, which transcribes the VAD turns;
+/// each word then gets the voice speaking at its instant. A track takes the longer of the two
+/// stages instead of their sum.
 pub fn transcribe_pcm(s: &Settings, audio: &[f32], diarize: bool, speakers: Option<u32>, progress: Progress) -> Result<(Vec<RawSeg>, Timing), String> {
     run_pcm(s, audio, if diarize { Diar::Run(speakers) } else { Diar::Off }, progress)
 }
@@ -353,7 +339,7 @@ fn run_pcm(s: &Settings, audio: &[f32], diar: Diar, progress: Progress) -> Resul
     }
     let total: f64 = regions.iter().map(|r| r.end - r.start).sum();
 
-    // Avancement des deux calculs (millièmes), combiné en une seule progression.
+    // Progress of both computations in thousandths, combined into one.
     let (run, mut pre) = match diar {
         Diar::Off => (None, None),
         Diar::Run(n) => (Some(n), None),
@@ -417,25 +403,22 @@ fn run_pcm(s: &Settings, audio: &[f32], diar: Diar, progress: Progress) -> Resul
     Ok((out, timing))
 }
 
-/// État Whisper gardé d'un appel de `decode` à l'autre, avec le modèle (fichier, GPU) qui l'a créé.
+/// Whisper state kept across `decode` calls, with the model (file, GPU) that created it.
 type KeptState = Option<(PathBuf, bool, WhisperState)>;
 
-/// Passe Whisper sur des blocs, dans l'ordre. `state`, `lang_votes` (langues détectées) et `words`
-/// sont prolongés d'un appel à l'autre : la dictée au fil de l'eau (`Live`) transcrit ses blocs en
-/// plusieurs fois avec le même résultat qu'en une seule. L'état compte : il porte le générateur
-/// aléatoire des nouvelles tentatives à température plus haute, un état neuf change le texte.
-/// `on_block` reçoit la parole de chaque bloc.
+/// `state`, `lang_votes` and `words` carry over between calls so that `Live` gets the same result
+/// over several calls as in one. The state matters: it holds the RNG of higher-temperature
+/// retries, and a fresh state changes the text. `on_block` receives each block's speech duration.
 #[allow(clippy::too_many_arguments)]
 fn decode(s: &Settings, m: &'static ModelInfo, blocks: &[Block], state: &mut KeptState, lang_votes: &mut Vec<(String, f64)>, words: &mut Vec<Word>, timing: &mut Timing, on_block: &mut dyn FnMut(f64)) -> Result<(), String> {
     let mut guard = ENGINE.lock().unwrap();
     if let Some(ms) = ensure(&mut guard, s, m)? {
         timing.load_ms = Some(timing.load_ms.unwrap_or(0) + ms);
     }
-    *LAST_USED.lock().unwrap() = None; // en cours d'usage : pas d'expiration
-    let _touch = Touch; // relance le délai en sortie, même sur erreur
+    *LAST_USED.lock().unwrap() = None; // in use: no expiry
+    let _touch = Touch; // restarts the delay on exit, even on error
     let loaded = guard.as_ref().unwrap();
     timing.gpu = loaded.gpu;
-    // Chrono lancé une fois le modèle chargé : le chargement n'est pas du temps de transcription.
     let t_whisper = Instant::now();
     if !matches!(state, Some((f, g, _)) if *f == loaded.file && *g == loaded.gpu) {
         *state = Some((loaded.file.clone(), loaded.gpu, loaded.ctx.create_state().map_err(|e| format!("Whisper : {e}"))?));
@@ -447,11 +430,10 @@ fn decode(s: &Settings, m: &'static ModelInfo, blocks: &[Block], state: &mut Kep
 
     for blk in blocks {
         let speech: f64 = blk.pieces.iter().map(|p| p.len).sum();
-        // Peu de parole : détection de langue peu fiable, on garde la langue dominante.
         let dominant = dominant_lang(&lang_votes);
         let mut lang = if speech < SHORT_REGION { dominant.clone() } else { None };
-        // Langue détectée avant le décodage, pour choisir l'amorce dans cette langue.
-        // Même détection que le mode "auto" de Whisper, faite une seule fois ici.
+        // Detect the language before decoding to pick the prompt in that language.
+        // Same detection as Whisper's "auto" mode.
         if lang.is_none() && state.pcm_to_mel(&blk.pcm, threads as usize).is_ok() {
             if let Ok((id, _)) = state.lang_detect(0, threads as usize) {
                 lang = whisper_rs::get_lang_str(id).map(str::to_string);
@@ -468,8 +450,8 @@ fn decode(s: &Settings, m: &'static ModelInfo, blocks: &[Block], state: &mut Kep
         p.set_language(Some(lang));
         p.set_translate(false);
         p.set_no_context(true);
-        // Amorce ponctuée dans la langue du passage : sans elle, Large v3 omet souvent
-        // majuscules et ponctuation. Langue sans amorce : rien, pour ne biaiser aucune langue.
+        // Without a punctuated prompt, Large v3 often drops capitals and punctuation.
+        // No prompt for other languages, to bias none.
         if let Some(prompt) = prompt_for(lang) {
             p.set_initial_prompt(prompt);
         }
@@ -489,13 +471,13 @@ fn decode(s: &Settings, m: &'static ModelInfo, blocks: &[Block], state: &mut Kep
             }
         }
 
-        // Chaque mot est rendu à l'instant de la piste d'où il vient (horodatage DTW).
+        // Map each word back to its track time (DTW timestamps).
         for seg in state.as_iter() {
             let unsure = seg.no_speech_probability() > 0.8;
             for i in 0..seg.n_tokens() {
                 let Some(tok) = seg.get_token(i) else { continue };
                 if tok.token_id() >= eot {
-                    continue; // jetons spéciaux et horodatages
+                    continue; // special and timestamp tokens
                 }
                 let d = tok.token_data();
                 let t = if d.t_dtw >= 0 { d.t_dtw as f64 / 100.0 } else { (d.t0 + d.t1) as f64 / 200.0 };
@@ -511,24 +493,20 @@ fn decode(s: &Settings, m: &'static ModelInfo, blocks: &[Block], state: &mut Kep
     Ok(())
 }
 
-/// Transcription au fil de l'eau, pour la dictée : l'audio arrive pendant que l'utilisateur
-/// parle, et chaque bloc est transcrit dès que la suite ne peut plus le changer. Le résultat est
-/// celui de `transcribe_pcm` sur l'audio complet (sans diarisation) : même détection de parole,
-/// mêmes blocs, même choix de langue, mêmes réglages Whisper. À la fin, il ne reste que le
-/// dernier bloc (28 s de parole au plus) à transcrire.
+/// Streaming transcription for dictation: each block is transcribed as soon as later audio can no
+/// longer change it. The result equals `transcribe_pcm` on the whole audio (without diarization).
+/// At the end only the last block (28 s of speech at most) remains to transcribe.
 ///
-/// Pourquoi les blocs déjà formés ne bougent plus : un nouveau tour de parole ne peut que
-/// prolonger le dernier tour fusionné (`merge`), qui est dans le dernier bloc. Les blocs
-/// précédents sont donc ceux que `pack` produirait sur l'audio complet.
+/// Earlier blocks are final because a new turn can only extend the last merged turn (`merge`),
+/// which is in the last block.
 pub struct Live {
     s: Settings,
     m: &'static ModelInfo,
     vad: vad::SileroVad,
-    /// Tout l'audio reçu, depuis le début.
     audio: Vec<f32>,
-    /// Échantillons déjà passés à la VAD.
+    /// Samples already fed to the VAD.
     fed: usize,
-    /// Tours de parole bruts (VAD) pas encore transcrits.
+    /// Raw VAD turns not yet transcribed.
     regions: Vec<Region>,
     state: KeptState,
     lang_votes: Vec<(String, f64)>,
@@ -543,7 +521,7 @@ impl Live {
         Ok(Self { s: s.clone(), m, vad: vad::SileroVad::new()?, audio: Vec::new(), fed: 0, regions: Vec::new(), state: None, lang_votes: Vec::new(), words: Vec::new(), timing })
     }
 
-    /// Ajoute de l'audio mono 16 kHz. Transcrit les blocs devenus définitifs (bloquant).
+    /// Mono 16 kHz. Blocking: transcribes the blocks that became final.
     pub fn push(&mut self, pcm: &[f32]) -> Result<(), String> {
         self.audio.extend_from_slice(pcm);
         let t = Instant::now();
@@ -560,7 +538,7 @@ impl Live {
         Ok(())
     }
 
-    /// Transcrit les blocs complets, ou tout ce qui reste si `last`.
+    /// Transcribes final blocks, or everything left if `last`.
     fn commit(&mut self, last: bool) -> Result<(), String> {
         let blocks = take_final(&mut self.regions, &self.audio, last);
         if blocks.is_empty() {
@@ -572,7 +550,6 @@ impl Live {
         Ok(())
     }
 
-    /// Fin de l'audio : transcrit le reste et renvoie le tout.
     pub fn finish(mut self) -> Result<(Vec<RawSeg>, Timing), String> {
         let t = Instant::now();
         if self.fed < self.audio.len() {
@@ -592,8 +569,8 @@ impl Live {
     }
 }
 
-/// Blocs définitifs parmi les tours bruts `regions` (tous si `last`), retirés de `regions`.
-/// Le dernier bloc peut encore grandir : ses tours restent en attente.
+/// Removes and returns the final blocks of `regions` (all if `last`). The last block can still
+/// grow, so its turns stay pending.
 fn take_final(regions: &mut Vec<Region>, audio: &[f32], last: bool) -> Vec<Block> {
     let merged = merge(regions.clone(), audio.len() as f64 / SR);
     let mut blocks = pack(&merged, audio);
@@ -607,11 +584,9 @@ fn take_final(regions: &mut Vec<Region>, audio: &[f32], last: bool) -> Vec<Block
     blocks
 }
 
-/// Passe de chauffe sur les 5 premières secondes de `audio`, avec la même stratégie de décodage
-/// que la transcription. Le premier passage d'un modèle sur GPU prépare les calculs Vulkan propres
-/// à sa taille et au beam search (lent, jusqu'à 15 s pour Small) : sans chauffe, le benchmark
-/// mesurerait cette préparation. Du silence ou un décodage glouton ne suffisent pas : le beam
-/// search resterait à préparer pendant la mesure. Renvoie la durée de la chauffe.
+/// Decodes the first 5 s of `audio` with the real decoding strategy. A model's first GPU pass
+/// prepares Vulkan pipelines for its size and beam search (up to 15 s for Small), which the
+/// benchmark must not measure. Silence or greedy decoding would leave beam search unprepared.
 fn warmup(audio: &[f32]) -> u64 {
     let g = ENGINE.lock().unwrap();
     let Some(loaded) = g.as_ref() else { return 0 };
@@ -631,8 +606,8 @@ fn warmup(audio: &[f32]) -> u64 {
     t0.elapsed().as_millis() as u64
 }
 
-/// Benchmark d'un modèle : déchargement, chargement à froid mesuré, puis transcription de
-/// `audio` sans diarisation, après une passe de chauffe non comptée (`warmup`). Refusé si le moteur est en cours d'utilisation.
+/// Unloads, measures a cold load, warms up (not counted), then transcribes `audio` without
+/// diarization. Refused if the engine is in use.
 pub fn bench(s: &Settings, model: &str, audio: &[f32], source: &str, source_label: &str) -> Result<stats::Bench, String> {
     let m = models::get(model).ok_or_else(|| tr!("Modèle inconnu", "Unknown model", "Modelo desconocido", "Unbekanntes Modell"))?;
     if !models::installed(m) {
@@ -656,10 +631,10 @@ pub fn bench(s: &Settings, model: &str, audio: &[f32], source: &str, source_labe
     Ok(b)
 }
 
-/// Pause au-delà de laquelle on commence un nouveau segment.
+/// Pause (s) that starts a new segment.
 const MERGE_PAUSE: f64 = 1.5;
 
-/// Amorce ponctuée par langue (code Whisper). Elle sert de modèle de style, jamais de texte.
+/// Punctuated prompt per Whisper language code: a style model, never output text.
 fn prompt_for(lang: &str) -> Option<&'static str> {
     Some(match lang {
         "fr" => "Bonjour, ça va ? Oui, très bien. Ok, on fait le call.",
@@ -673,13 +648,11 @@ fn prompt_for(lang: &str) -> Option<&'static str> {
     })
 }
 
-/// Jeton Whisper placé dans la piste.
 struct Word {
-    /// Bloc Whisper d'origine : un segment ne déborde jamais d'un bloc.
+    /// Source block: a segment never spans two blocks.
     block: usize,
-    /// Instant dans la piste (s).
+    /// Track time (s).
     at: f64,
-    /// Voix du tour d'où vient le mot (`None` sans diarisation).
     speaker: Option<String>,
     unsure: bool,
     lang: Option<String>,
@@ -696,8 +669,7 @@ struct Cur {
     bytes: Vec<u8>,
 }
 
-/// Regroupe les mots en segments : un segment est coupé quand le bloc ou la voix change, ou après
-/// une pause de plus de `MERGE_PAUSE`. `speaker` donne la voix de chaque mot.
+/// A segment ends when the block or voice changes, or after a pause over `MERGE_PAUSE`.
 fn group(words: Vec<Word>, speaker: impl Fn(&Word) -> Option<String>) -> Vec<RawSeg> {
     let mut out = Vec::new();
     let flush = |c: Option<Cur>, out: &mut Vec<RawSeg>| {
@@ -733,7 +705,7 @@ fn group(words: Vec<Word>, speaker: impl Fn(&Word) -> Option<String>) -> Vec<Raw
     out
 }
 
-/// Morceau de parole placé dans un bloc : `at` = position dans le bloc, `start` = dans la piste.
+/// `at`: position in the block, `start`: position in the track.
 struct Piece {
     at: f64,
     start: f64,
@@ -741,16 +713,15 @@ struct Piece {
     speaker: Option<String>,
 }
 
-/// Bloc ≤ 30 s envoyé à Whisper : plusieurs tours de parole séparés par 1 s de silence.
-/// Whisper encode toujours une fenêtre de 30 s : regrouper évite de payer une passe par tour.
+/// Several turns separated by 1 s of silence, up to 30 s. Whisper always encodes a 30 s window,
+/// so packing avoids paying one pass per turn.
 struct Block {
     pcm: Vec<f32>,
     pieces: Vec<Piece>,
 }
 
 impl Block {
-    /// Tour de parole contenant l'instant `t` du bloc. Un mot tombant dans le silence qui suit
-    /// un tour (ponctuation, fin de phrase) lui reste rattaché.
+    /// A word in the silence after a turn (punctuation, sentence end) stays attached to that turn.
     fn piece_at(&self, t: f64) -> usize {
         self.pieces.iter().rposition(|p| p.at <= t + 0.1).unwrap_or(0)
     }
@@ -785,7 +756,7 @@ fn pack(regions: &[Region], audio: &[f32]) -> Vec<Block> {
     }
     for b in &mut blocks {
         if b.pcm.len() < (SR * 1.1) as usize {
-            b.pcm.resize((SR * 1.1) as usize, 0.0); // whisper.cpp ignore les entrées < 1 s
+            b.pcm.resize((SR * 1.1) as usize, 0.0); // whisper.cpp ignores inputs under 1 s
         }
     }
     blocks
@@ -800,8 +771,7 @@ fn load(path: &Path, model_id: &str, gpu: bool) -> Result<Loaded, String> {
     };
     let mut params = WhisperContextParameters::default();
     params.use_gpu(gpu);
-    // Horodatage DTW par mot : nécessaire pour attribuer chaque mot au bon locuteur
-    // (incompatible avec flash-attention).
+    // Per-word DTW timestamps (needed to assign speakers) are incompatible with flash-attention.
     params.flash_attn(false);
     params.dtw_parameters(DtwParameters { mode: DtwMode::ModelPreset { model_preset: preset }, ..Default::default() });
     match WhisperContext::new_with_params(path, params) {
@@ -825,7 +795,7 @@ fn dominant_lang(votes: &[(String, f64)]) -> Option<String> {
     acc.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|(l, _)| l.to_string())
 }
 
-/// Formules que Whisper invente sur du bruit (sous-titres de vidéos d'entraînement).
+/// Phrases Whisper invents on noise (subtitles from its training videos).
 fn is_hallucination(t: &str) -> bool {
     let l = t.to_lowercase();
     const PATTERNS: &[&str] = &[
@@ -835,9 +805,7 @@ fn is_hallucination(t: &str) -> bool {
     PATTERNS.iter().any(|p| l.contains(p))
 }
 
-// ------------------------------------------------------------------ découpage
-
-/// Ajoute à `out` les tours de parole terminés. Renvoie vrai s'il y en avait.
+/// Returns whether any turn was added.
 fn drain_vad(vad: &mut vad::SileroVad, out: &mut Vec<Region>) -> bool {
     let mut any = false;
     while let Some((start, end)) = vad.pop() {
@@ -859,7 +827,7 @@ fn vad_regions(audio: &[f32]) -> Result<Vec<Region>, String> {
     Ok(out)
 }
 
-/// Élargit légèrement chaque tour, puis fusionne les tours proches d'un même locuteur.
+/// Pads each turn, then merges close turns of the same speaker.
 fn merge(mut regions: Vec<Region>, duration: f64) -> Vec<Region> {
     regions.sort_by(|a, b| a.start.total_cmp(&b.start));
     let mut out: Vec<Region> = Vec::new();
@@ -891,7 +859,7 @@ mod tests {
         assert_eq!(blocks.len(), 2);
         let b = &blocks[0];
         assert_eq!(b.pieces.len(), 2);
-        // 2 s de « a », 1 s de silence, puis « b » à 3 s dans le bloc.
+        // 2 s of "a", 1 s of silence, then "b" at 3 s in the block.
         assert_eq!(b.piece_at(3.5), 1);
         assert!((b.to_source(1, 3.5) - 50.5).abs() < 1e-6);
         assert_eq!(b.piece_at(2.2), 0);
@@ -922,7 +890,6 @@ mod tests {
 
     #[test]
     fn live_blocks_match_whole_audio() {
-        // Tours de parole variés : courts, longs, rapprochés (fusionnés) ou séparés.
         let mut raw = Vec::new();
         let mut t = 0.3;
         let mut seed = 7u32;
@@ -939,7 +906,7 @@ mod tests {
         let sig = |b: &Block| b.pieces.iter().map(|p| ((p.start * 1000.0).round() as i64, (p.len * 1000.0).round() as i64)).collect::<Vec<_>>();
         let whole: Vec<_> = pack(&merge(raw.clone(), total), &audio).iter().map(sig).collect();
 
-        // La VAD rend un tour 0,5 s après sa fin : l'audio reçu s'arrête là.
+        // The VAD emits a turn 0.5 s after its end: received audio stops there.
         let mut pending = Vec::new();
         let mut live = Vec::new();
         for r in &raw {

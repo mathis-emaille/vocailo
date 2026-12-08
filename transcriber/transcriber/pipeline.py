@@ -1,11 +1,7 @@
-"""Chaîne de transcription : VAD / diarisation -> Whisper par tour de parole.
+"""Transcription pipeline: VAD / diarization, then Whisper per speech turn.
 
-Stratégie pour le mélange de langues (« franglais ») :
-on découpe d'abord l'audio en tours de parole (pyannote si diarisation, sinon Silero VAD),
-puis chaque tour (≤ 30 s) est transcrit séparément par Whisper avec détection automatique de la
-langue. La langue est donc ré-estimée à chaque prise de parole, et Whisper large-v3 conserve
-les mots anglais insérés dans une phrase française. Le VAD évite aussi les hallucinations
-classiques de Whisper sur les longs silences.
+Each turn (<= 30 s) is transcribed separately with language detection, so mixed-language
+speech gets its language re-estimated per turn. VAD also avoids Whisper hallucinations on long silences.
 """
 
 from __future__ import annotations
@@ -25,7 +21,7 @@ log = logging.getLogger("transcriber")
 SR = 16_000
 Progress = Callable[[float, str], None]
 
-# Phrases fantômes fréquentes de Whisper sur du silence ou du bruit.
+# Common Whisper ghost phrases on silence or noise.
 HALLUCINATIONS = re.compile(
     r"(sous-titr|amara\.org|merci d'avoir regard|thanks? for watching|abonnez-vous|"
     r"subtitles by|transcribed by|♪)",
@@ -34,7 +30,7 @@ HALLUCINATIONS = re.compile(
 
 
 def lang_code(lang: Optional[str]) -> Optional[str]:
-    """« french » -> « fr » (la pipeline Whisper renvoie le nom complet)."""
+    """"french" -> "fr" (the Whisper pipeline returns the full name)."""
     if not lang:
         return None
     lang = lang.strip("<|>").lower()
@@ -47,7 +43,7 @@ def lang_code(lang: Optional[str]) -> Optional[str]:
 
 
 def device_info() -> tuple[str, str]:
-    """(device torch, description lisible)."""
+    """(torch device, readable description)."""
     if torch.cuda.is_available():
         name = torch.cuda.get_device_name(0)
         backend = "ROCm" if getattr(torch.version, "hip", None) else "CUDA"
@@ -56,7 +52,7 @@ def device_info() -> tuple[str, str]:
 
 
 def load_audio(path: str) -> np.ndarray:
-    """Décode n'importe quel fichier audio en mono float32 16 kHz."""
+    """Decodes any audio file to mono float32 at 16 kHz."""
     try:
         import soundfile as sf
         from scipy.signal import resample_poly
@@ -67,7 +63,7 @@ def load_audio(path: str) -> np.ndarray:
             g = np.gcd(sr, SR)
             mono = resample_poly(mono, SR // g, sr // g).astype(np.float32)
         return mono
-    except Exception as e:  # format non géré par libsndfile -> ffmpeg
+    except Exception as e:  # format not handled by libsndfile -> ffmpeg
         log.info("soundfile a échoué (%s), essai avec ffmpeg", e)
         out = subprocess.run(
             ["ffmpeg", "-nostdin", "-i", path, "-f", "s16le", "-ac", "1", "-ar", str(SR), "-"],
@@ -85,7 +81,7 @@ class Region:
 
 
 def merge_regions(regions: list[Region], max_gap: float = 1.0, max_len: float = 28.0) -> list[Region]:
-    """Fusionne les régions consécutives d'un même locuteur (pause courte, durée ≤ max_len)."""
+    """Merges consecutive same-speaker regions separated by <= max_gap, up to max_len seconds."""
     out: list[Region] = []
     for r in sorted(regions, key=lambda r: r.start):
         if r.end - r.start < 0.2:
@@ -110,8 +106,6 @@ class Pipeline:
         self.vad = None
         self.diar = None
         self.diar_error: Optional[str] = None
-
-    # ------------------------------------------------------------ chargement
 
     def load(self) -> None:
         from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor, pipeline
@@ -150,8 +144,6 @@ class Pipeline:
                 self.diar_error = f"Diarisation indisponible : {e}"
                 log.exception("Chargement pyannote impossible")
         log.info("Modèles prêts.")
-
-    # ------------------------------------------------------------ étapes
 
     def speech_regions(self, audio: np.ndarray) -> list[Region]:
         from silero_vad import get_speech_timestamps
@@ -204,8 +196,8 @@ class Pipeline:
         for i in range(0, len(regions), self.batch_size):
             batch = regions[i : i + self.batch_size]
             arrays = [audio[int(r.start * SR) : int(r.end * SR)] for r in batch]
-            # Tours de parole <= 28 s : pas besoin de chunk_length_s. Décodage glouton explicite :
-            # avec la config par défaut, transformers 4.57 part dans un beam search qui ne termine pas.
+            # Turns are <= 28 s, so no chunk_length_s. Explicit greedy decoding: with the default
+            # config, transformers 4.57 runs a beam search that never ends.
             outs = self.asr(
                 arrays,
                 batch_size=self.batch_size,

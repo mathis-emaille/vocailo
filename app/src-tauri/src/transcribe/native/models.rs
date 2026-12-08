@@ -1,7 +1,5 @@
-//! Catalogue des modèles Whisper (format ggml de whisper.cpp), recommandation selon le
-//! matériel, et téléchargement au premier usage. La VAD Silero (630 Ko) est livrée avec
-//! l'application ; les modèles de diarisation (segmentation + empreintes, ~35 Mo) sont
-//! téléchargés automatiquement au premier usage.
+//! Silero VAD (630 KB) ships with the app; Whisper (ggml) and diarization models (~35 MB) are
+//! downloaded on first use.
 
 use super::hardware::Hardware;
 use serde::Serialize;
@@ -14,14 +12,14 @@ const BASE_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/mai
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct ModelInfo {
     pub id: &'static str,
-    /// `[fr, en, es, de]`, voir `label()` et `description()`.
+    /// `[fr, en, es, de]`.
     #[serde(skip)]
     pub labels: [&'static str; 4],
     #[serde(skip)]
     pub descriptions: [&'static str; 4],
     pub file: &'static str,
     pub size_mb: u64,
-    /// Mémoire vidéo conseillée pour l'exécuter confortablement sur GPU.
+    /// Recommended VRAM to run it comfortably on GPU.
     pub vram_mb: u64,
 }
 
@@ -73,20 +71,19 @@ pub fn get(id: &str) -> Option<&'static ModelInfo> {
     MODELS.iter().find(|m| m.id == id)
 }
 
-/// Choisit le meilleur modèle exploitable par cette machine.
 pub fn recommend(hw: &Hardware) -> &'static ModelInfo {
-    // GPU : Turbo partout. Large v3 transcrit 3 à 5 fois plus lentement (32 couches de décodage
-    // contre 4) pour une qualité très proche en français et en anglais ; il reste au choix.
+    // Turbo on any GPU: Large v3 is 3 to 5 times slower (32 decoder layers vs 4) for very close
+    // quality in French and English.
     let id = match (hw.gpu_usable(), hw.best_gpu()) {
         (true, Some(_)) => "large-v3-turbo-q5",
-        // Processeur seul : Turbo reste raisonnable sur un CPU récent, sinon Small.
+        // CPU only: Turbo stays reasonable on a recent CPU.
         _ if hw.threads >= 8 && hw.ram_mb >= 8000 => "large-v3-turbo-q5",
         _ => "small-q5",
     };
     get(id).unwrap()
 }
 
-/// Explique en une phrase pourquoi ce modèle est recommandé.
+/// One sentence explaining the recommendation.
 pub fn reason(hw: &Hardware) -> String {
     match (hw.gpu_usable(), hw.best_gpu()) {
         (true, Some(g)) if g.integrated => {
@@ -108,8 +105,6 @@ pub fn reason(hw: &Hardware) -> String {
     }
 }
 
-// ------------------------------------------------------------------ emplacements
-
 static MODELS_DIR: OnceLock<PathBuf> = OnceLock::new();
 static RESOURCES_DIR: OnceLock<PathBuf> = OnceLock::new();
 
@@ -122,12 +117,11 @@ pub fn models_dir() -> PathBuf {
     MODELS_DIR.get().cloned().unwrap_or_else(|| PathBuf::from("models"))
 }
 
-/// Emplacement du modèle téléchargé (dossier de données de l'utilisateur).
 fn download_path(m: &ModelInfo) -> PathBuf {
     models_dir().join(m.file)
 }
 
-/// Fichier à charger : le modèle téléchargé, sinon celui livré par l'installeur hors ligne.
+/// The downloaded model, else the one shipped by the offline installer.
 pub fn path_of(m: &ModelInfo) -> PathBuf {
     let p = download_path(m);
     if p.is_file() {
@@ -140,13 +134,10 @@ pub fn installed(m: &ModelInfo) -> bool {
     path_of(m).is_file()
 }
 
-/// Modèle fourni avec l'application (Silero VAD).
 pub fn bundled(file: &str) -> Result<PathBuf, String> {
     resource("models", file)
         .ok_or_else(|| tr!("Modèle intégré introuvable : {file}", "Bundled model not found: {file}", "Modelo integrado no encontrado: {file}", "Mitgeliefertes Modell nicht gefunden: {file}"))
 }
-
-// ------------------------------------------------------------------ diarisation à la demande
 
 pub struct DiarAsset {
     pub file: &'static str,
@@ -154,8 +145,6 @@ pub struct DiarAsset {
     pub size_bytes: u64,
 }
 
-/// Modèles ONNX de diarisation (segmentation pyannote community-1 + empreintes 3D-Speaker CAM++),
-/// téléchargés à la demande dans `<models_dir>/diarize/`.
 pub const DIAR_ASSETS: &[DiarAsset] = &[
     DiarAsset {
         file: "segmentation-community-1.onnx",
@@ -173,7 +162,7 @@ pub fn diarization_dir() -> PathBuf {
     models_dir().join("diarize")
 }
 
-/// Emplacement d'un modèle de diarisation : téléchargé, sinon fourni dans `resources/models/`.
+/// Downloaded, else shipped in `resources/models/`.
 pub fn diarization_path(file: &str) -> Result<PathBuf, String> {
     let p = diarization_dir().join(file);
     if p.is_file() {
@@ -193,7 +182,6 @@ pub fn diarization_installed() -> bool {
     DIAR_ASSETS.iter().all(|a| diarization_path(a.file).is_ok())
 }
 
-/// Télécharge les modèles de diarisation manquants (écriture atomique `.part`, essais multiples).
 pub async fn ensure_diarization(progress: impl Fn(u64, u64)) -> Result<(), String> {
     let missing: Vec<&DiarAsset> = DIAR_ASSETS.iter().filter(|a| diarization_path(a.file).is_err()).collect();
     if missing.is_empty() {
@@ -270,24 +258,20 @@ pub async fn ensure_diarization(progress: impl Fn(u64, u64)) -> Result<(), Strin
     Ok(())
 }
 
-/// Fichier livré dans `resources/<sub>/` (installé ou, en développement, celui du dépôt).
+/// File in `resources/<sub>/`: installed, or the repo copy in development.
 pub fn resource(sub: &str, file: &str) -> Option<PathBuf> {
     let candidates = [
         RESOURCES_DIR.get().map(|d| d.join("resources").join(sub).join(file)),
         RESOURCES_DIR.get().map(|d| d.join(sub).join(file)),
-        // Mode développement : fichiers du dépôt.
         Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources").join(sub).join(file)),
     ];
     candidates.into_iter().flatten().find(|p| p.is_file())
 }
 
-/// Extrait de référence du benchmark : lecture LibriVox de « From Rose Petals to Rose Oil »
-/// (anglais, 31 s, domaine public).
+/// LibriVox reading of "From Rose Petals to Rose Oil" (English, 31 s, public domain).
 pub fn bench_sample() -> Option<PathBuf> {
     resource("bench", "sample.mp3")
 }
-
-// ------------------------------------------------------------------ téléchargement
 
 static CANCEL: AtomicBool = AtomicBool::new(false);
 
@@ -295,8 +279,7 @@ pub fn cancel_download() {
     CANCEL.store(true, Ordering::SeqCst);
 }
 
-/// Télécharge un modèle dans un fichier .part puis le renomme (jamais de fichier tronqué).
-/// Message d'erreur avec ses causes (« error sending request » seul ne dit rien), sans l'URL.
+/// Error with its causes ("error sending request" alone says nothing), without the URL.
 fn error_chain(e: &reqwest::Error) -> String {
     let mut out = e.to_string();
     if let Some(u) = e.url() {
@@ -322,8 +305,7 @@ pub async fn download(m: &ModelInfo, progress: impl Fn(u64, u64)) -> Result<Path
         .user_agent("Vocailo")
         .build()
         .map_err(|e| e.to_string())?;
-    // La première requête échoue parfois (connexion TLS, redirection vers le CDN) alors que la
-    // suivante passe : quelques essais avant d'abandonner.
+    // The first request sometimes fails (TLS, CDN redirect) while the next one succeeds.
     let url = format!("{BASE_URL}{}", m.file);
     let mut attempt = 0;
     let mut resp = loop {
@@ -334,7 +316,7 @@ pub async fn download(m: &ModelInfo, progress: impl Fn(u64, u64)) -> Result<Path
                 eprintln!("téléchargement, essai {attempt} : {}", error_chain(&e));
                 tokio::time::sleep(std::time::Duration::from_millis(800 * attempt)).await;
             }
-            // Le préfixe « Téléchargement impossible » est ajouté par l'interface.
+            // The UI adds the "Download failed" prefix.
             Err(e) => return Err(error_chain(&e)),
         }
     };
@@ -353,7 +335,7 @@ pub async fn download(m: &ModelInfo, progress: impl Fn(u64, u64)) -> Result<Path
             tr!("connexion interrompue : {e}", "connection lost: {e}", "conexión interrumpida: {e}", "Verbindung unterbrochen: {e}")
         })? {
             if CANCEL.load(Ordering::SeqCst) {
-                // Code stable, traduit par l'interface.
+                // Stable code, translated by the UI.
                 return Err("cancelled".into());
             }
             f.write_all(&chunk).await.map_err(|e| e.to_string())?;
@@ -381,7 +363,7 @@ pub async fn download(m: &ModelInfo, progress: impl Fn(u64, u64)) -> Result<Path
     Ok(dest)
 }
 
-/// Supprime le modèle téléchargé. Celui de l'installeur hors ligne reste en place.
+/// The offline installer's copy stays in place.
 pub fn delete(m: &ModelInfo) -> Result<(), String> {
     let p = download_path(m);
     if p.exists() {
@@ -390,7 +372,6 @@ pub fn delete(m: &ModelInfo) -> Result<(), String> {
     Ok(())
 }
 
-/// Supprime les téléchargements interrompus (ex. fermeture de l'appli).
 pub fn cleanup_partial(dir: &Path) {
     for d in [dir.to_path_buf(), dir.join("diarize")] {
         if let Ok(rd) = std::fs::read_dir(&d) {

@@ -29,11 +29,9 @@ const RETENTION: { min: number; key: "ret.15m" | "ret.1h" | "ret.1d" | "ret.3d" 
   { min: 0, key: "dict.never" },
 ];
 
-// ------------------------------------------------------------------ raccourcis
-
 const MODS = ["Control", "Shift", "Alt", "Meta"];
 
-/** `KeyboardEvent.code` vers le nom de touche compris par le backend (`global-hotkey`). */
+/** `KeyboardEvent.code` to the key name the backend (`global-hotkey`) understands. */
 function keyName(code: string): string | null {
   if (/^Key[A-Z]$/.test(code)) return code.slice(3);
   if (/^Digit\d$/.test(code)) return code.slice(5);
@@ -43,7 +41,6 @@ function keyName(code: string): string | null {
   return ok.includes(code) ? code : null;
 }
 
-/** Libellé lisible d'un raccourci, avec les noms de touches de la langue courante. */
 function prettyParts(sc: string): string[] {
   const de = locale().startsWith("de");
   const fr = locale().startsWith("fr");
@@ -75,7 +72,6 @@ function Keys({ value, big }: { value: string; big?: boolean }) {
   );
 }
 
-/** Champ d'un raccourci : clic pour enregistrer une combinaison, Échap annule, Suppr efface. */
 function ShortcutButton({ value, onChange, disabled, conflict }: { value: string; onChange: (v: string) => void; disabled?: boolean; conflict?: boolean }) {
   const t = useT();
   const [rec, setRec] = useState(false);
@@ -105,7 +101,7 @@ function ShortcutButton({ value, onChange, disabled, conflict }: { value: string
     }
     const k = keyName(e.code);
     if (!k) return;
-    // Sans modificateur, seules les touches de fonction : sinon la touche serait volée partout.
+    // Without a modifier, only function keys: any other key would be stolen system-wide.
     if (!mods.length && !/^F\d/.test(k)) {
       setWarn(true);
       setTimeout(() => setWarn(false), 1600);
@@ -148,10 +144,7 @@ function ShortcutButton({ value, onChange, disabled, conflict }: { value: string
   );
 }
 
-/**
- * Gros bouton de dictée du héros. Écoute seul l'événement `dictation` (niveau à 25 images/s)
- * pour ne pas redessiner l'historique à chaque mise à jour.
- */
+/** Listens to the `dictation` event (levels at 25 fps) on its own so the history does not re-render. */
 function DictateButton({ onPhase }: { onPhase: (p: DictationEvent["phase"], elapsed: number) => void }) {
   const t = useT();
   const [phase, setPhase] = useState<DictationEvent["phase"]>("hidden");
@@ -212,8 +205,6 @@ function DictateButton({ onPhase }: { onPhase: (p: DictationEvent["phase"], elap
   );
 }
 
-// ------------------------------------------------------------------ historique
-
 function dayLabel(iso: string): string {
   const d = new Date(iso);
   const today = new Date();
@@ -226,7 +217,6 @@ function dayLabel(iso: string): string {
 
 const wordCount = (s: string) => (s.trim() ? s.trim().split(/\s+/).length : 0);
 
-/** Temps restant avant l'effacement automatique, en clair (« 2 j », « 5 h », « 12 min »). */
 function remaining(iso: string, retentionMin: number): string | null {
   if (!retentionMin) return null;
   const left = new Date(iso).getTime() + retentionMin * 60_000 - Date.now();
@@ -243,7 +233,6 @@ const LabelWithHint = ({ icon, label, hint }: { icon: ReactNode; label: string; 
   </span>
 );
 
-/** Un raccourci : libellé et interrupteur sur une ligne, la combinaison en dessous sur toute la largeur. */
 function ShortcutRow({ icon, label, hint, on, onToggle, disabled, conflict, children }: { icon: ReactNode; label: string; hint: string; on: boolean; onToggle: (v: boolean) => void; disabled: boolean; conflict?: boolean; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-2.5 py-3.5 first:pt-0 last:pb-0">
@@ -272,7 +261,6 @@ function ShortcutRow({ icon, label, hint, on, onToggle, disabled, conflict, chil
   );
 }
 
-/** Champ : libellé au-dessus, contrôle pleine largeur. */
 function FieldBlock({ icon, label, hint, children }: { icon: ReactNode; label: string; hint: string; children: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-2">
@@ -282,7 +270,6 @@ function FieldBlock({ icon, label, hint, children }: { icon: ReactNode; label: s
   );
 }
 
-/** Ligne : libellé à gauche, contrôle à droite. */
 function InlineRow({ icon, label, hint, children }: { icon: ReactNode; label: string; hint: string; children: ReactNode }) {
   return (
     <div className="flex min-h-[56px] items-center justify-between gap-3 py-2 last:pb-0">
@@ -314,7 +301,7 @@ export default function DictationView({ settings, updateSettings, toast, local }
       listen<string[]>("dictation-shortcuts", (e) => setConflicts(e.payload)),
     ];
     api.dictationShortcutConflicts().then(setConflicts).catch(() => {});
-    // Le temps restant avant effacement avance tout seul.
+    // Re-render every minute so the time left before deletion updates.
     const iv = setInterval(() => setEntries((x) => (x ? [...x] : x)), 60_000);
     return () => {
       subs.forEach((p) => p.then((un) => un()));
@@ -391,7 +378,6 @@ export default function DictationView({ settings, updateSettings, toast, local }
 
   return (
     <div className={PAGE}>
-      {/* Héros : bouton de dictée, état, interrupteur général. */}
       <section className={cx(HERO, "dict-hero flex items-center gap-5 sm:gap-6")}>
         <DictateButton onPhase={(p, el) => (setLive(p), setElapsed(el))} />
         <div className="flex w-full min-w-0 flex-1 items-center gap-4">
@@ -412,7 +398,6 @@ export default function DictationView({ settings, updateSettings, toast, local }
       </section>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-        {/* Raccourcis : ce que l'utilisateur touche au quotidien. */}
         <Panel delay={0.05} icon={<Keyboard size={18} />} tone="violet" on={enabled} title={t("dict.shortcuts")}>
           <div className={cx("flex flex-col divide-y divide-line transition", !enabled && "opacity-50")} title={!enabled ? t("dict.enabledHint") : undefined}>
             <ShortcutRow icon={<Hand size={15} />} label={t("dict.hold")} hint={t("dict.holdHint")} on={settings.dictation_hold_on} onToggle={(v) => set("dictation_hold_on", v)} disabled={!enabled} conflict={conflicts.includes("hold")}>
@@ -424,7 +409,6 @@ export default function DictationView({ settings, updateSettings, toast, local }
           </div>
         </Panel>
 
-        {/* Réglages techniques : moteur, modèle, conservation. */}
         <Panel delay={0.1} icon={<SlidersHorizontal size={18} />} tone="pink" title={t("dict.transcription")}>
           <div className="grid gap-4 pb-4 sm:grid-cols-2">
             <FieldBlock icon={<Cpu size={13} />} label={t("dict.engine")} hint={t("dict.engineHint")}>
@@ -471,7 +455,6 @@ export default function DictationView({ settings, updateSettings, toast, local }
         </Panel>
       </div>
 
-      {/* Historique : en-tête d'outils, puis liste par jour. */}
       <section>
         <header className="mb-3 flex flex-wrap items-center gap-2">
           <h2 className="mr-auto flex items-center gap-2 text-sm font-semibold text-fg">

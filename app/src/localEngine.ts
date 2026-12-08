@@ -5,7 +5,7 @@ import { t } from "./i18n";
 
 export interface LocalEngine {
   status: LocalStatus | null;
-  /** Modèle effectivement utilisé (choix ou recommandation). */
+  /** Model actually used: the user's choice or the recommended one. */
   active: LocalModel | null;
   ready: boolean;
   progress: DownloadProgress | null;
@@ -15,7 +15,6 @@ export interface LocalEngine {
   remove: (id: string) => Promise<void>;
 }
 
-/** État du moteur de transcription embarqué, partagé par toute l'application. */
 export function useLocalEngine(toast: (t: string, kind?: "error" | "info") => void): LocalEngine {
   const [status, setStatus] = useState<LocalStatus | null>(null);
   const [progress, setProgress] = useState<DownloadProgress | null>(null);
@@ -31,7 +30,7 @@ export function useLocalEngine(toast: (t: string, kind?: "error" | "info") => vo
       if (p.done || p.error) {
         setProgress(null);
         refresh();
-        // Le backend signale l'annulation par le code stable "cancelled".
+        // The backend reports a cancel with the stable code "cancelled".
         const cancelled = p.error === "cancelled";
         if (p.error) toast(cancelled ? t("engines.downloadCancelled") : t("engines.downloadFailed", { error: p.error }), cancelled ? "info" : "error");
         else toast(t("engines.modelReady"), "info");

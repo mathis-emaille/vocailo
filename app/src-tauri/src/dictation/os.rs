@@ -1,13 +1,10 @@
-//! Interactions avec le système pour la dictée : presse-papiers, collage (Ctrl+V / Cmd+V simulé),
-//! position du curseur de saisie, baisse temporaire du volume. Windows et macOS.
-
-/// Point d'ancrage de l'overlay, en pixels physiques écran.
+/// Physical screen pixels.
 #[derive(Debug, Clone, Copy)]
 pub struct Anchor {
     pub x: i32,
     pub y: i32,
-    /// Vrai si c'est le curseur de saisie (l'overlay se place juste en dessous), faux si c'est le
-    /// bas de la fenêtre active (l'overlay se place au-dessus, centré).
+    /// True: the text caret (overlay goes just below). False: bottom of the active window (overlay
+    /// goes above, centered).
     pub caret: bool,
 }
 
@@ -26,15 +23,14 @@ mod imp {
 
     const CF_UNICODETEXT: u32 = 13;
 
-    /// Baisse le son des applications pendant l'écoute, le remet à la destruction.
-    /// Volume de chaque session audio (par appli), sur toutes les sorties actives : fonctionne aussi
-    /// avec les cartes son virtuelles (SteelSeries Sonar, Voicemeeter) qui ignorent le volume général.
-    /// Tout se passe sur un thread COM dédié : les interfaces y restent.
+    /// Lowers each app's audio session on every active output, restored on drop: unlike the master
+    /// volume, this also works with virtual sound cards (SteelSeries Sonar, Voicemeeter).
+    /// Runs on a dedicated COM thread, which owns the interfaces.
     pub struct Duck {
         stop: Option<std::sync::mpsc::Sender<()>>,
     }
 
-    /// Mélangeurs audio : leur flux transporte déjà le son des applis baissées, on n'y touche pas.
+    /// Audio routers: their stream already carries the ducked apps, leave it alone.
     const ROUTERS: [&str; 3] = ["steelseries", "voicemeeter", "audiorelay"];
 
     fn process_name(pid: u32) -> String {
@@ -88,16 +84,16 @@ mod imp {
     }
 
     impl Duck {
-        /// `factor` : part du volume conservée (0.2 = 20 %).
+        /// `factor`: share of the volume kept (0.2 = 20 %).
         pub fn start(factor: f32) -> Option<Duck> {
             use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
             let (tx, rx) = std::sync::mpsc::channel::<()>();
             std::thread::spawn(move || unsafe {
                 let init = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
                 let ducked = duck_sessions(factor);
-                let _ = rx.recv(); // fin de l'écoute (ou Duck détruit)
+                let _ = rx.recv();
                 for (v, before, set) in ducked {
-                    // Volume changé par l'utilisateur entre-temps : on le laisse.
+                    // The user changed the volume meanwhile: leave it.
                     if v.GetMasterVolume().is_ok_and(|now| (now - set).abs() < 0.01) {
                         let _ = v.SetMasterVolume(before, std::ptr::null());
                     }
@@ -122,7 +118,7 @@ mod imp {
         unsafe { GetForegroundWindow().0 as isize }
     }
 
-    /// Rend le focus à `hwnd` s'il l'a perdu (l'overlay ne doit jamais le prendre).
+    /// The overlay must never take the focus.
     pub fn restore_foreground(hwnd: isize) {
         if hwnd != 0 && foreground() != hwnd {
             unsafe {
@@ -146,7 +142,7 @@ mod imp {
                     return Some(Anchor { x: p.x, y: p.y, caret: true });
                 }
             }
-            // Chrome, Electron, la plupart des applis modernes : pas de curseur système exposé.
+            // Chrome, Electron and most modern apps expose no system caret.
             let mut r = RECT::default();
             GetWindowRect(fg, &mut r).ok()?;
             Some(Anchor { x: (r.left + r.right) / 2, y: r.bottom, caret: false })
@@ -157,8 +153,7 @@ mod imp {
         unsafe { (GetAsyncKeyState(vk.0 as i32) as u16 & 0x8000) != 0 }
     }
 
-    /// Attend que l'utilisateur ait relâché les touches de modification du raccourci : sinon le
-    /// Ctrl+V simulé deviendrait Ctrl+Alt+V ou Ctrl+Maj+V.
+    /// Otherwise the simulated Ctrl+V would become Ctrl+Alt+V or Ctrl+Shift+V.
     fn wait_modifiers_up() {
         let t = Instant::now();
         while t.elapsed() < Duration::from_millis(1500) && [VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN].into_iter().any(key_down) {
@@ -167,7 +162,7 @@ mod imp {
     }
 
     fn open() -> Result<(), String> {
-        // Le presse-papiers peut être tenu un instant par une autre appli.
+        // Another app may hold the clipboard for a moment.
         for _ in 0..20 {
             if unsafe { OpenClipboard(None) }.is_ok() {
                 return Ok(());
@@ -177,11 +172,11 @@ mod imp {
         Err(tr!("Presse-papiers indisponible", "Clipboard unavailable", "Portapapeles no disponible", "Zwischenablage nicht verfügbar"))
     }
 
-    /// Formats qui ne sont pas des blocs mémoire (handles GDI, rendu par l'appli) : impossibles à
-    /// copier tels quels. Windows recrée CF_BITMAP à partir de CF_DIB, présent aussi pour une image.
+    /// Not memory blocks (GDI handles, rendered by the app): cannot be copied as is. Windows
+    /// rebuilds CF_BITMAP from CF_DIB, which an image also has.
     const NOT_HGLOBAL: [u32; 7] = [2, 3, 9, 14, 0x80, 0x82, 0x83];
 
-    /// Contenu complet du presse-papiers (texte, image, fichiers...) : chaque format avec ses octets.
+    /// Every clipboard format (text, image, files...) with its bytes.
     type Snapshot = Vec<(u32, Vec<u8>)>;
 
     fn snapshot() -> Option<Snapshot> {
@@ -246,7 +241,7 @@ mod imp {
                 }
                 std::ptr::copy_nonoverlapping(wide.as_ptr(), p, wide.len());
                 let _ = GlobalUnlock(g);
-                // Le système devient propriétaire de la mémoire.
+                // The system now owns the memory.
                 SetClipboardData(CF_UNICODETEXT, Some(HANDLE(g.0))).map_err(|e| e.to_string())?;
                 Ok(())
             })();
@@ -272,7 +267,7 @@ mod imp {
             return Err(tr!("Collage bloqué par le système (texte copié)", "Paste blocked by the system (text copied)", "Pegado bloqueado por el sistema (texto copiado)", "Einfügen vom System blockiert (Text kopiert)"));
         }
         if let Some(prev) = previous {
-            // Laisse le temps à l'appli cible de lire le presse-papiers avant de le restaurer.
+            // Give the target app time to read the clipboard before restoring it.
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(700));
                 let _ = put_back(&prev);

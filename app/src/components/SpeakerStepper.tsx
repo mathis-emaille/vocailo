@@ -3,7 +3,7 @@ import { Minus, Plus, Users } from "lucide-react";
 import { cx } from "./ui";
 import { useT } from "../i18n";
 
-/** Nombre de locuteurs : 0 = auto. Boutons -/+, ou saisie directe d'un nombre quelconque. */
+/** Speaker count, 0 means auto. */
 export function SpeakerStepper({ value, onChange, disabled, className }: {
   value: number;
   onChange: (n: number) => void;

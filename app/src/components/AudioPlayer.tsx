@@ -7,11 +7,10 @@ import { cx } from "./ui";
 import { useT } from "../i18n";
 
 export interface PlayerHandle {
-  /** Se place à `t` secondes et lance la lecture. */
+  /** Seeks to `t` seconds and starts playback. */
   seek: (t: number) => void;
 }
 
-/** Plage colorée sur la timeline (ex. un tour de parole). */
 export interface Region {
   start: number;
   end: number;
@@ -23,9 +22,9 @@ const BINS = 600;
 const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2];
 
 export default function AudioPlayer({ src, path, regions = [], onTime, onReveal, ref }: {
-  /** URL lisible par le webview (convertFileSrc). */
+  /** Webview URL (convertFileSrc). */
   src: string;
-  /** Chemin disque du fichier, pour calculer la forme d'onde. */
+  /** Disk path, used to compute the waveform. */
   path: string;
   regions?: Region[];
   onTime?: (t: number) => void;
@@ -64,7 +63,7 @@ export default function AudioPlayer({ src, path, regions = [], onTime, onReveal,
     };
   }, [path]);
 
-  // Suivi fluide de la position pendant la lecture (timeupdate n'arrive que ~4 fois par seconde).
+  // Smooth position tracking: timeupdate only fires about 4 times per second.
   useEffect(() => {
     if (!playing) return;
     let raf = 0;
@@ -111,7 +110,6 @@ export default function AudioPlayer({ src, path, regions = [], onTime, onReveal,
     onTime?.(t);
   };
 
-  // Glisser sur la forme d'onde pour se déplacer.
   useEffect(() => {
     if (!dragging) return;
     const move = (e: PointerEvent) => seekTo(at(e.clientX));
@@ -165,7 +163,6 @@ export default function AudioPlayer({ src, path, regions = [], onTime, onReveal,
         onTimeUpdate={(e) => !playing && setTime(e.currentTarget.currentTime)}
       />
 
-      {/* Forme d'onde + tours de parole */}
       <div
         ref={bar}
         className="group relative h-16 cursor-pointer select-none"
@@ -180,7 +177,6 @@ export default function AudioPlayer({ src, path, regions = [], onTime, onReveal,
         <div className="absolute inset-0" style={{ clipPath: `inset(0 ${100 - progress * 100}% 0 0)` }}>
           <Bars bars={bars} ready={!!peaks} className="bg-gradient-to-t from-accent to-accent-2" />
         </div>
-        {/* Bande des locuteurs */}
         <div className="absolute inset-x-0 bottom-0 h-1.5 overflow-hidden rounded-full bg-zinc-800/80">
           {duration > 0 &&
             regions.map((r, i) => (
@@ -191,9 +187,7 @@ export default function AudioPlayer({ src, path, regions = [], onTime, onReveal,
               />
             ))}
         </div>
-        {/* Tête de lecture */}
         <span className="pointer-events-none absolute -top-1 bottom-0 w-0.5 rounded-full bg-fg shadow-[0_0_8px_var(--color-fg)]" style={{ left: `${progress * 100}%` }} />
-        {/* Survol : temps et locuteur */}
         <AnimatePresence>
           {hover !== null && duration > 0 && (
             <motion.div
@@ -215,7 +209,6 @@ export default function AudioPlayer({ src, path, regions = [], onTime, onReveal,
         </AnimatePresence>
       </div>
 
-      {/* Commandes */}
       <div className="mt-3 flex items-center gap-1.5">
         <button onClick={() => jump(-10)} title={t("sessions.ui.back10Title")} className="grid h-9 w-9 place-items-center rounded-lg text-muted transition hover:bg-panel-2 hover:text-zinc-100">
           <RotateCcw size={16} />
@@ -277,7 +270,7 @@ export default function AudioPlayer({ src, path, regions = [], onTime, onReveal,
   );
 }
 
-/** Barres de la forme d'onde, mémorisées : la lecture ne les redessine pas. */
+/** Memoized so playback does not redraw the bars. */
 const Bars = memo(function Bars({ bars, ready, className }: { bars: number[]; ready: boolean; className: string }) {
   return (
     <div className="absolute inset-x-0 top-0 flex h-12 items-center gap-px">

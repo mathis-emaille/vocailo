@@ -1,27 +1,27 @@
-//! Tarifs des API cloud (USD), relevés en novembre 2026, à vérifier sur les pages officielles :
+//! Default cloud prices (USD), checked November 2026. Sources:
 //!   OpenAI     https://openai.com/api/pricing
 //!   Deepgram   https://deepgram.com/pricing
 //!   ElevenLabs https://elevenlabs.io/pricing/api
-//! Chaque tarif peut être remplacé dans les Réglages (prix $/min).
+//! Each can be overridden in Settings ($/min).
 
 use super::Engine;
 use crate::settings::Settings;
 use serde::{Deserialize, Serialize};
 
-/// Prix par minute d'audio pour un modèle donné (tarif par défaut).
+/// USD per minute of audio.
 fn default_rate(engine: Engine, model: &str) -> Option<f64> {
     let m = model.to_lowercase();
     match engine {
         Engine::OpenAI => Some(match m.as_str() {
             x if x.starts_with("gpt-4o-mini-transcribe") => 0.003,
-            x if x.starts_with("gpt-4o-transcribe") => 0.006, // y compris -diarize
+            x if x.starts_with("gpt-4o-transcribe") => 0.006, // also -diarize
             x if x.starts_with("gpt-transcribe") => 0.0045,
             x if x.starts_with("whisper") => 0.006,
             _ => return None,
         }),
-        // Pré-enregistré, Nova-3 multilingue (language=multi), diarisation incluse.
+        // Pre-recorded, Nova-3 multilingual (language=multi), diarization included.
         Engine::Deepgram => Some(if m.starts_with("nova-3") { 0.0052 } else { 0.0043 }),
-        // Scribe : 0,22 $/heure d'audio.
+        // Scribe: $0.22 per audio hour.
         Engine::ElevenLabs => Some(0.22 / 60.0),
         Engine::Local | Engine::Remote => Some(0.0),
     }
@@ -36,7 +36,7 @@ pub fn model_for(engine: Engine, s: &Settings) -> String {
     }
 }
 
-/// Prix par minute effectif (surcharge des Réglages sinon tarif par défaut).
+/// Settings override, else the default price.
 pub fn rate_per_min(engine: Engine, s: &Settings) -> Option<f64> {
     let over = match engine {
         Engine::OpenAI => s.openai_price,
@@ -47,7 +47,7 @@ pub fn rate_per_min(engine: Engine, s: &Settings) -> Option<f64> {
     over.or_else(|| default_rate(engine, &model_for(engine, s)))
 }
 
-/// Tarifs au token d'OpenAI (USD / million) : (entrée audio, entrée texte, sortie).
+/// USD per million tokens: (audio input, text input, output).
 fn openai_token_prices(model: &str) -> Option<(f64, f64, f64)> {
     let m = model.to_lowercase();
     if m.starts_with("gpt-4o-mini-transcribe") {
@@ -59,7 +59,6 @@ fn openai_token_prices(model: &str) -> Option<(f64, f64, f64)> {
     }
 }
 
-/// Usage renvoyé par OpenAI dans la réponse de transcription.
 #[derive(Debug, Deserialize, Default)]
 pub struct OpenAIUsage {
     #[serde(default, rename = "type")]
@@ -82,12 +81,11 @@ pub struct TokenDetails {
     pub text_tokens: Option<u64>,
 }
 
-/// Coût facturé pour un appel (une piste).
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Cost {
     pub usd: f64,
     pub billed_minutes: f64,
-    /// Comment le coût a été calculé (affiché dans l'appli).
+    /// How the cost was computed, shown in the UI.
     pub basis: String,
 }
 
@@ -103,7 +101,6 @@ impl Cost {
     }
 }
 
-/// Coût à partir de la durée facturée renvoyée par le fournisseur.
 pub fn by_duration(engine: Engine, s: &Settings, seconds: f64) -> Cost {
     let rate = rate_per_min(engine, s).unwrap_or(0.0);
     Cost {
@@ -113,7 +110,7 @@ pub fn by_duration(engine: Engine, s: &Settings, seconds: f64) -> Cost {
     }
 }
 
-/// Coût OpenAI : à partir des tokens si le tarif au token est connu, sinon de la durée.
+/// From tokens when the token price is known and not overridden, else from duration.
 pub fn openai_cost(s: &Settings, usage: &OpenAIUsage, audio_seconds: f64) -> Cost {
     if let Some(sec) = usage.seconds.filter(|_| usage.kind == "duration") {
         return by_duration(Engine::OpenAI, s, sec);

@@ -8,10 +8,9 @@ import { Select } from "./Select";
 import { confirm } from "./Confirm";
 import { locale, t, useT } from "../i18n";
 
-/** Sessions et dictées récentes proposées comme source. */
+/** Recent sessions and dictations offered as bench sources. */
 const RECENT = 8;
 const num = (n: number, digits = 1) => n.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
-/** Durée lisible : "850 ms", "2,4 s", "1 min 12 s". */
 export function fmtMs(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)} ms`;
   const s = ms / 1000;
@@ -21,13 +20,12 @@ export function fmtMs(ms: number): string {
 const speedOf = (audio_s: number, st: Stages) => audio_s / Math.max(0.001, stagesTotal(st) / 1000);
 const pct = (part: number, st: Stages) => Math.round((part / Math.max(1, stagesTotal(st))) * 100);
 
-/** Statistiques et benchmark partagés par la carte du moteur local. */
 export interface StatsState {
   stats: ModelStats[];
-  /** Modèle dont le benchmark tourne. */
+  /** Model whose benchmark is running. */
   running: string | null;
   error: string;
-  /** `source` : "sample", "session:<id>" ou "dictation:<id>". */
+  /** `source`: "sample", "session:<id>" or "dictation:<id>". */
   bench: (id: string, source: string) => Promise<void>;
   refresh: () => void;
 }
@@ -55,12 +53,11 @@ export function useModelStats(onDone?: () => void): StatsState {
   return { stats, running, error, bench, refresh };
 }
 
-/** Stats du modèle dans le mode courant (GPU ou CPU), sinon dans l'autre. */
+/** Stats in the current mode (GPU or CPU), else in the other one. */
 function pick(stats: ModelStats[], model: string, gpu: boolean) {
   return stats.find((s) => s.model === model && s.gpu === gpu) ?? stats.find((s) => s.model === model);
 }
 
-/** Pastilles sous un modèle : chargement moyen, vitesse, mots/s. Détail au survol. */
 export function ModelStatsLine({ st, model, gpu }: { st: StatsState; model: string; gpu: boolean }) {
   const t = useT();
   const s = pick(st.stats, model, gpu);
@@ -88,7 +85,6 @@ export function ModelStatsLine({ st, model, gpu }: { st: StatsState; model: stri
   );
 }
 
-/** Bouton de benchmark d'un modèle installé (extrait de référence). */
 export function BenchButton({ st, model }: { st: StatsState; model: string }) {
   const t = useT();
   const busy = !!st.running;
@@ -108,7 +104,6 @@ const STAGES = [
   { k: "whisper_ms", c: "bg-accent", l: "stats.stageWhisper", h: "stats.stageWhisperHint" },
 ] as const;
 
-/** Légende des couleurs de `StageBar`. */
 function StageLegend() {
   const t = useT();
   return (
@@ -123,7 +118,6 @@ function StageLegend() {
   );
 }
 
-/** Barre empilée du temps par étape. */
 function StageBar({ s }: { s: Stages }) {
   const parts = STAGES.map((p) => ({ v: s[p.k], c: p.c, l: t(p.l) }));
   const total = Math.max(1, stagesTotal(s));
@@ -134,7 +128,7 @@ function StageBar({ s }: { s: Stages }) {
   );
 }
 
-/** Comparatif : benchmark de tous les modèles installés sur le même audio. */
+/** Benchmarks every installed model on the same audio. */
 export function BenchCompare({ st, models, gpu }: { st: StatsState; models: LocalModel[]; gpu: boolean }) {
   const t = useT();
   const [source, setSource] = useState<string>("sample");
@@ -158,7 +152,7 @@ export function BenchCompare({ st, models, gpu }: { st: StatsState; models: Loca
     try {
       for (const m of installed) await st.bench(m.id, source);
     } catch {
-      /* erreur affichée sous le tableau */
+      /* error shown under the table */
     }
     setAll(false);
   };
@@ -261,7 +255,6 @@ export function BenchCompare({ st, models, gpu }: { st: StatsState; models: Loca
   );
 }
 
-/** Ligne de mesures d'une transcription de session. */
 export function RunStatsLine({ s }: { s: RunStats }) {
   const t = useT();
   const local = s.stages;

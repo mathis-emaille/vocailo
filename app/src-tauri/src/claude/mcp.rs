@@ -1,8 +1,5 @@
-//! Vocailo's MCP server, for Claude Desktop chats: `vocailo --mcp` speaks JSON-RPC over stdio
-//! (one message per line) and gives access to the meetings, read from the recordings folder.
-//! It never starts the app: no window, no audio, only files.
-//!
-//! Declared in Claude Desktop's config by `desktop.rs`, only when the user turns access on.
+//! `vocailo --mcp`: JSON-RPC over stdio, one message per line. It never starts the app (no
+//! window, no audio): it only works on the files in the recordings folder.
 
 use super::{load_summary, save_summary, workspace, SUMMARY_FORMAT};
 use crate::session;
@@ -13,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 const PROTOCOL: &str = "2025-06-18";
 
-/// The settings the server needs, read without the app (no side effect on `settings.json`).
+/// Read straight from `settings.json`, without the app, so nothing is written back.
 struct Ctx {
     root: PathBuf,
     user: String,
@@ -31,7 +28,6 @@ impl Ctx {
     }
 }
 
-/// Runs the server until stdin closes.
 pub fn serve() {
     let stdin = std::io::stdin();
     let mut out = std::io::stdout().lock();
@@ -45,7 +41,7 @@ pub fn serve() {
     }
 }
 
-/// Answer to one message, `None` for a notification.
+/// `None` for a notification.
 fn handle(msg: &Value) -> Option<Value> {
     let id = msg.get("id")?.clone();
     let params = msg.get("params").cloned().unwrap_or(Value::Null);
@@ -149,7 +145,7 @@ fn list(root: &Path, query: &str, limit: usize) -> String {
     out.join("\n")
 }
 
-/// Text around the first match of `q` (already lowercase), on one line.
+/// `q` must already be lowercase.
 fn excerpt(text: &str, q: &str) -> Option<String> {
     // Lowercasing can change lengths (`İ`): each byte of `lower` remembers its source character.
     let all: Vec<char> = text.chars().collect();

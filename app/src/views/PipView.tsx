@@ -18,13 +18,11 @@ interface Props {
   toast: (t: string) => void;
 }
 
-/** Mini-lecteur flottant : chrono, niveaux, démarrer / arrêter. Toute la surface déplace la fenêtre. */
 export default function PipView({ settings, status, setStatus, jobs, onExit, onStopped, toast }: Props) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [sources, setSources] = useState<SourceSpec[]>([]);
 
-  // Au repos : sources par défaut = micro + applis favorites lancées.
   useEffect(() => {
     if (status) return;
     const load = () =>

@@ -59,7 +59,6 @@ export default function App() {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === "error" ? 9000 : 4000);
   }, []);
 
-  // Thème et langue suivent les réglages, appliqués dès leur changement.
   useEffect(() => {
     if (!settings) return;
     const th = isTheme(settings.theme) ? settings.theme : "dark";
@@ -67,7 +66,7 @@ export default function App() {
     try {
       localStorage.setItem("theme", th);
     } catch {
-      // Simple confort au démarrage : sans stockage, le thème sombre s'affiche un instant.
+      // Startup nicety only (read by index.html): without it, the dark theme flashes briefly.
     }
   }, [settings?.theme]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -90,7 +89,7 @@ export default function App() {
     api
       .getSettings()
       .then((s) => {
-        // Premier lancement : la langue du système devient le réglage.
+        // First launch: the system language becomes the setting.
         if (!isLang(s.language)) {
           s = { ...s, language: systemLang() };
           api.saveSettings(s).catch(() => {});
@@ -103,7 +102,6 @@ export default function App() {
     refreshSessions();
   }, [refreshSessions, toast]);
 
-  // Événements du backend.
   useEffect(() => {
     const subs = [
       listen("sessions-changed", () => refreshSessions()),
@@ -149,7 +147,6 @@ export default function App() {
     return () => subs.forEach((p) => p.then((un) => un()));
   }, [refreshSessions, toast]);
 
-  // Sondage du statut d'enregistrement (VU-mètres, chrono).
   useEffect(() => {
     if (!status) return;
     const t = setInterval(() => api.recordStatus().then(setStatus), 120);
@@ -167,7 +164,6 @@ export default function App() {
     }
   };
 
-  // Fermeture : si un enregistrement est en cours, on propose de l'arrêter proprement d'abord.
   const closeApp = async () => {
     if (status) {
       const ok = await confirm({ title: t("quit.title"), message: t("quit.message"), confirm: t("quit.confirm") });

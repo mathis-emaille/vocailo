@@ -14,9 +14,8 @@ type External = Exclude<EngineId, "local">;
 
 interface Provider {
   id: External;
-  /** Point fort, affiché tant que le moteur n'est pas connecté (traduit à la lecture). */
+  /** Shown until the engine is connected, translated when read. */
   readonly pitch: string;
-  /** Page où créer une clé API. */
   keyUrl?: string;
   defaultPrice?: string;
 }
@@ -28,16 +27,11 @@ const PROVIDERS: Provider[] = [
   { id: "openai", pitch: "gpt-4o-transcribe", keyUrl: "https://platform.openai.com/api-keys", defaultPrice: "auto" },
 ];
 
-/** Champs à vider pour déconnecter un moteur. */
 const clear = (s: Settings, id: External): Settings => (id === "remote" ? { ...s, remote_url: "", remote_token: "" } : { ...s, [`${id}_key`]: "" });
 
 const ease = [0.22, 1, 0.36, 1] as const;
 
-/**
- * Moteurs de transcription hors de ce PC. Facultatifs : chaque moteur se connecte (identifiants
- * vérifiés auprès du service) et n'apparaît dans la liste de transcription qu'une fois connecté.
- * Les changements sont enregistrés tout de suite, sans passer par la barre des Réglages.
- */
+/** An engine only appears in the transcription list once connected. Changes are saved right away, not through the save bar. */
 export function ExternalEngines({ settings, updateSettings, toast }: {
   settings: Settings;
   updateSettings: (s: Settings) => Promise<unknown> | void;
@@ -144,7 +138,7 @@ function summary(s: Settings, p: Provider) {
   return `${s[`${p.id}_model`]}${price != null ? ` · ${price} $/min` : ""}`;
 }
 
-/** Formulaire de connexion : identifiants vérifiés avant d'être enregistrés. */
+/** Credentials are checked with the service before being saved. */
 function Connect({ p, settings, onConnected }: { p: Provider; settings: Settings; onConnected: (s: Settings, msg: string) => Promise<void> }) {
   const t = useT();
   const [url, setUrl] = useState(settings.remote_url);
@@ -205,7 +199,6 @@ function Connect({ p, settings, onConnected }: { p: Provider; settings: Settings
   );
 }
 
-/** Moteur connecté : modèle, tarif, test, déconnexion. */
 function Connected({ p, settings, updateSettings, onTest, onDisconnect }: {
   p: Provider;
   settings: Settings;

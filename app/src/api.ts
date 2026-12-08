@@ -5,17 +5,15 @@ export type EngineId = "local" | "remote" | "deepgram" | "elevenlabs" | "openai"
 
 const ENGINE_IDS: EngineId[] = ["local", "remote", "deepgram", "elevenlabs", "openai"];
 
-/** Nom affiché d'un moteur, dans la langue courante. */
 export function engineLabel(id: EngineId): string {
   return id === "local" ? t("engines.local") : id === "remote" ? t("engines.remote") : { deepgram: "Deepgram", elevenlabs: "ElevenLabs", openai: "OpenAI" }[id];
 }
 
-/** Précision courte sous le nom du moteur. */
 export function engineHint(id: EngineId): string {
   return id === "local" ? t("engines.localHint") : id === "remote" ? t("engines.remoteHint") : t("engines.cloud");
 }
 
-/** `label` et `hint` sont des getters : traduits au moment de la lecture. */
+/** `label` and `hint` are getters, translated when read. */
 export const ENGINES: { readonly id: EngineId; readonly label: string; readonly hint: string }[] = ENGINE_IDS.map((id) => ({
   id,
   get label() {
@@ -62,7 +60,7 @@ export interface Settings {
   elevenlabs_price: number | null;
   openai_price: number | null;
   autostart: boolean;
-  /** Vocailo's MCP server declared in Claude Desktop. Off by default. */
+  /** Vocailo's MCP server declared in Claude Desktop. */
   claude_desktop_access: boolean;
   telemetry: boolean;
   install_id: string;
@@ -71,11 +69,10 @@ export interface Settings {
 export type CloudEngine = "deepgram" | "elevenlabs" | "openai";
 export const isCloud = (e: EngineId): e is CloudEngine => e === "deepgram" || e === "elevenlabs" || e === "openai";
 
-/** Un moteur externe est connecté quand ses identifiants sont renseignés (vérifiés à la connexion). */
+/** Connected once credentials are filled in (they are checked when connecting). */
 export const isConnected = (s: Settings, e: EngineId): boolean =>
   e === "local" || (e === "remote" ? !!s.remote_url.trim() : !!s[`${e}_key`].trim());
 
-/** Moteurs proposés à la transcription : le local, puis les externes connectés. */
 export const availableEngines = (s: Settings) => ENGINES.filter((e) => isConnected(s, e.id));
 
 export interface Cost {
@@ -118,12 +115,11 @@ export interface LocalModel {
 }
 
 export interface EngineInfo {
-  /** Modèle en mémoire, null si rien n'est chargé. */
   model: string | null;
   gpu: boolean;
   model_mb: number;
   in_use: boolean;
-  /** Secondes avant libération automatique. */
+  /** Seconds before automatic unload. */
   expires_in: number | null;
   vram: { gpu: string; total_mb: number; app_mb: number; budget_mb: number } | null;
 }
@@ -201,7 +197,7 @@ export interface TrackMeta {
   error: string | null;
 }
 
-/** Claude on this computer: Claude Code CLI (path) and Claude Desktop. */
+/** `cli` is the Claude Code CLI path. */
 export interface ClaudeStatus {
   cli: string | null;
   desktop: boolean;
@@ -244,14 +240,13 @@ export interface Transcript {
   stats: RunStats | null;
 }
 
-/** Temps par étape d'une transcription locale (modèle déjà chargé). */
+/** Local transcription stage times, model already loaded. */
 export interface Stages {
   decode_ms: number;
   regions_ms: number;
   whisper_ms: number;
 }
 
-/** Mesures d'une transcription de session. */
 export interface RunStats {
   elapsed_ms: number;
   audio_s: number;
@@ -261,13 +256,12 @@ export interface RunStats {
   words: number;
 }
 
-/** Moyennes d'un modèle sur un type d'usage. */
 export interface StatsAgg {
   runs: number;
   audio_s: number;
   words: number;
   stages: Stages;
-  /** Secondes d'audio par seconde de calcul. */
+  /** Seconds of audio per second of compute. */
   speed: number;
   words_per_s: number;
   latency_ms: number | null;
@@ -277,11 +271,11 @@ export interface Bench {
   at: string;
   model: string;
   gpu: boolean;
-  /** "sample", "session:<id>" ou "dictation:<id>". */
+  /** "sample", "session:<id>" or "dictation:<id>". */
   source: string;
   source_label: string;
   load_ms: number;
-  /** Passe de chauffe avant la mesure, non comptée. */
+  /** Warmup pass before the measure, not counted. */
   warmup_ms: number;
   audio_s: number;
   words: number;
@@ -312,10 +306,10 @@ export interface DictationEntry {
   interrupted: boolean;
 }
 
-/** État de l'overlay de dictée (événement `dictation`). */
+/** Payload of the `dictation` event. */
 export interface DictationEvent {
   phase: "starting" | "listening" | "transcribing" | "done" | "empty" | "cancelled" | "error" | "hidden";
-  /** Vide sur les mises à jour de niveau : garder le mode précédent. */
+  /** Empty on level updates: keep the previous mode. */
   mode: "" | "hold" | "toggle";
   elapsed: number;
   level: number;

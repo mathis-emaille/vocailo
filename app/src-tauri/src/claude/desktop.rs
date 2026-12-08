@@ -1,10 +1,7 @@
-//! Access from Claude Desktop: Vocailo's MCP server declared in Claude Desktop's own config
-//! (`claude_desktop_config.json`, `mcpServers.vocailo`). No install screen, but Claude Desktop
-//! reads the file only when it starts.
-//!
-//! Off by default (`Settings::claude_desktop_access`). Applied at launch (follows the exe if it
-//! moved) and when the setting changes; removed by the uninstaller (`--mcp-unregister`).
-//! Only Vocailo's entry is touched, the rest of the file is kept as is.
+//! Declares the MCP server in `claude_desktop_config.json` (`mcpServers.vocailo`). Claude
+//! Desktop reads that file only when it starts. Applied at launch (follows the exe if it moved)
+//! and when the setting changes; the uninstaller removes it (`--mcp-unregister`). Only our entry
+//! is touched.
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -17,8 +14,7 @@ pub fn config_path() -> Option<PathBuf> {
     dirs::config_dir().map(|d| d.join("Claude").join("claude_desktop_config.json"))
 }
 
-/// Adds (`exe --mcp`) or removes Vocailo's entry. `Ok(true)` when the file changed, so Claude
-/// Desktop must be restarted.
+/// `Ok(true)` when the file changed, so Claude Desktop must be restarted.
 pub fn set(enabled: bool, exe: &Path) -> Result<bool, String> {
     let Some(path) = config_path() else { return Ok(false) };
     set_in(&path, enabled, exe)
@@ -51,7 +47,6 @@ fn set_in(path: &Path, enabled: bool, exe: &Path) -> Result<bool, String> {
     Ok(true)
 }
 
-/// Current state, for the interface: is Vocailo declared in Claude Desktop?
 pub fn is_set() -> bool {
     config_path()
         .and_then(|p| std::fs::read_to_string(p).ok())

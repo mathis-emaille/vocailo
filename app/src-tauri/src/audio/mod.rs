@@ -1,12 +1,7 @@
-//! Capture audio multiplateforme.
-//!
-//! Chaque backend d'OS expose :
-//! - `list_apps()` : applications qui ont une session audio (pour la capture par application)
-//! - `list_input_devices()` : micros disponibles
-//! - `capture_loop()` : boucle bloquante qui livre de l'audio mono f32 @ 48 kHz
-//!
-//! Windows : WASAPI (process loopback). Linux : PulseAudio / PipeWire via `pactl` et `parec`.
-//! macOS : Core Audio + Core Audio Process Taps (macOS 14.2+).
+//! Each OS backend exposes `list_apps`, `list_input_devices` and `capture_loop`, a blocking
+//! loop that delivers mono f32 at 48 kHz.
+//! Windows: WASAPI process loopback. Linux: PulseAudio/PipeWire via `pactl` and `parec`.
+//! macOS: Core Audio Process Taps (14.2+).
 
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::AtomicBool;
@@ -28,7 +23,6 @@ mod linux;
 #[cfg(target_os = "linux")]
 pub use self::linux::{capture_loop, list_apps, list_input_devices};
 
-/// Pas d'extraction d'icône hors Windows et macOS pour l'instant.
 #[cfg(not(any(windows, target_os = "macos")))]
 pub fn exe_path(_exe: &str) -> Option<std::path::PathBuf> {
     None
@@ -39,16 +33,14 @@ mod unsupported;
 #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub use self::unsupported::{capture_loop, list_apps, list_input_devices};
 
-/// Fréquence d'échantillonnage interne de toutes les pistes.
 pub const SAMPLE_RATE: u32 = 48_000;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AudioApp {
-    /// Nom d'exécutable en minuscules (clé stable, ex. "discord.exe").
+    /// Lowercase exe name, the stable key ("discord.exe").
     pub exe: String,
-    /// Nom lisible (ex. "Discord").
     pub name: String,
-    /// Une session audio de l'app est actuellement active (son en cours).
+    /// One of its audio sessions is playing sound now.
     pub active: bool,
     pub running: bool,
 }
@@ -79,7 +71,6 @@ impl SourceSpec {
             SourceSpec::System => tr!("Son du système", "System audio", "Audio del sistema", "Systemton"),
         }
     }
-    /// Exécutable capturé (piste d'application), pour retrouver son icône.
     pub fn exe(&self) -> Option<String> {
         match self {
             SourceSpec::App { exe, .. } => Some(exe.clone()),
@@ -95,21 +86,18 @@ impl SourceSpec {
     }
 }
 
-/// Un bloc d'audio mono capturé, horodaté par rapport au début de l'enregistrement.
 pub struct Chunk {
-    /// Secondes écoulées depuis le début de l'enregistrement au moment de la réception.
+    /// Seconds since recording start, taken on reception.
     pub at: f64,
     pub samples: Vec<f32>,
 }
 
-/// Contexte passé à la boucle de capture.
 pub struct CaptureCtx<'a> {
     pub started: Instant,
     pub stop: &'a AtomicBool,
     pub tx: Sender<Chunk>,
 }
 
-/// Nom lisible pour quelques applis connues.
 pub fn friendly_name(exe: &str) -> String {
     let stem = exe.trim_end_matches(".exe");
     let known = match stem {

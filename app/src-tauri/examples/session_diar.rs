@@ -1,5 +1,5 @@
-//! Diarisation d'une session sans Whisper : voix trouvées par piste, avec ou sans total imposé.
-//! Usage : cargo run --release --example session_diar -- <models_dir> <total|auto> <piste.mp3>...
+//! Session diarization without Whisper: voices found per track.
+//! Usage: cargo run --release --example session_diar -- <models_dir> <total|auto> <track.mp3>...
 use vocailo_lib::transcribe::native;
 
 fn main() {

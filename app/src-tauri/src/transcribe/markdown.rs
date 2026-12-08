@@ -18,12 +18,11 @@ fn duration(s: f64) -> String {
     }
 }
 
-/// Markdown lisible : en-tête, participants, puis tours de parole
-/// (segments consécutifs d'un même locuteur fusionnés si la pause < 2 s).
+/// Consecutive segments of one speaker are merged when the gap is under 2 s.
 pub fn render(meta: &SessionMeta, tr: &Transcript) -> String {
     let names: HashMap<&str, &str> = tr.speakers.iter().map(|s| (s.id.as_str(), s.name.as_str())).collect();
     let l = lang();
-    // Français : espace avant les deux-points.
+    // French puts a space before the colon.
     let colon = if l == Lang::Fr { " :" } else { ":" };
     let fmt = l.pick(["%d/%m/%Y %H:%M", "%Y-%m-%d %H:%M", "%d/%m/%Y %H:%M", "%d.%m.%Y %H:%M"]);
     let date = chrono::DateTime::parse_from_rfc3339(&meta.created_at)
@@ -120,7 +119,7 @@ mod tests {
         }
     }
 
-    // La langue est globale : un seul test pour éviter les courses entre tests parallèles.
+    // The language is global: one test avoids races between parallel tests.
     #[test]
     fn renders_in_each_language() {
         let (meta, tr) = (meta(), transcript());

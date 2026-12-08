@@ -1,9 +1,8 @@
-// Compile et signe la version macOS de package.json (lancé par la CI sur macos-latest).
-// Produit le DMG standard (Metal activé d'office), l'archive updater (.app.tar.gz + .sig)
-// et le DMG hors ligne (avec Whisper Turbo + modèles de diarisation).
-// Options :
-//   --stage-only : prépare release-out/ + platform-darwin-<arch>.json pour le job publish.
-//   --unsigned   : compile sans clé de signature ni installeur hors ligne (test CI manuel).
+// Builds and signs the macOS version (run by the CI on macos-latest): standard DMG (Metal on),
+// updater archive (.app.tar.gz + .sig) and offline DMG.
+// Options:
+//   --stage-only: prepares release-out/ + platform-darwin-<arch>.json for the publish job.
+//   --unsigned: builds without signing key or offline installer (manual CI test).
 import { execSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -60,7 +59,7 @@ const platformEntry = {
 };
 writeFileSync(join(out, `platform-${platformKey}.json`), JSON.stringify(platformEntry, null, 2));
 
-// Installeur hors ligne : même app, modèle Turbo et diarisation inclus. Hors auto-update.
+// Offline installer: same app with the bundled models, not covered by auto-update.
 await prepareOfflineModel();
 rmSync(dmgDir, { recursive: true, force: true });
 sh(`npm run tauri build -- --config src-tauri/tauri.macos.conf.json --config src-tauri/tauri.offline.conf.json`);

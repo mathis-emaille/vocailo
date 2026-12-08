@@ -26,7 +26,6 @@ function Progress({ p, onCancel, compact }: { p: DownloadProgress; onCancel: () 
   );
 }
 
-/** Résumé du matériel détecté et de ce qu'il permet. */
 function HardwareLine({ engine }: { engine: LocalEngine }) {
   const t = useT();
   const hw = engine.status?.hardware;
@@ -97,7 +96,6 @@ function ModelRow({ m, engine, selected, onSelect, st, gpu }: { m: LocalModel; e
   );
 }
 
-/** Carte des Réglages : matériel, choix du modèle, téléchargements. */
 export function LocalEngineCard({ engine, settings, updateSettings, children }: {
   engine: LocalEngine;
   settings: Settings;
@@ -175,7 +173,6 @@ export function LocalEngineCard({ engine, settings, updateSettings, children }: 
   );
 }
 
-/** Modèle en mémoire, VRAM occupée par l'app, libération manuelle. */
 function ModelMemory() {
   const t = useT();
   const [info, setInfo] = useState<EngineInfo | null>(null);
@@ -245,7 +242,6 @@ function ModelMemory() {
   );
 }
 
-/** Invitation compacte à télécharger le modèle (premier lancement). */
 export function LocalSetupPrompt({ engine, action, className }: { engine: LocalEngine; action?: string; className?: string }) {
   const t = useT();
   const m = engine.active;

@@ -30,9 +30,8 @@ pub struct AppState {
     default_rec_dir: PathBuf,
     settings: Mutex<Settings>,
     recording: Mutex<Option<ActiveRecording>>,
-    /// Sessions en cours de finalisation ou de transcription.
+    /// Sessions being finalized or transcribed.
     busy: Mutex<HashSet<String>>,
-    /// Modèle local en cours de téléchargement.
     downloading: Mutex<Option<String>>,
 }
 
@@ -47,24 +46,18 @@ impl AppState {
 
 type R<T> = Result<T, String>;
 
-/// Exécute une fonction bloquante (COM/WASAPI, disque) hors du thread principal.
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> R<T> + Send + 'static) -> R<T> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
 }
 
-// Toutes les commandes s'exécutent hors du thread de l'interface (`async`) : une lecture disque
-// lente ne doit jamais figer la fenêtre.
+// Commands are `async` so they run off the window thread: otherwise a slow disk read freezes the window.
 
-// ------------------------------------------------------------------ réglages
-
-/// Icône d'une application (data URL PNG), `None` si indisponible.
 #[tauri::command(async)]
 fn app_icon(exe: String) -> Option<String> {
     icons::get(&exe)
 }
 
-/// Forme d'onde d'un fichier audio : `bins` pics normalisés (0..1), mis en cache dans le dossier
-/// interne de la session (`.vocailo/`), ou à côté du fichier hors session.
+/// `bins` peaks in 0..1, cached in the session's `.vocailo/` folder, or next to the file outside a session.
 #[tauri::command(async)]
 fn waveform(path: String, bins: usize) -> R<Vec<f32>> {
     let path = std::path::PathBuf::from(path);
@@ -99,7 +92,7 @@ fn get_settings(state: State<AppState>) -> Settings {
 
 #[tauri::command(async)]
 fn save_settings(app: AppHandle, state: State<AppState>, mut settings: Settings) -> R<()> {
-    // L'identifiant d'installation ne vient jamais de l'interface.
+    // The install id never comes from the UI.
     let previous = state.settings();
     settings.install_id = previous.install_id.clone();
     // Claude Desktop's config: an error only matters when the user just changed this setting.
@@ -122,8 +115,6 @@ fn recordings_dir(state: State<AppState>) -> String {
     state.root().to_string_lossy().into_owned()
 }
 
-// ------------------------------------------------------------------ sources
-
 #[tauri::command]
 async fn list_audio_apps() -> R<Vec<AudioApp>> {
     blocking(audio::list_apps).await
@@ -133,8 +124,6 @@ async fn list_audio_apps() -> R<Vec<AudioApp>> {
 async fn list_input_devices() -> R<Vec<InputDevice>> {
     blocking(audio::list_input_devices).await
 }
-
-// ------------------------------------------------------------------ enregistrement
 
 #[tauri::command]
 async fn start_recording(
@@ -184,7 +173,6 @@ async fn stop_recording(app: AppHandle) -> R<SessionMeta> {
     Ok(meta)
 }
 
-/// Encodage MP3 en arrière-plan, avec événements de progression.
 fn spawn_finalize(app: AppHandle, meta: SessionMeta) {
     let state = app.state::<AppState>();
     if !state.busy.lock().unwrap().insert(meta.id.clone()) {
@@ -212,8 +200,6 @@ fn spawn_finalize(app: AppHandle, meta: SessionMeta) {
         let _ = app.emit("sessions-changed", ());
     });
 }
-
-// ------------------------------------------------------------------ sessions
 
 #[tauri::command]
 async fn list_sessions(app: AppHandle) -> R<Vec<SessionMeta>> {
@@ -267,10 +253,8 @@ fn delete_session(app: AppHandle, state: State<AppState>, id: String) -> R<()> {
     Ok(())
 }
 
-// ------------------------------------------------------------------ transcription
-
 #[tauri::command]
-/// `draft` : réglages pas encore enregistrés (test avant de connecter un moteur).
+/// `draft`: unsaved settings, to test an engine before connecting it.
 async fn check_engine(state: State<'_, AppState>, engine: String, draft: Option<Settings>) -> R<String> {
     let s = draft.unwrap_or_else(|| state.settings());
     transcribe::check_engine(Engine::parse(&engine)?, &s).await
@@ -324,8 +308,6 @@ fn transcribe_session(app: AppHandle, state: State<AppState>, id: String, engine
     Ok(())
 }
 
-// ------------------------------------------------------------------ moteur local
-
 #[derive(serde::Serialize)]
 struct LocalModel {
     #[serde(flatten)]
@@ -341,7 +323,7 @@ struct LocalStatus {
     hardware: native::hardware::Hardware,
     recommended: String,
     reason: String,
-    /// Modèle effectivement utilisé (« auto » résolu).
+    /// "auto" resolved to the real model.
     active: String,
     models: Vec<LocalModel>,
     downloading: Option<String>,
@@ -420,7 +402,6 @@ fn clear_stats() {
     native::stats::clear();
 }
 
-/// Audio d'un benchmark.
 #[derive(serde::Deserialize)]
 #[serde(tag = "kind", content = "id", rename_all = "lowercase")]
 enum BenchSource {
@@ -429,8 +410,8 @@ enum BenchSource {
     Dictation(String),
 }
 
-/// Benchmark d'un modèle installé : chargement à froid puis transcription de l'extrait livré,
-/// des 3 premières minutes d'une session (piste d'application de préférence) ou d'une dictée.
+/// Cold load, then transcribes the bundled sample, the first 3 minutes of a session (app track
+/// preferred) or a dictation.
 #[tauri::command(async)]
 fn benchmark_model(state: State<AppState>, dict: State<dictation::Dictation>, id: String, source: BenchSource) -> R<native::stats::Bench> {
     const MAX_SECONDS: usize = 180;
@@ -493,10 +474,7 @@ fn get_markdown(state: State<AppState>, id: String) -> R<String> {
     std::fs::read_to_string(dir.join(transcribe::TRANSCRIPT_MD)).map_err(|e| e.to_string())
 }
 
-
-// ------------------------------------------------------------------ Claude
-
-/// Keeps `CLAUDE.md` and `meetings.md` up to date, only on a computer where Claude is installed.
+/// Keeps `CLAUDE.md` and `meetings.md` up to date.
 fn sync_workspace(app: &AppHandle) {
     if claude::Status::detect().any() {
         let st = app.state::<AppState>();
@@ -514,7 +492,6 @@ fn get_summary(state: State<AppState>, id: String) -> R<Option<String>> {
     Ok(claude::load_summary(&session::dir_of(&state.root(), &id)?))
 }
 
-/// Summarizes a session with the Claude Code CLI in the background: `summary-done` or `summary-error`.
 #[tauri::command(async)]
 fn summarize_session(app: AppHandle, state: State<AppState>, id: String) -> R<()> {
     let dir = session::dir_of(&state.root(), &id)?;
@@ -534,7 +511,6 @@ fn summarize_session(app: AppHandle, state: State<AppState>, id: String) -> R<()
     Ok(())
 }
 
-/// Opens a Claude Code session about this meeting: Claude Desktop, else a terminal.
 #[tauri::command(async)]
 fn open_claude_chat(app: AppHandle, state: State<AppState>, id: String) -> R<()> {
     use tauri_plugin_opener::OpenerExt;
@@ -547,13 +523,10 @@ fn open_claude_chat(app: AppHandle, state: State<AppState>, id: String) -> R<()>
     }
 }
 
-/// Declares or removes Vocailo's MCP server in Claude Desktop's config, for the running exe.
 fn sync_desktop_access(enabled: bool) -> R<bool> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     claude::desktop::set(enabled && claude::Status::detect().desktop, &exe)
 }
-
-// ------------------------------------------------------------------ dictée
 
 #[tauri::command(async)]
 fn dictation_list(d: State<dictation::Dictation>) -> Vec<dictation::history::Entry> {
@@ -571,7 +544,6 @@ fn dictation_delete(app: AppHandle, d: State<dictation::Dictation>, id: String) 
     Ok(())
 }
 
-/// Supprime tout l'historique (sauf la dictée en cours).
 #[tauri::command(async)]
 fn dictation_clear(app: AppHandle, d: State<dictation::Dictation>) -> R<()> {
     let keep = d.current();
@@ -589,7 +561,6 @@ async fn dictation_retry(app: AppHandle, id: String) -> R<dictation::history::En
     blocking(move || dictation::retry(&app, &id)).await
 }
 
-/// Démarre ou termine une dictée depuis l'interface (comme le raccourci bascule).
 #[tauri::command(async)]
 fn dictation_toggle(app: AppHandle) {
     dictation::toggle(&app);
@@ -600,7 +571,7 @@ fn dictation_cancel(app: AppHandle) {
     dictation::cancel(&app);
 }
 
-/// Raccourcis refusés par le système ("hold", "toggle").
+/// Shortcuts the OS refused: "hold", "toggle".
 #[tauri::command]
 fn dictation_shortcut_conflicts(d: State<dictation::Dictation>) -> Vec<String> {
     d.conflicts.lock().unwrap().clone()
@@ -630,10 +601,9 @@ pub fn run() {
             let settings = Settings::load(&settings_path);
             l10n::set(l10n::Lang::parse(&settings.language));
             autostart::sync(settings.autostart);
-            // Follows the exe if it moved; also undoes a removal by the uninstaller during an update.
+            // Follows the exe if it moved.
             let _ = sync_desktop_access(settings.claude_desktop_access);
-            // Lancée par Windows à l'ouverture de session : réduite dans la barre des tâches,
-            // les raccourcis de dictée sont déjà actifs.
+            // Launched at login: start minimized, the dictation shortcuts are already active.
             if autostart::launched_at_login() {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.minimize();
@@ -643,7 +613,7 @@ pub fn run() {
             icons::init(app.path().app_data_dir()?.join("icons"));
             native::models::cleanup_partial(&models_dir);
             native::models::init_dirs(models_dir, app.path().resource_dir()?);
-            // Détection du matériel en tâche de fond (DXGI) pour un premier affichage instantané.
+            // Detect the hardware (DXGI) in the background so the first display is instant.
             std::thread::spawn(|| {
                 native::hardware();
             });

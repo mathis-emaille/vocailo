@@ -1,5 +1,5 @@
-// Approuve le déploiement "release" du run CI d'un tag (seul un reviewer de l'environnement le peut).
-// Usage : node scripts/approve-release.mjs v0.2.0 (appelé aussi par release.mjs).
+// Approves the "release" deployment of a tag's CI run (needs an environment reviewer).
+// Usage: node scripts/approve-release.mjs v0.2.0 (also called by release.mjs).
 import { execFileSync } from "node:child_process";
 
 const REPO = "mathis-emaille/vocailo";
@@ -7,7 +7,7 @@ const gh = (...a) => execFileSync("gh", a, { encoding: "utf8" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function approveRelease(tag) {
-  // Le run et sa demande d'approbation mettent quelques secondes à apparaître après le push.
+  // The run and its approval request take a few seconds to appear after the push.
   for (let i = 0; i < 40; i++) {
     const runs = JSON.parse(gh("run", "list", "--repo", REPO, "--workflow", "release.yml", "--branch", tag, "--json", "databaseId", "--limit", "1"));
     if (runs.length) {

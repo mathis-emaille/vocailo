@@ -1,13 +1,13 @@
-"""Service HTTP de transcription.
+"""Transcription HTTP service.
 
-Variables d'environnement :
-  HOST / PORT            écoute (défaut 127.0.0.1:8765 ; 0.0.0.0 dans Docker)
-  TRANSCRIBER_TOKEN      si défini, exige « Authorization: Bearer <token> »
-  HF_TOKEN               jeton Hugging Face (requis pour la diarisation pyannote)
-  WHISPER_MODEL          défaut openai/whisper-large-v3 (ou openai/whisper-large-v3-turbo, plus rapide)
-  DIARIZATION_MODEL      défaut pyannote/speaker-diarization-3.1
-  BATCH_SIZE             défaut 8
-  PRELOAD                1 (défaut) = charge les modèles au démarrage
+Environment variables:
+  HOST / PORT            listen address (default 127.0.0.1:8765, 0.0.0.0 in Docker)
+  TRANSCRIBER_TOKEN      if set, requires "Authorization: Bearer <token>"
+  HF_TOKEN               Hugging Face token (required for pyannote diarization)
+  WHISPER_MODEL          default openai/whisper-large-v3 (openai/whisper-large-v3-turbo is faster)
+  DIARIZATION_MODEL      default pyannote/speaker-diarization-3.1
+  BATCH_SIZE             default 8
+  PRELOAD                1 (default) loads the models at startup
 """
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ def ensure_loaded() -> None:
 
 
 def worker() -> None:
-    """Un seul worker : le GPU traite les tâches l'une après l'autre."""
+    """Single worker: the GPU handles jobs one at a time."""
     while True:
         job_id = work.get()
         job = jobs.get(job_id)
@@ -88,7 +88,6 @@ def worker() -> None:
 
 
 def cleanup() -> None:
-    """Oublie les tâches terminées depuis plus d'une heure."""
     limit = time.time() - 3600
     with jobs_lock:
         for k in [k for k, j in jobs.items() if j.get("finished", time.time()) < limit]:

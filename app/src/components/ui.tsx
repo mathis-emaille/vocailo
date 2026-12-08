@@ -94,7 +94,7 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
   );
 }
 
-/** VU-mètre horizontal (niveau 0..1, échelle perceptive). */
+/** `level` 0..1, drawn on a -60..0 dB scale. */
 export function Meter({ level }: { level: number }) {
   const db = level > 0 ? 20 * Math.log10(level) : -60;
   const pct = Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
@@ -127,10 +127,8 @@ export function Badge({ children, tone = "zinc" }: { children: ReactNode; tone?:
   return <span className={cx("inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium", tones[tone])}>{children}</span>;
 }
 
-/** Conteneur commun des pages principales (Enregistrer, Dictée) : même largeur, mêmes marges. */
 export const PAGE = "mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-8 sm:py-8";
 
-/** Carte d'en-tête de page (héros) : grand bouton d'action à gauche, contenu à droite. */
 export const HERO = "hero-card relative overflow-hidden rounded-3xl border border-line px-6 py-5";
 
 export type Tone = "violet" | "pink" | "sky" | "emerald";
@@ -149,7 +147,6 @@ export function IconTile({ on = true, tone, children }: { on?: boolean; tone: To
   );
 }
 
-/** Panneau de page : en-tête (tuile d'icône, titre, ⓘ, action à droite) puis contenu. */
 export function Panel({ icon, tone = "violet", on, title, hint, actions, delay = 0, className, children }: {
   icon?: ReactNode;
   tone?: Tone;

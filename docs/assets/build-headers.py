@@ -1,8 +1,7 @@
-"""Génère les en-têtes animés du README, un par langue.
+"""Generates the README animated headers: header.svg (English) and header.<lang>.svg next to this script.
 
-Usage : python docs/assets/build-headers.py
-Sorties : header.svg (anglais) et header.<lang>.svg à côté de ce script.
-Pour changer l'animation ou un texte, modifier ce fichier puis relancer : ne pas éditer les SVG à la main.
+Usage: python docs/assets/build-headers.py
+Edit this file and rerun it, never the SVGs by hand.
 """
 import random
 from pathlib import Path
@@ -62,7 +61,7 @@ STRINGS = {
 }
 
 VIOLET, PINK, ORANGE, SKY = "#8b5cf6", "#ec4899", "#f59e0b", "#38bdf8"
-LOOP = 12  # secondes
+LOOP = 12  # seconds
 
 STYLE = f"""
   text {{ font-family: "Segoe UI", system-ui, -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif; }}
@@ -115,7 +114,7 @@ def track(rng, y, name, sub, color_at, dim=False):
 
 
 def build(s):
-    rng = random.Random(7)  # même forme d'onde dans toutes les langues
+    rng = random.Random(7)  # same waveform in every language
     who = [(s["me"], VIOLET), ("Alice", PINK), ("Bob", ORANGE), (s["me"], VIOLET)]
     times = ["00:02", "00:05", "00:08", "00:11"]
     lines = []
@@ -144,7 +143,7 @@ def build(s):
   <text x="{x + w / 2}" y="378" class="muted mono" text-anchor="middle">{name}</text>
 </g>""")
 
-    # Piste Discord : deux voix, la diarisation les sépare en deux couleurs.
+    # Discord track: two voices, which diarization splits into two colors.
     discord_color = lambda i: PINK if (i // 7) % 2 == 0 else ORANGE
 
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 440" width="1200" height="440" role="img" aria-label="{escape(s['aria'])}">

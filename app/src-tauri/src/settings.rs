@@ -4,51 +4,43 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Dossier où sont rangées les sessions (vide = Documents/Vocailo).
+    /// Empty: Documents/Vocailo.
     pub recordings_dir: String,
-    /// Nom affiché pour la piste micro dans les transcripts.
+    /// Shown for the mic track in transcripts.
     pub user_name: String,
-    /// Exécutables favoris, cochés par défaut (ex. "discord.exe").
+    /// Exe names checked by default, e.g. "discord.exe".
     pub favorite_apps: Vec<String>,
     pub mic_enabled: bool,
     pub mic_device_id: Option<String>,
-    /// Conserver les WAV bruts après l'encodage MP3.
     pub keep_wav: bool,
     pub mix_bitrate: u32,
-    /// Passer automatiquement en mode PIP au démarrage d'un enregistrement.
     pub pip_on_record: bool,
-    /// Petits sons au démarrage et à l'arrêt d'un enregistrement.
     pub sounds: bool,
-    /// Thème de l'interface : dark, light, blur-dark, blur-light.
+    /// dark, light, blur-dark, blur-light.
     pub theme: String,
-    /// Langue de l'interface et des fichiers produits (fr, en, es, de). Vide = langue du système,
-    /// résolue par l'interface au premier lancement.
+    /// fr, en, es, de. Empty: system language, resolved by the UI on first launch.
     pub language: String,
 
-    /// Dictée : raccourcis globaux actifs.
     pub dictation_enabled: bool,
-    /// Raccourci à maintenir : écoute tant qu'il est enfoncé, colle au relâchement.
+    /// Listens while held, pastes on release.
     pub dictation_hold: String,
-    /// Raccourci bascule : un appui démarre, le suivant transcrit et colle.
+    /// First press starts, the next one transcribes and pastes.
     pub dictation_toggle: String,
-    /// Raccourci à maintenir actif (garde la combinaison même désactivé).
+    /// When false the shortcut string is kept, just inactive.
     pub dictation_hold_on: bool,
-    /// Raccourci bascule actif.
     pub dictation_toggle_on: bool,
-    /// Durée de conservation de l'historique de dictée, en minutes (0 = toujours).
+    /// Minutes, 0 = forever.
     pub dictation_retention_min: u32,
-    /// Remettre le contenu précédent du presse-papiers après le collage.
     pub dictation_restore_clipboard: bool,
-    /// Baisser le volume du PC pendant l'écoute.
+    /// Lower the PC volume while listening.
     pub dictation_duck: bool,
-    /// Moteur de transcription de la dictée (local, remote, deepgram, elevenlabs, openai).
+    /// local, remote, deepgram, elevenlabs, openai.
     pub dictation_engine: String,
-    /// Modèle Whisper local propre à la dictée (vide = celui des appels).
+    /// Empty: same model as recordings.
     pub dictation_local_model: String,
 
-    /// Modèle Whisper local : « auto » (choisi selon le matériel) ou un identifiant du catalogue.
+    /// "auto" (picked from the hardware) or a catalog id.
     pub local_model: String,
-    /// Utiliser le GPU quand il est disponible.
     pub local_use_gpu: bool,
     pub remote_url: String,
     pub remote_token: String,
@@ -59,19 +51,16 @@ pub struct Settings {
     pub elevenlabs_model: String,
     pub openai_key: String,
     pub openai_model: String,
-    /// Surcharges de prix ($/min d'audio) ; None = tarif par défaut.
+    /// $/min of audio. None: default rate.
     pub deepgram_price: Option<f64>,
     pub elevenlabs_price: Option<f64>,
     pub openai_price: Option<f64>,
 
-    /// Lancer l'app à l'ouverture de session Windows (voir `autostart.rs`). Activé par défaut.
     pub autostart: bool,
-    /// Statistiques d'usage (voir `telemetry.rs`). Activé par défaut, désactivable.
     pub telemetry: bool,
-    /// Vocailo's MCP server declared in Claude Desktop (`claude/desktop.rs`). Off by default:
-    /// it gives Claude Desktop access to every transcript.
+    /// Off by default: gives Claude Desktop access to every transcript.
     pub claude_desktop_access: bool,
-    /// Identifiant aléatoire de l'installation, généré au premier lancement. Jamais modifié par l'UI.
+    /// Generated on first launch, never changed by the UI.
     pub install_id: String,
 }
 
@@ -121,7 +110,7 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// Champs secrets, chiffrés sur disque.
+    /// Encrypted on disk.
     fn secrets_mut(&mut self) -> [&mut String; 4] {
         [&mut self.remote_token, &mut self.deepgram_key, &mut self.elevenlabs_key, &mut self.openai_key]
     }
@@ -162,12 +151,9 @@ impl Settings {
     }
 }
 
-/// Chiffrement des clés API sur disque.
-///
-/// Windows : DPAPI (`CryptProtectData`), lié au compte utilisateur Windows. Le fichier copié
-/// sur une autre machine ou un autre compte ne révèle rien. Valeur stockée : `dpapi:<hex>`.
-/// Ailleurs : stockage en clair (pas encore de trousseau). Une valeur sans préfixe est lue
-/// telle quelle, ce qui migre les anciens réglages au prochain enregistrement.
+/// Windows: DPAPI, bound to the Windows account, stored as `dpapi:<hex>`. Elsewhere: plain text
+/// (no keychain yet). Values without the prefix are read as is, which migrates old settings on
+/// the next save.
 mod secret {
     const PREFIX: &str = "dpapi:";
 

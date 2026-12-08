@@ -1,5 +1,4 @@
-//! Test du moteur local sans interface.
-//! Usage : cargo run --release --example native_smoke -- <models_dir> <audio.mp3> [diarize]
+//! Usage: cargo run --release --example native_smoke -- <models_dir> <audio.mp3> [diarize [speakers]]
 use vocailo_lib::settings::Settings;
 use vocailo_lib::transcribe::native;
 

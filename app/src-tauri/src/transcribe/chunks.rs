@@ -1,6 +1,5 @@
-//! Découpage d'une piste en tours de parole, pour les modèles qui ne renvoient pas
-//! d'horodatage (ex. OpenAI gpt-transcribe) : chaque morceau est transcrit séparément
-//! et garde son heure de début. Effet de bord utile : les silences ne sont pas facturés.
+//! Splits a track into speech turns for models that return no timestamps: each chunk is
+//! transcribed alone and keeps its start time. Side effect: silences are not billed.
 
 use std::path::Path;
 use symphonia::core::audio::SampleBuffer;
@@ -13,23 +12,21 @@ use symphonia::core::probe::Hint;
 
 pub const SR: u32 = 16_000;
 
-/// Durée max d'un morceau (s).
+/// Seconds, like the constants below.
 const MAX_CHUNK: f64 = 30.0;
-/// Silence qui sépare deux tours de parole (s).
 const SPLIT_SILENCE: f64 = 0.6;
-/// Régions plus courtes ignorées (clics, bruits) (s).
+/// Shorter regions are clicks or noise.
 const MIN_REGION: f64 = 0.35;
-/// Marge ajoutée autour de chaque morceau (s).
+/// Margin around each chunk.
 const PAD: f64 = 0.2;
 
 pub struct AudioChunk {
     pub start: f64,
     pub end: f64,
-    /// WAV mono 16 bits 16 kHz.
+    /// Mono 16-bit 16 kHz WAV.
     pub wav: Vec<u8>,
 }
 
-/// Décode un fichier (MP3) en mono f32 16 kHz.
 pub fn decode_mono_16k(path: &Path) -> Result<Vec<f32>, String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
@@ -74,7 +71,7 @@ pub fn decode_mono_16k(path: &Path) -> Result<Vec<f32>, String> {
     Ok(resample(&mono, src_sr, SR))
 }
 
-/// Rééchantillonnage simple (moyenne glissante + interpolation linéaire), suffisant pour la voix.
+/// Moving average + linear interpolation: crude but enough for voice.
 fn resample(x: &[f32], from: u32, to: u32) -> Vec<f32> {
     if from == to || x.is_empty() {
         return x.to_vec();
@@ -107,9 +104,9 @@ fn resample(x: &[f32], from: u32, to: u32) -> Vec<f32> {
         .collect()
 }
 
-/// Détection de parole par énergie, avec seuil adaptatif au bruit de fond.
+/// Energy-based, with a threshold that adapts to the noise floor.
 pub fn speech_regions(x: &[f32]) -> Vec<(f64, f64)> {
-    const FRAME: usize = (SR as usize) * 30 / 1000; // 30 ms
+    const FRAME: usize = (SR as usize) * 30 / 1000;
     let db: Vec<f32> = x
         .chunks(FRAME)
         .map(|f| {
@@ -122,7 +119,7 @@ pub fn speech_regions(x: &[f32]) -> Vec<(f64, f64)> {
     }
     let mut sorted = db.clone();
     sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let floor = sorted[sorted.len() / 10]; // 10e percentile ≈ bruit de fond
+    let floor = sorted[sorted.len() / 10]; // 10th percentile ~ noise floor
     let threshold = (floor + 12.0).max(-50.0);
 
     let fdur = FRAME as f64 / SR as f64;
@@ -141,13 +138,12 @@ pub fn speech_regions(x: &[f32]) -> Vec<(f64, f64)> {
     regions
 }
 
-/// Regroupe les régions en morceaux ≤ MAX_CHUNK (coupés aux silences), encodés en WAV.
 pub fn make_chunks(path: &Path) -> Result<Vec<AudioChunk>, String> {
     let audio = decode_mono_16k(path)?;
     let total = audio.len() as f64 / SR as f64;
     let mut groups: Vec<(f64, f64)> = Vec::new();
     for (s, e) in speech_regions(&audio) {
-        // Région très longue sans pause : coupe dure.
+        // Long region without a pause: hard cut.
         let mut s = s;
         while e - s > MAX_CHUNK {
             groups.push((s, s + MAX_CHUNK));
@@ -187,7 +183,7 @@ mod tests {
 
     #[test]
     fn finds_speech_between_silences() {
-        // 1 s silence, 2 s « voix » (sinus), 2 s silence, 1 s voix.
+        // 1 s silence, 2 s voice (sine), 2 s silence, 1 s voice.
         let mut x = vec![0.0005f32; SR as usize];
         x.extend((0..2 * SR).map(|i| 0.3 * (i as f32 * 0.05).sin()));
         x.extend(vec![0.0005f32; 2 * SR as usize]);
@@ -211,7 +207,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let spec = hound::WavSpec { channels: 1, sample_rate: 48_000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
         let mut w = hound::WavWriter::create(dir.join("app1.wav"), spec).unwrap();
-        // 2 s silence, 3 s voix, 3 s silence, 2 s voix
+        // 2 s silence, 3 s voice, 3 s silence, 2 s voice
         for (secs, voice) in [(2, false), (3, true), (3, false), (2, true)] {
             for i in 0..secs * 48_000 {
                 let v = if voice { 0.3 * (i as f32 * 0.03).sin() } else { 0.0 };

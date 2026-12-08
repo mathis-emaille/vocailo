@@ -28,14 +28,13 @@ pub fn meetings(root: &Path) -> Vec<SessionMeta> {
     session::list(root).into_iter().filter(|m| m.transcript.is_some()).collect()
 }
 
-/// `2026-12-03 18:33`, local time of the recording.
 pub fn date(meta: &SessionMeta) -> String {
     chrono::DateTime::parse_from_rfc3339(&meta.created_at)
         .map(|d| d.format("%Y-%m-%d %H:%M").to_string())
         .unwrap_or_else(|_| meta.created_at.clone())
 }
 
-/// Writes `CLAUDE.md` and `meetings.md` at the root. `user`: name of the person who records.
+/// `user`: name of the person who records.
 pub fn sync(root: &Path, user: &str) -> Result<(), String> {
     std::fs::create_dir_all(root).map_err(|e| e.to_string())?;
     let claude = root.join(CLAUDE_MD);

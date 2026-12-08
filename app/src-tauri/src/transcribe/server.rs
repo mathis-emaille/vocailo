@@ -1,7 +1,5 @@
-//! Client du service de transcription auto-hébergé (dossier `transcriber/`), pour déporter
-//! la transcription sur un serveur (ex. GPU AMD sous Linux).
+//! Client for the self-hosted service in `transcriber/`.
 //!
-//! API :
 //!   GET  /v1/health                     -> { ok, device, model, diarization }
 //!   POST /v1/jobs (multipart)           -> { id }
 //!   GET  /v1/jobs/{id}                  -> { status, progress, stage, result?, error? }
@@ -88,7 +86,7 @@ pub async fn transcribe(
     let mut form = reqwest::multipart::Form::new()
         .part("file", part)
         .text("diarize", diarize.to_string());
-    // Le service attend une fourchette : un nombre exact = min et max égaux.
+    // The service takes a range: an exact count sets min and max to the same value.
     if let Some(n) = speakers.exact() {
         form = form.text("min_speakers", n.to_string());
     }

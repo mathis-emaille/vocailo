@@ -1,5 +1,5 @@
-// Assemble les artefacts de chaque plateforme, génère latest.json et publie la release GitHub.
-// Usage (depuis la racine du dépôt) : node app/scripts/ci-publish.mjs <dossier-artefacts>
+// Gathers each platform's artifacts, writes latest.json and publishes the GitHub release.
+// Usage (from the repo root): node app/scripts/ci-publish.mjs <artifacts-dir>
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";

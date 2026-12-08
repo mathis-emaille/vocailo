@@ -8,7 +8,6 @@ import { useT } from "../i18n";
 interface Request {
   title: string;
   message: ReactNode;
-  /** Libellé du bouton de validation (verbe court). */
   confirm?: string;
   danger?: boolean;
   resolve: (ok: boolean) => void;
@@ -16,10 +15,7 @@ interface Request {
 
 let show: ((r: Request) => void) | null = null;
 
-/**
- * Demande une confirmation dans une boîte au thème de l'app (remplace `ask()` du plugin dialog,
- * qui ouvre une boîte Windows avec son d'alerte). Entrée valide, Échap annule.
- */
+/** Themed replacement for the dialog plugin's `ask()`, which opens a Windows box with an alert sound. */
 export function confirm(opts: Omit<Request, "resolve">): Promise<boolean> {
   return new Promise((resolve) => {
     if (!show) return resolve(window.confirm(String(opts.message)));
@@ -27,7 +23,7 @@ export function confirm(opts: Omit<Request, "resolve">): Promise<boolean> {
   });
 }
 
-/** À monter une fois à la racine. */
+/** Mount once at the root. */
 export function ConfirmHost() {
   const t = useT();
   const [req, setReq] = useState<Request | null>(null);

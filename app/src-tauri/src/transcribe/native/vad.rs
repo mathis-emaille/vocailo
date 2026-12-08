@@ -1,7 +1,5 @@
-//! Détection de parole (Silero VAD v4 sur ONNX Runtime) et environnement ORT partagé.
-//!
-//! Remplace le wrapper sherpa-onnx pour Silero VAD : un seul runtime ONNX pour la VAD et la
-//! diarisation, pas de conflit de symboles.
+//! Silero VAD v4 on ONNX Runtime, and the shared ORT environment. Not using sherpa-onnx keeps a
+//! single ONNX runtime for VAD and diarization, avoiding symbol conflicts.
 
 use super::models;
 use crate::transcribe::chunks;
@@ -14,7 +12,7 @@ use ort::value::TensorRef;
 use std::collections::VecDeque;
 use std::sync::OnceLock;
 
-/// Taille d'une fenêtre Silero VAD à 16 kHz (32 ms).
+/// Samples at 16 kHz (32 ms).
 pub const WINDOW: usize = 512;
 
 const VAD_MODEL: &str = "silero_vad.onnx";
@@ -26,7 +24,6 @@ const SR: f64 = chunks::SR as f64;
 
 static ORT_ENV: OnceLock<Result<Environment, String>> = OnceLock::new();
 
-/// Environnement ONNX Runtime partagé (initialisé une seule fois, silencieux).
 pub fn ort_env() -> Result<&'static Environment, String> {
     ORT_ENV
         .get_or_init(|| {
@@ -38,7 +35,6 @@ pub fn ort_env() -> Result<&'static Environment, String> {
         .map_err(Clone::clone)
 }
 
-/// Détecteur d'activité vocale Silero VAD v4 au fil de l'eau.
 pub struct SileroVad {
     session: Session,
     h: Array3<f32>,
@@ -48,7 +44,6 @@ pub struct SileroVad {
     out: VecDeque<(f64, f64)>,
 }
 
-/// Machine à états de découpage en tours de parole (hystérésis silence/parole).
 struct State {
     pos: usize,
     triggered: bool,
@@ -72,7 +67,6 @@ impl State {
         }
     }
 
-    /// Met à jour l'état après une fenêtre de `WINDOW` échantillons de probabilité `prob`.
     fn step(&mut self, prob: f32, out: &mut VecDeque<(f64, f64)>) {
         let win_start = self.pos;
         self.pos += WINDOW;
@@ -95,7 +89,7 @@ impl State {
         if !self.triggered {
             return;
         }
-        // Hystérésis : on maintient la parole tant que la probabilité ne chute pas sous seuil - 0,15.
+        // Hysteresis: speech holds until the probability drops below threshold - 0.15.
         if prob >= THRESHOLD - 0.15 {
             if self.pos - self.speech_start >= self.max_speech {
                 self.emit(self.pos, out);
@@ -152,7 +146,7 @@ impl SileroVad {
         })
     }
 
-    /// Ajoute de l'audio mono 16 kHz. Chaque fenêtre complète de 512 échantillons est analysée.
+    /// Mono 16 kHz.
     pub fn accept_waveform(&mut self, samples: &[f32]) -> Result<(), String> {
         self.buf.extend_from_slice(samples);
         let mut offset = 0;
@@ -169,7 +163,7 @@ impl SileroVad {
         Ok(())
     }
 
-    /// Termine le flux : analyse l'éventuelle dernière fenêtre incomplète et ferme le tour en cours.
+    /// Analyzes the last partial window and closes the open turn.
     pub fn flush(&mut self) -> Result<(), String> {
         if !self.buf.is_empty() {
             let mut pad = vec![0.0f32; WINDOW];
@@ -215,11 +209,11 @@ mod tests {
     fn state_machine_detects_speech_and_filters_short_bursts() {
         let mut st = State::new();
         let mut out = VecDeque::new();
-        // 0,5 s de silence (~16 fenêtres)
+        // 0.5 s of silence (~16 windows)
         for _ in 0..16 {
             st.step(0.05, &mut out);
         }
-        // Bruit bref de 3 fenêtres (~96 ms < min_speech 250 ms) puis silence 0,6 s (20 fenêtres)
+        // 3-window burst (~96 ms < min_speech 250 ms), then 0.6 s of silence (20 windows)
         for _ in 0..3 {
             st.step(0.9, &mut out);
         }
@@ -228,7 +222,7 @@ mod tests {
         }
         assert!(out.is_empty(), "bruit trop court ignoré");
 
-        // Parole de 1 s (32 fenêtres) puis silence 0,6 s (20 fenêtres)
+        // 1 s of speech (32 windows), then 0.6 s of silence (20 windows)
         for _ in 0..32 {
             st.step(0.85, &mut out);
         }
@@ -244,7 +238,7 @@ mod tests {
     fn state_machine_splits_long_speech_and_flushes_tail() {
         let mut st = State::new();
         let mut out = VecDeque::new();
-        // 30 s continus de parole (~938 fenêtres) -> coupé à 25 s + reste au flush
+        // 30 s of speech (~938 windows): cut at 25 s, the rest on flush
         for _ in 0..938 {
             st.step(0.9, &mut out);
         }

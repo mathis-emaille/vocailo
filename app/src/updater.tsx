@@ -13,14 +13,13 @@ export interface Updater {
   version: string;
   update: Update | null;
   checking: boolean;
-  /** Progression du téléchargement (0..1), null hors téléchargement. */
+  /** Download progress 0..1, null when not downloading. */
   progress: number | null;
   check: (manual?: boolean) => Promise<void>;
   install: () => Promise<void>;
   dismiss: () => void;
 }
 
-/** Mises à jour automatiques depuis les releases GitHub (vérification au démarrage puis toutes les 6 h). */
 export function useUpdater(toast: (t: string, kind?: "error" | "info") => void): Updater {
   const [version, setVersion] = useState("");
   const [update, setUpdate] = useState<Update | null>(null);
@@ -93,7 +92,6 @@ export function useUpdater(toast: (t: string, kind?: "error" | "info") => void):
   };
 }
 
-/** Bandeau affiché quand une nouvelle version est disponible. */
 export function UpdateBanner({ u, recording }: { u: Updater; recording: boolean }) {
   const t = useT();
   if (!u.update) return null;
@@ -123,7 +121,6 @@ export function UpdateBanner({ u, recording }: { u: Updater; recording: boolean 
   );
 }
 
-/** Version et bouton de vérification manuelle (barre latérale). */
 export function VersionLine({ u }: { u: Updater }) {
   const t = useT();
   return (

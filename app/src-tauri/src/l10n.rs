@@ -1,8 +1,5 @@
-//! Langue des textes produits par le backend (erreurs, transcription Markdown, étapes).
-//!
-//! La langue courante est globale : mise à jour au chargement et à l'enregistrement des réglages,
-//! lue partout sans passer de paramètre. Traduire : `tr!("fr", "en", "es", "de")` renvoie un
-//! `String` (les `{x}` capturent les variables locales), `lang().pick([..])` une valeur au choix.
+//! Language of backend text (errors, Markdown transcript, steps). Global: set when settings
+//! load or save, read anywhere without a parameter.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -15,7 +12,6 @@ pub enum Lang {
 }
 
 impl Lang {
-    /// Code des réglages ("fr", "en", "es", "de"). Vide ou inconnu : anglais.
     pub fn parse(s: &str) -> Lang {
         match s.trim().get(..2).unwrap_or("").to_ascii_lowercase().as_str() {
             "fr" => Lang::Fr,
@@ -25,7 +21,7 @@ impl Lang {
         }
     }
 
-    /// Choisit la variante de cette langue dans `[fr, en, es, de]`.
+    /// `v` is `[fr, en, es, de]`.
     pub fn pick<T: Copy>(self, v: [T; 4]) -> T {
         v[self as usize]
     }
@@ -46,18 +42,16 @@ pub fn set(l: Lang) {
     CURRENT.store(l as u8, Ordering::Relaxed);
 }
 
-/// Nom par défaut de l'utilisateur quand le réglage est vide.
 pub fn me() -> &'static str {
     lang().pick(["Moi", "Me", "Yo", "Ich"])
 }
 
-/// Nom de l'utilisateur, ou « Moi » traduit si le réglage est vide.
 pub fn user_name(name: &str) -> String {
     let n = name.trim();
     if n.is_empty() { me().into() } else { n.into() }
 }
 
-/// Texte traduit : `tr!("fr", "en", "es", "de")`. Formats `format!` avec captures implicites.
+/// `tr!("fr", "en", "es", "de")`, formatted like `format!` with implicit captures.
 #[macro_export]
 macro_rules! tr {
     ($fr:literal, $en:literal, $es:literal, $de:literal $(,)?) => {

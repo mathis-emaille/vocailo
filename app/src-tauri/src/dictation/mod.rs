@@ -1,14 +1,6 @@
-//! Dictée : parler, puis le texte est collé là où se trouve le focus.
-//!
-//! - Raccourci « maintenir » : écoute tant qu'il est enfoncé, transcrit et colle au relâchement.
-//!   Un appui bref (< 350 ms) verrouille l'écoute : un nouvel appui termine.
-//! - Raccourci « bascule » : un appui démarre, le suivant transcrit et colle.
-//! - Échap pendant l'écoute : annule.
-//!
-//! L'audio est écrit en tranches WAV de 5 s (en-tête mis à jour chaque seconde) : un plantage
-//! fait perdre au plus une seconde. Les raccourcis et les actions passent par un seul thread
-//! (`worker`), ce qui garde l'ordre appui / relâchement même si l'ouverture du micro prend du temps.
-//! L'overlay est une fenêtre transparente, sans focus, qui suit le curseur de saisie.
+//! Audio goes to 5 s WAV slices (header flushed every second): a crash loses at most a second.
+//! Shortcuts and actions go through one `worker` thread, which keeps press/release order even
+//! when opening the mic is slow.
 
 pub mod history;
 pub mod os;
@@ -28,18 +20,17 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
-/// Durée d'une tranche audio sur disque.
 pub const PART_SECONDS: u64 = 5;
 const SR: u64 = 16_000;
-/// Appui plus court : l'écoute reste verrouillée au relâchement.
+/// A shorter hold press locks listening until the next press.
 const TAP: Duration = Duration::from_millis(350);
-/// Dictée plus courte : ignorée (appui accidentel).
+/// Seconds. Shorter dictations are ignored (accidental press).
 const MIN_AUDIO: f64 = 0.4;
 pub const OVERLAY: &str = "dictation";
 const OVERLAY_W: f64 = 380.0;
 const OVERLAY_H: f64 = 120.0;
 const ESCAPE: &str = "Escape";
-/// Hauteur réservée à la pilule en haut de l'overlay (px logiques).
+/// Logical px reserved for the pill at the top of the overlay.
 const PILL_ZONE: f64 = 84.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -65,7 +56,6 @@ enum Cmd {
     Cancel,
 }
 
-/// Part du volume du PC conservée pendant l'écoute.
 const DUCK_LEVEL: f32 = 0.2;
 
 struct Active {
@@ -78,14 +68,14 @@ struct Active {
     capture: Option<JoinHandle<()>>,
     writer: Option<JoinHandle<Result<(), String>>>,
     error: Arc<Mutex<Option<String>>>,
-    /// Moteur local : empêche l'expiration du modèle de l'écoute à la fin de la transcription.
+    /// Local engine: keeps the model from expiring until the transcription ends.
     hold: Option<native::Hold>,
-    /// Moteur local : transcription au fil de l'eau (`native::Live`). Se termine quand l'écriture
-    /// de l'audio s'arrête. `None` en résultat : annulée ou indisponible.
+    /// Local engine: streaming transcription, ends when the audio writer stops. `None`: cancelled
+    /// or unavailable.
     live: Option<JoinHandle<Option<LiveResult>>>,
-    /// Annulation : le thread `live` s'arrête sans transcrire la fin.
+    /// Makes the `live` thread stop without transcribing the rest.
     live_cancel: Arc<AtomicBool>,
-    /// Volume du PC baissé pendant l'écoute (réglage `dictation_duck`), remis à la destruction.
+    /// Restored on drop.
     duck: Option<os::Duck>,
 }
 
@@ -94,18 +84,16 @@ type LiveResult = Result<(Vec<crate::transcribe::RawSeg>, native::stats::Timing)
 pub struct Dictation {
     pub root: PathBuf,
     tx: Mutex<Sender<Cmd>>,
-    /// Dictée en cours d'écoute (id).
     listening: Mutex<Option<String>>,
-    /// Dictées en cours de transcription.
     busy: Mutex<HashSet<String>>,
-    /// Incrémenté à chaque changement d'état : un masquage différé obsolète est ignoré.
+    /// Bumped on every state change so a stale delayed hide is ignored.
     gen: AtomicU64,
-    /// Raccourcis refusés par le système au dernier enregistrement ("hold", "toggle").
+    /// Shortcuts the OS refused at the last registration: "hold", "toggle".
     pub conflicts: Mutex<Vec<String>>,
 }
 
 impl Dictation {
-    /// Dictées à ne jamais considérer comme interrompues ni supprimer.
+    /// Never treated as interrupted nor deleted.
     pub fn current(&self) -> Vec<String> {
         let mut v: Vec<String> = self.busy.lock().unwrap().iter().cloned().collect();
         v.extend(self.listening.lock().unwrap().clone());
@@ -132,8 +120,6 @@ fn history_changed(app: &AppHandle) {
     let _ = app.emit("dictation-history", ());
 }
 
-// ------------------------------------------------------------------ initialisation
-
 pub fn init(app: &AppHandle, root: PathBuf) {
     let _ = std::fs::create_dir_all(&root);
     let (tx, rx) = mpsc::channel::<Cmd>();
@@ -149,7 +135,6 @@ pub fn init(app: &AppHandle, root: PathBuf) {
         eprintln!("overlay de dictée indisponible : {e}");
     }
 
-    // Purge de l'historique au démarrage, puis toutes les 10 minutes.
     let a = app.clone();
     std::thread::spawn(move || loop {
         purge(&a);
@@ -183,12 +168,11 @@ fn create_overlay(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// (Ré)enregistre les raccourcis globaux d'après les réglages. Un raccourci refusé (déjà pris par
-/// une autre application) ne bloque pas l'enregistrement des réglages : il est noté dans
-/// `conflicts` et signalé par l'événement `dictation-shortcuts`, que l'interface affiche sur le champ.
+/// A refused shortcut (taken by another app) does not block saving settings: it goes to
+/// `conflicts` and the `dictation-shortcuts` event, which the UI shows next to the field.
 pub fn register_shortcuts(app: &AppHandle) {
-    // Deux sauvegardes rapprochées s'exécutent en parallèle : sans verrou, la seconde trouverait
-    // les raccourcis de la première encore enregistrés.
+    // Two close saves run in parallel: without the lock, the second would find the first one's
+    // shortcuts still registered.
     static LOCK: Mutex<()> = Mutex::new(());
     let _guard = LOCK.lock().unwrap();
     let s = app.state::<AppState>().settings();
@@ -231,7 +215,6 @@ fn send(app: &AppHandle, cmd: Cmd) {
     let _ = app.state::<Dictation>().tx.lock().unwrap().send(cmd);
 }
 
-/// Bouton « Dicter » de l'interface : même effet que le raccourci bascule.
 pub fn toggle(app: &AppHandle) {
     send(app, Cmd::Toggle);
 }
@@ -252,8 +235,6 @@ fn unregister_escape(app: &AppHandle) {
     let _ = app.global_shortcut().unregister(ESCAPE);
 }
 
-// ------------------------------------------------------------------ boucle principale
-
 fn worker(app: AppHandle, rx: mpsc::Receiver<Cmd>) {
     let mut active: Option<Active> = None;
     for cmd in rx {
@@ -262,7 +243,7 @@ fn worker(app: AppHandle, rx: mpsc::Receiver<Cmd>) {
                 if active.is_none() {
                     active = start(&app, Mode::Hold);
                 } else if active.as_ref().is_some_and(|a| a.mode == Mode::Toggle) {
-                    // Appui sur « maintenir » pendant une écoute verrouillée : on termine.
+                    // Hold pressed during a locked listening: finish.
                     finish(&app, active.take().unwrap(), false);
                 }
             }
@@ -292,7 +273,7 @@ fn worker(app: AppHandle, rx: mpsc::Receiver<Cmd>) {
 fn start(app: &AppHandle, mode: Mode) -> Option<Active> {
     let d = app.state::<Dictation>();
     if !d.busy.lock().unwrap().is_empty() {
-        // Une dictée est encore en cours de transcription : on le montre, sans en lancer une autre.
+        // Still transcribing a dictation: show it, do not start another.
         emit(app, Event { phase: "transcribing", mode: mode.id(), ..Default::default() });
         return None;
     }
@@ -325,9 +306,8 @@ fn start(app: &AppHandle, mode: Mode) -> Option<Active> {
     let (ready_tx, ready_rx) = mpsc::channel();
     let started = Instant::now();
 
-    // Moteur local : le modèle ne doit pas expirer pendant l'écoute, et il se charge pendant
-    // que l'utilisateur parle (pas de démarrage à froid à la fin). La parole est transcrite
-    // pendant l'écoute, bloc par bloc.
+    // Local engine: the model must not expire while listening, and it loads while the user speaks
+    // (no cold start at the end). Speech is transcribed during listening, chunk by chunk.
     let local = local_settings(&s);
     let hold = local.as_ref().map(|_| native::hold());
     let live_cancel = Arc::new(AtomicBool::new(false));
@@ -374,7 +354,7 @@ fn start(app: &AppHandle, mode: Mode) -> Option<Active> {
     register_escape(app);
     history_changed(app);
 
-    // Niveau et chrono pour l'overlay, ~25 images par seconde.
+    // Level and timer for the overlay, ~25 fps.
     {
         let (app, stop, level) = (app.clone(), stop.clone(), level.clone());
         std::thread::spawn(move || {
@@ -396,7 +376,7 @@ fn start(app: &AppHandle, mode: Mode) -> Option<Active> {
     Some(Active { id, dir, started, mode, target, stop, capture: Some(capture), writer: Some(writer), error, hold, live, live_cancel, duck })
 }
 
-/// Arrête l'écoute. `cancel` : jette l'audio. Sinon transcrit puis colle, en tâche de fond.
+/// `cancel` drops the audio. Otherwise transcribes then pastes, in the background.
 fn finish(app: &AppHandle, mut a: Active, cancel: bool) {
     let d = app.state::<Dictation>();
     let duration = a.started.elapsed().as_secs_f64();
@@ -439,7 +419,7 @@ fn finish(app: &AppHandle, mut a: Active, cancel: bool) {
         let t0 = Instant::now();
         let live = a.live.take().and_then(|h| h.join().ok().flatten()).map(|r| (r, t0));
         let res = transcribe_entry(&app, &a.dir, &mut entry, live);
-        drop(a.hold.take()); // relance le délai d'expiration
+        drop(a.hold.take()); // restarts the model expiry timer
         app.state::<Dictation>().busy.lock().unwrap().remove(&a.id);
         match res {
             Ok(text) if text.is_empty() => {
@@ -468,9 +448,8 @@ fn finish(app: &AppHandle, mut a: Active, cancel: bool) {
     });
 }
 
-/// Transcrit l'audio d'une entrée et enregistre le résultat. Renvoie le texte.
-/// `live` : résultat de la transcription faite pendant l'écoute, et l'instant de fin de l'écoute.
-/// En échec, l'audio enregistré est transcrit d'un bloc.
+/// `live`: result of the transcription done while listening, with the time listening ended. If it
+/// failed, the recorded audio is transcribed in one go.
 fn transcribe_entry(app: &AppHandle, dir: &Path, entry: &mut Entry, live: Option<(LiveResult, Instant)>) -> Result<String, String> {
     let s = app.state::<AppState>().settings();
     let live = match live {
@@ -517,8 +496,7 @@ fn transcribe_entry(app: &AppHandle, dir: &Path, entry: &mut Entry, live: Option
     }
 }
 
-/// Réglages du moteur local pour la dictée (modèle propre à la dictée s'il est choisi),
-/// `None` si la dictée passe par un moteur externe.
+/// Dictation's own model if set. `None` for an external engine.
 fn local_settings(s: &crate::settings::Settings) -> Option<crate::settings::Settings> {
     if Engine::parse(&s.dictation_engine).unwrap_or(Engine::Local) != Engine::Local {
         return None;
@@ -530,8 +508,8 @@ fn local_settings(s: &crate::settings::Settings) -> Option<crate::settings::Sett
     Some(s)
 }
 
-/// Transcrit avec le moteur choisi pour la dictée. Moteur externe : l'audio est d'abord encodé
-/// en MP3 (`audio.mp3`, gardé avec l'entrée), le format attendu par tous les moteurs.
+/// External engines get an MP3 first (`audio.mp3`, kept with the entry): the one format they all
+/// accept.
 fn run_engine(s: &crate::settings::Settings, dir: &Path, audio: &[f32]) -> Result<Vec<crate::transcribe::RawSeg>, String> {
     if let Some(s) = local_settings(s) {
         let t0 = std::time::Instant::now();
@@ -546,12 +524,11 @@ fn run_engine(s: &crate::settings::Settings, dir: &Path, audio: &[f32]) -> Resul
     tauri::async_runtime::block_on(crate::transcribe::transcribe_dictation(engine, s, &file, seconds))
 }
 
-/// Assemble les morceaux transcrits en un texte prêt à coller.
 fn join<'a>(parts: impl Iterator<Item = &'a str>) -> String {
     parts.map(str::trim).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
-/// Transcrit de nouveau une dictée (interrompue ou en échec), sans coller. Bloquant.
+/// For interrupted or failed dictations, without pasting. Blocking.
 pub fn retry(app: &AppHandle, id: &str) -> Result<Entry, String> {
     let d = app.state::<Dictation>();
     let dir = history::dir_of(&d.root, id)?;
@@ -574,10 +551,8 @@ pub fn retry(app: &AppHandle, id: &str) -> Result<Entry, String> {
     res.map(|_| entry)
 }
 
-// ------------------------------------------------------------------ écriture audio
-
-/// Transcrit l'audio reçu pendant l'écoute (`native::Live`). L'audio arrive par le canal jusqu'à
-/// la fin de l'écriture. Une erreur arrête ce suivi : la fin de dictée reprendra depuis le disque.
+/// Audio arrives on the channel until the writer ends. An error stops this thread: the end of the
+/// dictation is then transcribed from disk.
 fn live_thread(s: crate::settings::Settings, rx: mpsc::Receiver<Vec<f32>>, cancel: Arc<AtomicBool>) -> Option<LiveResult> {
     let mut live = match native::Live::new(&s) {
         Ok(l) => Some(l),
@@ -604,8 +579,8 @@ fn live_thread(s: crate::settings::Settings, rx: mpsc::Receiver<Vec<f32>>, cance
     }
 }
 
-/// Reçoit l'audio du micro (48 kHz), le ramène à 16 kHz et l'écrit en tranches de 5 s.
-/// `live` reçoit le même audio, tel qu'il est relu du disque (16 bits).
+/// Mic audio at 48 kHz, downsampled to 16 kHz, written in 5 s slices. `live` gets the same audio
+/// as read back from disk (16-bit).
 fn writer_thread(dir: &Path, rx: mpsc::Receiver<Chunk>, level: Arc<AtomicU32>, live: Option<Sender<Vec<f32>>>) -> Result<(), String> {
     let spec = hound::WavSpec { channels: 1, sample_rate: SR as u32, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
     let ratio = (audio::SAMPLE_RATE as u64 / SR) as usize;
@@ -636,7 +611,6 @@ fn writer_thread(dir: &Path, rx: mpsc::Receiver<Chunk>, level: Arc<AtomicU32>, l
             out.push(q as f32 / 32768.0);
             in_part += 1;
             if in_part >= per_part {
-                // Tranche pleine : fermée proprement, la suivante commence.
                 w.finalize().map_err(|e| e.to_string())?;
                 part += 1;
                 w = open(part)?;
@@ -656,8 +630,6 @@ fn writer_thread(dir: &Path, rx: mpsc::Receiver<Chunk>, level: Arc<AtomicU32>, l
     w.finalize().map_err(|e| e.to_string())
 }
 
-// ------------------------------------------------------------------ overlay
-
 fn show_overlay(app: &AppHandle, target: isize) {
     let Some(w) = app.get_webview_window(OVERLAY) else { return };
     if let Some(a) = os::anchor() {
@@ -671,15 +643,15 @@ fn show_overlay(app: &AppHandle, target: isize) {
         let (ww, wh) = ((OVERLAY_W * scale) as i32, (OVERLAY_H * scale) as i32);
         let _ = w.set_size(PhysicalSize::new(ww as u32, wh as u32));
         let mut x = a.x - ww / 2;
-        // La pilule occupe le haut de l'overlay (le reste est transparent et laisse passer les
-        // clics) : sous le curseur de saisie, ou posée au-dessus du bas de la fenêtre active.
+        // The pill fills the top of the overlay (the rest is transparent and lets clicks through):
+        // below the caret, or resting above the bottom of the active window.
         let mut y = if a.caret { a.y + (6.0 * scale) as i32 } else { a.y - (PILL_ZONE * scale) as i32 };
         if let Some(m) = &mon {
             let area = m.work_area();
             let (p, s) = (area.position, area.size);
             x = x.clamp(p.x, p.x + s.width as i32 - ww);
             if a.caret && y + wh > p.y + s.height as i32 {
-                // Pas la place sous le curseur : au-dessus.
+                // No room below the caret: go above.
                 y = a.y - ((PILL_ZONE + 24.0) * scale) as i32;
             }
             y = y.clamp(p.y, p.y + s.height as i32 - wh);
@@ -691,7 +663,6 @@ fn show_overlay(app: &AppHandle, target: isize) {
     os::restore_foreground(target);
 }
 
-/// Masque l'overlay après `ms`, sauf si l'état a changé entre-temps.
 fn hide_later(app: &AppHandle, ms: u64) {
     let app = app.clone();
     let gen = app.state::<Dictation>().gen.load(Ordering::SeqCst);
@@ -702,7 +673,7 @@ fn hide_later(app: &AppHandle, ms: u64) {
             return;
         }
         emit(&app, Event { phase: "hidden", ..Default::default() });
-        // Laisse l'animation de sortie se jouer.
+        // Let the exit animation play.
         std::thread::sleep(Duration::from_millis(260));
         if d.gen.load(Ordering::SeqCst) == gen {
             if let Some(w) = app.get_webview_window(OVERLAY) {
