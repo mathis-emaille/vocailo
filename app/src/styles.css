@@ -11,6 +11,8 @@
   --color-fg: var(--c-fg);
   --color-accent: var(--c-accent);
   --color-accent-2: var(--c-accent-2);
+  /* Claude brand color, same in every theme. */
+  --color-claude: #d97757;
 }
 
 /* `html[data-theme]` is set by theme.ts. Light themes also invert the `zinc` scale and darken

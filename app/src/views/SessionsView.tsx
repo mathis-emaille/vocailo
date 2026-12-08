@@ -3,7 +3,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { AnimatePresence, motion } from "motion/react";
 import { confirm } from "../components/Confirm";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
-import { FolderSearch, Play, ChevronLeft, CircleDollarSign, FolderOpen, Trash2, FileText, Copy, Sparkles, Loader2, Pencil, Check, LifeBuoy, Clock, Users, Library, Cpu, RefreshCw, MessagesSquare, AlignLeft, ListChecks, ChevronDown, Plug } from "lucide-react";
+import { FolderSearch, Play, ChevronLeft, CircleDollarSign, FolderOpen, Trash2, FileText, Copy, Sparkles, Loader2, Pencil, Check, LifeBuoy, Clock, Users, Library, Cpu, AlignLeft, RotateCcw } from "lucide-react";
 import { api, availableEngines, CloudEngine, EngineId, errMsg, ClaudeStatus, Estimate, fmtDate, fmtDuration, fmtSize, fmtUsd, isCloud, SessionMeta, Settings, Transcript } from "../api";
 import { Badge, Button, Card, cx, Input, ProgressBar } from "../components/ui";
 import { Select } from "../components/Select";
@@ -13,7 +13,7 @@ import { LocalSetupPrompt } from "../components/LocalEngine";
 import { RunStatsLine } from "../components/ModelStats";
 import { ClaudeLogo, EngineLogo, TrackIcon } from "../components/Icons";
 import { Markdown } from "../components/Markdown";
-import { setDesktopAccess } from "../components/ClaudeCard";
+import { ClaudePanel } from "../components/ClaudePanel";
 import { SpeakerStepper } from "../components/SpeakerStepper";
 import type { LocalEngine } from "../localEngine";
 import type { Jobs } from "../App";
@@ -171,7 +171,6 @@ interface Request {
 
 function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toast, setSelected, onBack, local, request }: Props & { s: SessionMeta; onBack: () => void; request: Request | null }) {
   useT();
-  const menu = useContextMenu();
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(s.title);
   const [transcript, setTranscript] = useState<Transcript | null>(null);
@@ -217,12 +216,27 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
     api.getSummary(s.id).then((sum) => setView(sum ? "summary" : "text")).catch(() => {});
   }, [s.id]);
 
+  // Without the CLI, Claude Desktop writes the summary through the MCP server: reload it when the user comes back.
   const summarize = () => {
+    if (!claude?.cli) return void api.summarizeInDesktop(s.id).catch((e) => toast(errMsg(e)));
     setView("summary");
     api.summarize(s.id).catch((e) => toast(errMsg(e)));
   };
+  useEffect(() => {
+    const reload = () =>
+      api.getSummary(s.id).then((sum) => {
+        setSummary((old) => {
+          if (sum && sum !== old) setView("summary");
+          return sum;
+        });
+      });
+    window.addEventListener("focus", reload);
+    return () => window.removeEventListener("focus", reload);
+  }, [s.id]);
   const openChat = () => api.openClaudeChat(s.id).catch((e) => toast(errMsg(e)));
   const showSummary = view === "summary" && (!!summary || sjob);
+  const [redo, setRedo] = useState(false);
+  useEffect(() => setRedo(false), [transcript?.created_at]);
 
   const saveTitle = async () => {
     setEditing(false);
@@ -253,6 +267,7 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
   };
 
   const needsModel = engine === "local" && !local.ready;
+  const showControls = !transcript || redo || !!tjob || queued;
   const localHint = local.active
     ? `${local.active.label}${local.status ? ` · ${local.status.hardware.gpu_build && settings.local_use_gpu && local.status.hardware.gpus.length ? "GPU" : t("sessions.cpu")}` : ""}`
     : "";
@@ -386,19 +401,49 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
             />
           </Card>
 
+          {transcript && claude && (claude.cli || claude.desktop) && (
+            <ClaudePanel
+              claude={claude}
+              settings={settings}
+              updateSettings={updateSettings}
+              toast={toast}
+              hasSummary={!!summary}
+              summarizing={sjob}
+              onSummarize={summarize}
+              onDiscuss={openChat}
+            />
+          )}
+
           <Card
             className="mt-5"
-            title={t("sessions.transcription")}
-            icon={<Sparkles size={16} className="text-violet-300" />}
+            title={
+              summary || sjob ? (
+                <Tabs
+                  value={showSummary ? "summary" : "text"}
+                  onChange={setView}
+                  options={[
+                    { value: "summary", label: t("sessions.view.summary"), icon: <ClaudeLogo size={14} /> },
+                    { value: "text", label: t("sessions.view.text"), icon: <AlignLeft size={14} /> },
+                  ]}
+                />
+              ) : (
+                t("sessions.transcription")
+              )
+            }
+            icon={summary || sjob ? undefined : <Sparkles size={16} className="text-violet-300" />}
             actions={
               transcript && (
                 <>
-                  <Button variant="ghost" onClick={copyMd}><Copy size={15} /> {t("sessions.copy")}</Button>
-                  <Button variant="ghost" onClick={() => openPath(join(s.dir, showSummary && summary ? "summary.md" : "transcript.md")).catch((e) => toast(errMsg(e)))}><FileText size={15} /> .md</Button>
+                  <Button variant="ghost" className="px-2.5" onClick={copyMd} title={t("sessions.copy")}><Copy size={16} /></Button>
+                  <Button variant="ghost" className="px-2.5" onClick={() => openPath(join(s.dir, showSummary && summary ? "summary.md" : "transcript.md")).catch((e) => toast(errMsg(e)))} title=".md"><FileText size={16} /></Button>
+                  {!showControls && (
+                    <Button variant="ghost" className="px-2.5" onClick={() => setRedo(true)} title={t("sessions.retranscribe")}><RotateCcw size={16} /></Button>
+                  )}
                 </>
               )
             }
           >
+            {showControls && (
             <div className="flex flex-wrap items-center gap-2">
               {engines.length > 1 && (
                 <Select
@@ -428,6 +473,7 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
                       : t("sessions.transcribe")}
               </Button>
             </div>
+            )}
 
             {engine === "local" && local.progress && <LocalSetupPrompt engine={local} className="mt-3" />}
 
@@ -448,7 +494,7 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
               </div>
             )}
 
-            {transcript?.stats && !tjob && <RunStatsLine s={transcript.stats} />}
+            {transcript?.stats && showControls && !tjob && <RunStatsLine s={transcript.stats} />}
 
             {tjob && (
               <div className="mt-4">
@@ -460,63 +506,14 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
               </div>
             )}
 
-            {transcript && (claude?.cli || claude?.desktop || summary) && (
-              <div className="mt-5 flex flex-wrap items-center gap-2">
-                {(summary || sjob) && (
-                  <Tabs
-                    value={showSummary ? "summary" : "text"}
-                    onChange={setView}
-                    options={[
-                      { value: "summary", label: t("sessions.view.summary"), icon: <ListChecks size={14} /> },
-                      { value: "text", label: t("sessions.view.text"), icon: <AlignLeft size={14} /> },
-                    ]}
-                  />
-                )}
-                {(claude?.cli || claude?.desktop) && (
-                  <div className="ml-auto flex items-center gap-1">
-                    {claude.cli && !summary && !sjob && (
-                      <Button variant="subtle" onClick={summarize} title={t("claude.summarizeHint")}>
-                        <ClaudeLogo size={15} /> {t("claude.summarize")}
-                      </Button>
-                    )}
-                    {claude.cli && summary && showSummary && (
-                      <Button variant="ghost" onClick={summarize} disabled={sjob} title={t("claude.regenerate")}>
-                        <RefreshCw size={15} className={cx(sjob && "animate-spin")} />
-                      </Button>
-                    )}
-                    <Button variant="ghost" onClick={openChat} title={t(claude.desktop ? "claude.chatDesktopHint" : "claude.chatTerminalHint")}>
-                      <MessagesSquare size={15} /> {t("claude.chat")}
-                    </Button>
-                    {claude.desktop && (
-                      <Button
-                        variant="ghost"
-                        className="px-1.5"
-                        title={t("claude.options")}
-                        onClick={(e) => {
-                          const r = e.currentTarget.getBoundingClientRect();
-                          menu({ clientX: r.left, clientY: r.bottom + 4, preventDefault: () => {} }, [
-                            {
-                              label: t("claude.access"),
-                              icon: settings.claude_desktop_access ? <Check size={14} className="text-emerald-300" /> : <Plug size={14} />,
-                              onSelect: () => setDesktopAccess(!settings.claude_desktop_access, settings, updateSettings, toast),
-                            },
-                          ]);
-                        }}
-                      >
-                        <ChevronDown size={15} />
-                      </Button>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-
             <AnimatePresence mode="wait" initial={false}>
               {transcript && showSummary ? (
                 <motion.div key="summary" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }} className="mt-5">
                   {sjob && !summary ? (
-                    <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted">
-                      <Loader2 size={16} className="animate-spin text-violet-300" /> {t("claude.summarizing")}
+                    <div className="space-y-3 py-2" title={t("claude.summarizing")}>
+                      {[92, 100, 76, 0, 40, 88, 70].map((w, i) =>
+                        w ? <div key={i} className="h-3 animate-pulse rounded-full bg-claude/15" style={{ width: `${w}%`, animationDelay: `${i * 90}ms` }} /> : <div key={i} className="h-2" />,
+                      )}
                     </div>
                   ) : (
                     <Markdown text={summary ?? ""} className={cx("selectable", sjob && "opacity-50")} />

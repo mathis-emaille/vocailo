@@ -54,6 +54,8 @@ fn handle(msg: &Value) -> Option<Value> {
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": tools() })),
+        "prompts/list" => Ok(json!({ "prompts": [] })),
+        "resources/list" => Ok(json!({ "resources": [] })),
         "tools/call" => Ok(call(&params)),
         m => Err(json!({ "code": -32601, "message": format!("Unknown method: {m}") })),
     };

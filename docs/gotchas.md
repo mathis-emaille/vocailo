@@ -91,5 +91,9 @@ the user, and their tool definitions go into the context even with `--tools ""`.
 running, and the installer closes every `vocailo.exe` before replacing it. Restarting Claude
 Desktop starts the server again: the exe path does not change.
 
+**Claude Desktop does not see Vocailo's MCP server.** Recent Windows versions read
+`%LOCALAPPDATA%\Claude-Data\<package>\claude_desktop_config.json`, not `%APPDATA%\Claude\` (left by
+older versions). `desktop.rs` writes to every existing file. Logs: `%LOCALAPPDATA%\Claude\logs\mcp*.log`.
+
 **`claude://code/new` stops working.** The route is not documented by Anthropic (found in
 the app's link handler). If a Claude Desktop update breaks it, `open_chat` must fall back to the CLI.

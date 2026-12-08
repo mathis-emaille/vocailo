@@ -11,7 +11,7 @@ React 19, TypeScript, Tailwind 4 (theme tokens in `styles.css`), `motion` for an
 | `App.tsx` | Shell: title bar, navigation (Dictation first, home view), banners, toasts, event listening, PIP mode |
 | `api.ts` | Types and calls to Rust commands (single source on the TS side) |
 | `views/RecordView.tsx` | Setup (sources, mic, applications, 5 recent sessions in the Dictation history format, grouped by day: a click opens the session in the Sessions tab) and recording screen |
-| `views/SessionsView.tsx` | Session list, detail, player, transcript, speaker renaming. With Claude installed: Summarize (CLI) and Discuss buttons, Summary / Transcript tabs (`Tabs`); copy and `.md` follow the open tab |
+| `views/SessionsView.tsx` | Session list, detail, player, transcript, speaker renaming. Once transcribed, the engine controls hide behind the retranscribe icon of the card header. With Claude installed: `ClaudePanel` under the player; Summary / Transcript tabs (`Tabs`) in the card header, copy and `.md` follow the open tab |
 | `views/SettingsView.tsx` | Settings (local draft, "Save" bar) |
 | `views/DictationView.tsx` | Dictation. Hero: big Dictate button (`DictateButton`, listens only to the `dictation` event so the list does not redraw), state, master switch. Two panels (`Panel`) side by side from `lg`: Shortcuts (`ShortcutRow`: label and switch, then full-width `ShortcutButton`, click then key combination, Esc cancels, Del removes) and Transcription (engine and model in `FieldBlock`, clipboard and clearing in `InlineRow`). History: header (search, clear all), list by day (copy, retranscribe, delete, right click) |
 | `views/DictationOverlay.tsx` | Pill of the `dictation` window (`index.html#dictation`, mounted alone by `main.tsx`): red dot, wave and timer while listening, "Transcription" after. Result without text: the pill shrinks to a round badge (check, crossed-out mic, cross); only an error stays written. See `docs/dictation.md` |
@@ -20,7 +20,8 @@ React 19, TypeScript, Tailwind 4 (theme tokens in `styles.css`), `motion` for an
 | `components/Icons.tsx` | `AppIcon` / `TrackIcon` (real icon of an app, cache per exe, fallback to an initial or a lucide icon), `EngineLogo` and `ClaudeLogo` (`simple-icons` logos, black logos lightened for the dark background) |
 | `components/ExternalEngines.tsx` | External engines (custom server, Deepgram, ElevenLabs, OpenAI): verified connection, model, price, disconnection. Saved right away |
 | `localEngine.ts`, `components/LocalEngine.tsx` | Local engine state, model choice and download, model memory (VRAM, unloading) |
-| `components/ClaudeCard.tsx` | Settings > Claude: Claude Desktop and Claude Code found or not, access from Claude Desktop (`setDesktopAccess`, also in the chevron menu next to Discuss) |
+| `components/ClaudeCard.tsx` | Settings > Claude: Claude Desktop and Claude Code found or not, access from Claude Desktop (`setDesktopAccess`), AI language |
+| `components/ClaudePanel.tsx` | Claude actions of a session in Claude's color (`claude` token in `styles.css`): Summarize, Discuss, access from Claude Desktop |
 | `components/ModelStats.tsx` | Stats per model (badges under each model), benchmark button, comparison of all models, measurement line of a transcription (`RunStatsLine`) |
 | `updater.tsx` | Automatic updates (banner, manual check) |
 | `windowing.ts` | Switch to PIP mode: size, always on top, acrylic effect (Windows) / HUD (macOS) |

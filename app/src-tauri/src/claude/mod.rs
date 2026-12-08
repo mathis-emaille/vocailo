@@ -5,6 +5,7 @@ pub mod desktop;
 pub mod mcp;
 pub mod workspace;
 
+use crate::l10n::Lang;
 use crate::session::SessionMeta;
 use crate::transcribe::TRANSCRIPT_MD;
 use std::collections::HashSet;
@@ -15,7 +16,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 pub const SUMMARY_MD: &str = "summary.md";
-const SUMMARY_MODEL: &str = "claude-sonnet-5-5";
+const SUMMARY_MODEL: &str = "sonnet";
 const SUMMARY_EFFORT: &str = "low";
 const SUMMARY_TIMEOUT: Duration = Duration::from_secs(600);
 
@@ -207,13 +208,13 @@ pub enum Chat {
 
 /// Opens on the recordings folder (`root`), not the meeting. Claude Desktop when installed
 /// (message pre-filled, not sent), else the CLI in a terminal.
-pub fn open_chat(root: &Path, user: &str, dir: &Path, meta: &SessionMeta, status: &Status) -> Result<Chat, String> {
+pub fn open_chat(root: &Path, user: &str, lang: Lang, dir: &Path, meta: &SessionMeta, status: &Status) -> Result<Chat, String> {
     if !dir.join(TRANSCRIPT_MD).exists() {
         return Err(no_transcript());
     }
     workspace::sync(root, user)?;
     let folder = dir.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-    let prompt = first_message(&plain(&meta.title), &folder);
+    let prompt = first_message(lang, &plain(&meta.title), &folder);
     if status.desktop {
         use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
         let enc = |s: &str| utf8_percent_encode(s, NON_ALPHANUMERIC).to_string();
@@ -224,14 +225,36 @@ pub fn open_chat(root: &Path, user: &str, dir: &Path, meta: &SessionMeta, status
     Ok(Chat::Terminal)
 }
 
-/// In the UI language: it is sent as the user's message.
-fn first_message(title: &str, folder: &str) -> String {
-    tr!(
+/// `claude://` link to a new Claude Desktop chat that summarizes the meeting through the MCP
+/// server and saves it with `save_summary`. Pre-filled, the user sends it.
+pub fn summary_link(lang: Lang, dir: &Path, meta: &SessionMeta) -> Result<String, String> {
+    if !dir.join(TRANSCRIPT_MD).exists() {
+        return Err(no_transcript());
+    }
+    let id = dir.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+    let title = plain(&meta.title);
+    let q = lang.pick([
+        "Résume la réunion Vocailo « {title} » (id {id}) : lis-la avec get_meeting, écris la synthèse, puis enregistre-la avec save_summary.",
+        "Summarize the Vocailo meeting \"{title}\" (id {id}): read it with get_meeting, write the summary, then save it with save_summary.",
+        "Resume la reunión de Vocailo \"{title}\" (id {id}): léela con get_meeting, escribe el resumen y guárdalo con save_summary.",
+        "Fasse das Vocailo-Meeting \"{title}\" (ID {id}) zusammen: lies es mit get_meeting, schreibe die Zusammenfassung und speichere sie mit save_summary.",
+    ])
+    .replace("{title}", &title)
+    .replace("{id}", &id);
+    use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
+    Ok(format!("claude://claude.ai/new?q={}", utf8_percent_encode(&q, NON_ALPHANUMERIC)))
+}
+
+/// Sent as the user's message, in the AI language setting.
+fn first_message(lang: Lang, title: &str, folder: &str) -> String {
+    lang.pick([
         "Parlons de la réunion « {title} » ({folder}/). Lis summary.md s'il existe et transcript.md, puis aide-moi à y réfléchir.",
         "Let's talk about the meeting \"{title}\" ({folder}/). Read summary.md if it exists and transcript.md, then help me think it over.",
         "Hablemos de la reunión \"{title}\" ({folder}/). Lee summary.md si existe y transcript.md, y ayúdame a reflexionar.",
-        "Lass uns über das Meeting \"{title}\" ({folder}/) sprechen. Lies summary.md, falls vorhanden, und transcript.md, dann hilf mir beim Nachdenken."
-    )
+        "Lass uns über das Meeting \"{title}\" ({folder}/) sprechen. Lies summary.md, falls vorhanden, und transcript.md, dann hilf mir beim Nachdenken.",
+    ])
+    .replace("{title}", title)
+    .replace("{folder}", folder)
 }
 
 /// Plain characters only: the text passes through a command line (`claude.cmd` goes through cmd.exe).

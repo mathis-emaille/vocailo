@@ -234,8 +234,9 @@ export default function SettingsView({ settings, updateSettings, toast, engine }
           toast={toast}
           // Applied right away, like the engine cards.
           updateSettings={(n) => {
-            setD((x) => ({ ...x, claude_desktop_access: n.claude_desktop_access }));
-            return updateSettings({ ...settings, claude_desktop_access: n.claude_desktop_access });
+            const patch = { claude_desktop_access: n.claude_desktop_access, ai_language: n.ai_language };
+            setD((x) => ({ ...x, ...patch }));
+            return updateSettings({ ...settings, ...patch });
           }}
         />
       </div>

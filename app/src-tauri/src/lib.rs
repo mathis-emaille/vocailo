@@ -517,10 +517,18 @@ fn open_claude_chat(app: AppHandle, state: State<AppState>, id: String) -> R<()>
     let root = state.root();
     let dir = session::dir_of(&root, &id)?;
     let user = l10n::user_name(&state.settings().user_name);
-    match claude::open_chat(&root, &user, &dir, &SessionMeta::load(&dir)?, &claude::Status::detect())? {
+    match claude::open_chat(&root, &user, state.settings().ai_lang(), &dir, &SessionMeta::load(&dir)?, &claude::Status::detect())? {
         claude::Chat::Link(url) => app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string()),
         claude::Chat::Terminal => Ok(()),
     }
+}
+
+#[tauri::command(async)]
+fn summarize_in_desktop(app: AppHandle, state: State<AppState>, id: String) -> R<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let dir = session::dir_of(&state.root(), &id)?;
+    let url = claude::summary_link(state.settings().ai_lang(), &dir, &SessionMeta::load(&dir)?)?;
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
 fn sync_desktop_access(enabled: bool) -> R<bool> {
@@ -654,6 +662,7 @@ pub fn run() {
             get_summary,
             summarize_session,
             open_claude_chat,
+            summarize_in_desktop,
             local_status,
             download_model,
             cancel_download,

@@ -8,16 +8,33 @@ use std::path::{Path, PathBuf};
 
 const NAME: &str = "vocailo";
 
-/// `%APPDATA%\Claude\...` on Windows (also for the Microsoft Store version),
-/// `~/Library/Application Support/Claude/...` on macOS.
-pub fn config_path() -> Option<PathBuf> {
-    dirs::config_dir().map(|d| d.join("Claude").join("claude_desktop_config.json"))
+/// Recent Windows versions keep their data in `%LOCALAPPDATA%\Claude-Data\<package>\`; older
+/// ones, and macOS, in the config dir. Every existing file gets the entry: we cannot tell which
+/// one the installed version reads.
+fn config_paths() -> Vec<PathBuf> {
+    const FILE: &str = "claude_desktop_config.json";
+    let mut out = Vec::new();
+    if let Some(data) = dirs::data_local_dir().map(|d| d.join("Claude-Data")) {
+        if let Ok(entries) = std::fs::read_dir(data) {
+            out.extend(entries.flatten().map(|e| e.path().join(FILE)));
+        }
+    }
+    out.extend(dirs::config_dir().map(|d| d.join("Claude").join(FILE)));
+    out
 }
 
-/// `Ok(true)` when the file changed, so Claude Desktop must be restarted.
+/// `Ok(true)` when a file changed, so Claude Desktop must be restarted.
 pub fn set(enabled: bool, exe: &Path) -> Result<bool, String> {
-    let Some(path) = config_path() else { return Ok(false) };
-    set_in(&path, enabled, exe)
+    let paths = config_paths();
+    let mut existing: Vec<&PathBuf> = paths.iter().filter(|p| p.exists()).collect();
+    if existing.is_empty() && enabled {
+        existing.extend(paths.iter().find(|p| p.parent().is_some_and(Path::exists)));
+    }
+    let mut changed = false;
+    for p in existing {
+        changed |= set_in(p, enabled, exe)?;
+    }
+    Ok(changed)
 }
 
 fn set_in(path: &Path, enabled: bool, exe: &Path) -> Result<bool, String> {
@@ -45,13 +62,6 @@ fn set_in(path: &Path, enabled: bool, exe: &Path) -> Result<bool, String> {
     std::fs::write(&tmp, out).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())?;
     Ok(true)
-}
-
-pub fn is_set() -> bool {
-    config_path()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-        .is_some_and(|v| v.get("mcpServers").and_then(|m| m.get(NAME)).is_some())
 }
 
 #[cfg(test)]

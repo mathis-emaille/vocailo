@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, ClaudeStatus, Settings } from "../api";
+import { LANGS } from "../i18n";
+import { Select } from "./Select";
 import { t, useT } from "../i18n";
 import { ClaudeLogo } from "./Icons";
 import { Info } from "./Tooltip";
@@ -31,6 +33,19 @@ export function ClaudeCard({ settings, updateSettings, toast }: { settings: Sett
       <div className="space-y-3">
         {row(t("claude.desktop"), status.desktop, t("claude.desktopHint"))}
         {row(t("claude.code"), !!status.cli, t("claude.codeHint"))}
+        {(status.cli || status.desktop) && (
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-line bg-bg px-4 py-3">
+            <div className="flex items-center gap-1.5 text-sm font-medium">
+              {t("claude.aiLanguage")} <Info>{t("claude.aiLanguageHint")}</Info>
+            </div>
+            <Select
+              className="w-44"
+              value={settings.ai_language}
+              onChange={(v) => updateSettings({ ...settings, ai_language: v })}
+              options={[{ value: "", label: t("claude.sameAsApp") }, ...LANGS.map((l) => ({ value: l.id as string, label: l.label }))]}
+            />
+          </div>
+        )}
         {status.desktop && (
           <div className="flex items-center justify-between gap-4 rounded-xl border border-line bg-bg px-4 py-3">
             <div className="flex items-center gap-1.5 text-sm font-medium">
