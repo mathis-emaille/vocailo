@@ -12,7 +12,7 @@ use std::time::Instant;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use self::windows::{capture_loop, exe_path, list_apps, list_input_devices};
+pub use self::windows::{capture_loop, capturing, exe_path, list_apps, list_input_devices};
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -23,6 +23,11 @@ pub use self::macos::{capture_loop, exe_path, list_apps, list_input_devices};
 mod linux;
 #[cfg(target_os = "linux")]
 pub use self::linux::{capture_loop, list_apps, list_input_devices};
+
+#[cfg(not(windows))]
+pub fn capturing(_exe: &str) -> bool {
+    false
+}
 
 #[cfg(not(any(windows, target_os = "macos")))]
 pub fn exe_path(_exe: &str) -> Option<std::path::PathBuf> {

@@ -3,6 +3,7 @@
 //! when opening the mic is slow.
 
 pub mod history;
+pub mod mute;
 pub mod os;
 
 use crate::audio::{self, CaptureCtx, Chunk, SourceSpec};
@@ -380,7 +381,9 @@ fn start(app: &AppHandle, mode: Mode) -> Option<Active> {
     }
     let duck = if s.dictation_duck { os::Duck::start(s.dictation_duck_level.min(100) as f32 / 100.0) } else { None };
     let keys = s.dictation_mute_keys.trim();
-    let mute_keys = (!keys.is_empty() && os::send_shortcut(keys)).then(|| keys.to_string());
+    let app = s.dictation_mute_app.trim();
+    let mute = !keys.is_empty() && (app.is_empty() || audio::capturing(app));
+    let mute_keys = (mute && os::send_shortcut(keys)).then(|| keys.to_string());
     Some(Active { id, dir, started, mode, target, stop, capture: Some(capture), writer: Some(writer), error, hold, live, live_cancel, duck, mute_keys })
 }
 

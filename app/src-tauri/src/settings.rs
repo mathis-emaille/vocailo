@@ -41,6 +41,9 @@ pub struct Settings {
     /// Shortcut pressed when listening starts and again when it ends (a voice app's mute toggle).
     /// Empty: off.
     pub dictation_mute_keys: String,
+    /// Exe of the voice app: the shortcut is only pressed while it uses a mic (in a call).
+    /// Empty: always pressed.
+    pub dictation_mute_app: String,
     /// Empty: the recording mic. "default": the system default. Otherwise a device id.
     pub dictation_mic: String,
     /// local, remote, deepgram, elevenlabs, openai.
@@ -98,6 +101,7 @@ impl Default for Settings {
             dictation_duck: true,
             dictation_duck_level: 20,
             dictation_mute_keys: String::new(),
+            dictation_mute_app: String::new(),
             dictation_mic: String::new(),
             dictation_engine: "local".into(),
             dictation_local_model: String::new(),

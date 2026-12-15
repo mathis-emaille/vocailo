@@ -73,10 +73,10 @@ fn is_descendant_of(pid: u32, ancestor: u32, procs: &HashMap<u32, ProcInfo>) -> 
     false
 }
 
-/// Render audio sessions as (pid, active).
-fn render_sessions() -> Result<Vec<(u32, bool)>, String> {
+/// Audio sessions as (pid, active).
+fn sessions(dir: Direction) -> Result<Vec<(u32, bool)>, String> {
     let enumerator = DeviceEnumerator::new().map_err(|e| e.to_string())?;
-    let collection = enumerator.get_device_collection(Direction::Render).map_err(|e| e.to_string())?;
+    let collection = enumerator.get_device_collection(dir).map_err(|e| e.to_string())?;
     let mut out = Vec::new();
     for dev in &collection {
         let Ok(dev) = dev else { continue };
@@ -99,12 +99,21 @@ fn render_sessions() -> Result<Vec<(u32, bool)>, String> {
     Ok(out)
 }
 
+/// True while a process named `exe` holds an active microphone stream: voice apps open it only
+/// during a call.
+pub fn capturing(exe: &str) -> bool {
+    let _ = initialize_mta();
+    let Ok(list) = sessions(Direction::Capture) else { return false };
+    let procs = process_snapshot();
+    list.iter().any(|(pid, active)| *active && procs.get(pid).is_some_and(|p| p.exe.eq_ignore_ascii_case(exe)))
+}
+
 pub fn list_apps() -> Result<Vec<AudioApp>, String> {
     let _ = initialize_mta();
     let procs = process_snapshot();
     let own = std::process::id();
     let mut apps: HashMap<String, AudioApp> = HashMap::new();
-    for (pid, active) in render_sessions()? {
+    for (pid, active) in sessions(Direction::Render)? {
         // Skip our own processes (UI WebView2) and the Windows audio engine.
         if is_descendant_of(pid, own, &procs) {
             continue;
@@ -129,7 +138,7 @@ pub fn list_apps() -> Result<Vec<AudioApp>, String> {
 fn resolve_root_pid(exe: &str) -> Option<u32> {
     let procs = process_snapshot();
     // Prefer roots of processes that have an audio session.
-    if let Ok(sessions) = render_sessions() {
+    if let Ok(sessions) = sessions(Direction::Render) {
         let mut roots: Vec<(u32, bool)> = sessions
             .into_iter()
             .filter(|(pid, _)| procs.get(pid).map(|p| p.exe == exe).unwrap_or(false))

@@ -620,6 +620,12 @@ fn dictation_cancel(app: AppHandle) {
     dictation::cancel(&app);
 }
 
+/// The mute toggle shortcut a voice app already uses, when it can be read.
+#[tauri::command(async)]
+fn detect_mute_keys(exe: String) -> Option<String> {
+    dictation::mute::detect(&exe)
+}
+
 /// Shortcuts the OS refused: "hold", "toggle".
 #[tauri::command]
 fn dictation_shortcut_conflicts(d: State<dictation::Dictation>) -> Vec<String> {
@@ -722,6 +728,7 @@ pub fn run() {
             dictation_retry,
             dictation_toggle,
             dictation_shortcut_conflicts,
+            detect_mute_keys,
             dictation_cancel,
             copy_text,
         ])

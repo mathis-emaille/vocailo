@@ -2,8 +2,8 @@ import { KeyboardEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useS
 import { listen } from "@tauri-apps/api/event";
 import { AnimatePresence, motion } from "motion/react";
 import { Check, ClipboardCheck, VolumeX, MicOff, Copy, Cpu, Layers, Hand, Keyboard, Loader2, Mic, MousePointerClick, RotateCcw, Search, SlidersHorizontal, Square, Timer, Trash2, TriangleAlert } from "lucide-react";
-import { api, availableEngines, DictationEntry, DictationEvent, EngineId, errMsg, InputDevice, fmtDuration, fmtSize, isCloud, Settings } from "../api";
-import { EngineLogo } from "../components/Icons";
+import { api, AudioApp, availableEngines, DictationEntry, DictationEvent, EngineId, errMsg, InputDevice, fmtDuration, fmtSize, isCloud, Settings } from "../api";
+import { AppIcon, EngineLogo } from "../components/Icons";
 import type { LocalEngine } from "../localEngine";
 import { Badge, cx, HERO, Input, PAGE, Panel, Toggle } from "../components/ui";
 import { Select } from "../components/Select";
@@ -286,7 +286,9 @@ export default function DictationView({ settings, updateSettings, toast, local }
   const [devices, setDevices] = useState<InputDevice[]>([]);
   useEffect(() => {
     api.listInputDevices().then(setDevices).catch(() => setDevices([]));
+    api.listAudioApps().then(setApps).catch(() => setApps([]));
   }, []);
+  const [apps, setApps] = useState<AudioApp[]>([]);
   const [query, setQuery] = useState("");
   const [copied, setCopied] = useState<string | null>(null);
   const [retrying, setRetrying] = useState<Set<string>>(new Set());
@@ -314,6 +316,18 @@ export default function DictationView({ settings, updateSettings, toast, local }
   }, [refresh]);
 
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => updateSettings({ ...settings, [k]: v });
+
+  const muteApps = useMemo(() => {
+    const cur = settings.dictation_mute_app;
+    const list = apps.map((a) => ({ exe: a.exe, name: a.name }));
+    return cur && !list.some((a) => a.exe.toLowerCase() === cur.toLowerCase()) ? [{ exe: cur, name: cur.replace(/\.exe$/i, "") }, ...list] : list;
+  }, [apps, settings.dictation_mute_app]);
+
+  const pickMuteApp = async (exe: string) => {
+    const keys = exe ? await api.detectMuteKeys(exe).catch(() => null) : null;
+    updateSettings({ ...settings, dictation_mute_app: exe, dictation_mute_keys: keys ?? settings.dictation_mute_keys });
+    if (keys) toast(t("dict.muteDetected"), "info");
+  };
 
   const copy = async (e: DictationEntry) => {
     try {
@@ -479,15 +493,30 @@ export default function DictationView({ settings, updateSettings, toast, local }
                 <Toggle checked={settings.dictation_duck} onChange={(v) => set("dictation_duck", v)} />
               </div>
             </InlineRow>
-            <InlineRow icon={<MicOff size={15} />} label={t("dict.mute")} hint={t("dict.muteHint")}>
-              <div className="w-52">
-                <ShortcutButton
-                  value={settings.dictation_mute_keys}
-                  conflict={!!settings.dictation_mute_keys && [settings.dictation_hold, settings.dictation_toggle].includes(settings.dictation_mute_keys)}
-                  onChange={(v) => set("dictation_mute_keys", v)}
-                />
+            <div className="flex flex-col gap-2.5 py-3.5">
+              <LabelWithHint icon={<MicOff size={15} />} label={t("dict.mute")} hint={t("dict.muteHint")} />
+              <div className="flex flex-wrap gap-2">
+                <div className="min-w-[10rem] flex-1">
+                  <Select
+                    className="h-11 w-full"
+                    value={settings.dictation_mute_app}
+                    title={t("dict.muteTargetHint")}
+                    options={[
+                      { value: "", label: t("dict.muteAlways"), hint: t("dict.muteAlwaysHint") },
+                      ...muteApps.map((a) => ({ value: a.exe, label: a.name, hint: t("dict.muteInCall"), icon: <AppIcon exe={a.exe} size={14} fallback={<MicOff size={14} />} />, group: t("dict.muteApps") })),
+                    ]}
+                    onChange={pickMuteApp}
+                  />
+                </div>
+                <div className="min-w-[10rem] flex-1">
+                  <ShortcutButton
+                    value={settings.dictation_mute_keys}
+                    conflict={!!settings.dictation_mute_keys && [settings.dictation_hold, settings.dictation_toggle].includes(settings.dictation_mute_keys)}
+                    onChange={(v) => set("dictation_mute_keys", v)}
+                  />
+                </div>
               </div>
-            </InlineRow>
+            </div>
             <InlineRow icon={<Timer size={15} />} label={t("dict.retention")} hint={t("dict.retentionHint")}>
               <Select
                 value={RETENTION.some((r) => r.min === settings.dictation_retention_min) ? settings.dictation_retention_min : 4320}

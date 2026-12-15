@@ -46,6 +46,8 @@ export interface Settings {
   dictation_duck: boolean;
   dictation_duck_level: number;
   dictation_mute_keys: string;
+  /** Exe of the voice app; empty: the shortcut is always pressed. */
+  dictation_mute_app: string;
   /** Empty: the recording mic. "default": the system default. Otherwise a device id. */
   dictation_mic: string;
   dictation_engine: string;
@@ -374,6 +376,7 @@ export const api = {
   dictationClear: () => invoke<void>("dictation_clear"),
   dictationRetry: (id: string) => invoke<DictationEntry>("dictation_retry", { id }),
   dictationToggle: () => invoke<void>("dictation_toggle"),
+  detectMuteKeys: (exe: string) => invoke<string | null>("detect_mute_keys", { exe }),
   dictationShortcutConflicts: () => invoke<("hold" | "toggle")[]>("dictation_shortcut_conflicts"),
   dictationCancel: () => invoke<void>("dictation_cancel"),
   copyText: (text: string) => invoke<void>("copy_text", { text }),

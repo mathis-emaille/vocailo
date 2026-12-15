@@ -66,6 +66,17 @@ Modifiers still held from the dictation shortcut are released first so the app s
 combo. The end press only happens if the start press was sent. It is a toggle: if the app was
 already muted, dictation unmutes it until the end. Windows only.
 
+Target app: `dictation_mute_app` (an exe, empty = "Always", the generic shortcut). When set, the
+shortcut is only pressed if a process with that exe name holds an active capture session on any
+input device (`audio::capturing`): voice apps open the mic only during a call. Picking an app in
+the selector calls `detect_mute_keys(exe)` (`dictation::mute`), which fills the shortcut when it
+can be read; the user can still change it:
+- Discord (stable, PTB, Canary): the enabled `TOGGLE_MUTE` keybind from
+  `%APPDATA%\<discord>\Local Storage\leveldb`. The newest `.log` or `.ldb` holding a `keybinds`
+  entry wins; `.ldb` tables are read with a minimal LevelDB table reader and Snappy decoder (no
+  extra crate). Mouse buttons are not sendable, so they give no result.
+- Teams (`ms-teams.exe`, `teams.exe`): `Alt+Super+K`, the Windows call mute.
+
 Only one dictation at a time: a shortcut during a transcription starts nothing.
 
 ## Overlay
@@ -96,7 +107,7 @@ Automatic deletion: `dictation_retention_min` (default 3 days, 0 = never), at st
 10 minutes and on each settings save.
 
 Commands: `dictation_list`, `dictation_delete`, `dictation_clear`, `dictation_retry`,
-`dictation_toggle`, `dictation_cancel`, `dictation_shortcut_conflicts`, `copy_text`. `dictation-history` event on each change.
+`dictation_toggle`, `dictation_cancel`, `dictation_shortcut_conflicts`, `detect_mute_keys`, `copy_text`. `dictation-history` event on each change.
 
 ## Limits
 
