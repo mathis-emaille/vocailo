@@ -36,6 +36,8 @@ pub struct Settings {
     pub dictation_restore_clipboard: bool,
     /// Lower the PC volume while listening.
     pub dictation_duck: bool,
+    /// Percent of the volume kept while ducked.
+    pub dictation_duck_level: u32,
     /// Empty: the recording mic. "default": the system default. Otherwise a device id.
     pub dictation_mic: String,
     /// local, remote, deepgram, elevenlabs, openai.
@@ -91,6 +93,7 @@ impl Default for Settings {
             dictation_retention_min: 3 * 24 * 60,
             dictation_restore_clipboard: true,
             dictation_duck: true,
+            dictation_duck_level: 20,
             dictation_mic: String::new(),
             dictation_engine: "local".into(),
             dictation_local_model: String::new(),

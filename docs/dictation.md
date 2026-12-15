@@ -52,7 +52,7 @@ stays correct even if opening the mic takes 100 to 300 ms.
 Mic: `dictation_mic` (Dictation > Transcription). Empty: the recording mic (`mic_device_id`),
 `default`: the system default, otherwise a device id.
 
-Volume: if `dictation_duck` (on by default), application audio drops to 20 % during
+Volume: if `dictation_duck` (on by default), application audio drops to `dictation_duck_level` % (20 by default, slider in the Dictation view) during
 listening and comes back at the end (`os::Duck`). On Windows: per-session volume (`ISimpleAudioVolume`)
 on all active outputs (SteelSeries Sonar, Voicemeeter, AudioRelay mixers, system sounds
 and Vocailo are excluded). On macOS: main volume of the default output

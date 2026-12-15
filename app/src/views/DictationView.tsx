@@ -460,7 +460,24 @@ export default function DictationView({ settings, updateSettings, toast, local }
               <Toggle checked={settings.dictation_restore_clipboard} onChange={(v) => set("dictation_restore_clipboard", v)} />
             </InlineRow>
             <InlineRow icon={<VolumeX size={15} />} label={t("dict.duck")} hint={t("dict.duckHint")}>
-              <Toggle checked={settings.dictation_duck} onChange={(v) => set("dictation_duck", v)} />
+              <div className="flex items-center gap-3">
+                {settings.dictation_duck && (
+                  <>
+                    <input
+                      type="range"
+                      min={0}
+                      max={90}
+                      step={5}
+                      value={settings.dictation_duck_level}
+                      onChange={(e) => set("dictation_duck_level", +e.target.value)}
+                      title={t("dict.duckLevel")}
+                      className="volume w-28"
+                    />
+                    <span className="w-9 text-right font-mono text-xs text-muted">{settings.dictation_duck_level}%</span>
+                  </>
+                )}
+                <Toggle checked={settings.dictation_duck} onChange={(v) => set("dictation_duck", v)} />
+              </div>
             </InlineRow>
             <InlineRow icon={<Timer size={15} />} label={t("dict.retention")} hint={t("dict.retentionHint")}>
               <Select

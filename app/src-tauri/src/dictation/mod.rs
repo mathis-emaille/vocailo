@@ -56,8 +56,6 @@ enum Cmd {
     Cancel,
 }
 
-const DUCK_LEVEL: f32 = 0.2;
-
 struct Active {
     id: String,
     dir: PathBuf,
@@ -377,7 +375,7 @@ fn start(app: &AppHandle, mode: Mode) -> Option<Active> {
     if let Some(ls) = local_settings(&s) {
         std::thread::spawn(move || native::warm(&ls));
     }
-    let duck = if s.dictation_duck { os::Duck::start(DUCK_LEVEL) } else { None };
+    let duck = if s.dictation_duck { os::Duck::start(s.dictation_duck_level.min(100) as f32 / 100.0) } else { None };
     Some(Active { id, dir, started, mode, target, stop, capture: Some(capture), writer: Some(writer), error, hold, live, live_cancel, duck })
 }
 
