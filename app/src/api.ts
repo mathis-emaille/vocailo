@@ -45,6 +45,7 @@ export interface Settings {
   dictation_restore_clipboard: boolean;
   dictation_duck: boolean;
   dictation_duck_level: number;
+  dictation_mute_keys: string;
   /** Empty: the recording mic. "default": the system default. Otherwise a device id. */
   dictation_mic: string;
   dictation_engine: string;

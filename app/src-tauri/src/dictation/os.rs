@@ -17,7 +17,7 @@ mod imp {
     use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, OpenClipboard, SetClipboardData};
     use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
+        GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MapVirtualKeyW, MAPVK_VK_TO_VSC, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
     };
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetGUIThreadInfo, GetWindowRect, GetWindowThreadProcessId, SetForegroundWindow, GUITHREADINFO};
 
@@ -275,6 +275,86 @@ mod imp {
         }
         Ok(())
     }
+
+    fn vk_of(name: &str) -> Option<u16> {
+        let u = name.to_ascii_uppercase();
+        let b = u.as_bytes();
+        if b.len() == 1 && b[0].is_ascii_alphanumeric() {
+            return Some(b[0] as u16);
+        }
+        if let Some(n) = u.strip_prefix('F').and_then(|n| n.parse::<u16>().ok()).filter(|n| (1..=24).contains(n)) {
+            return Some(0x6F + n);
+        }
+        if let Some(n) = u.strip_prefix("NUMPAD").and_then(|n| n.parse::<u16>().ok()).filter(|n| *n <= 9) {
+            return Some(0x60 + n);
+        }
+        Some(match u.as_str() {
+            "CTRL" | "CONTROL" => VK_CONTROL.0,
+            "ALT" => VK_MENU.0,
+            "SHIFT" => VK_SHIFT.0,
+            "SUPER" | "META" | "CMD" => VK_LWIN.0,
+            "SPACE" => 0x20,
+            "ENTER" => 0x0D,
+            "TAB" => 0x09,
+            "BACKQUOTE" => 0xC0,
+            "MINUS" => 0xBD,
+            "EQUAL" => 0xBB,
+            "BRACKETLEFT" => 0xDB,
+            "BRACKETRIGHT" => 0xDD,
+            "BACKSLASH" => 0xDC,
+            "SEMICOLON" => 0xBA,
+            "QUOTE" => 0xDE,
+            "COMMA" => 0xBC,
+            "PERIOD" => 0xBE,
+            "SLASH" => 0xBF,
+            "INSERT" => 0x2D,
+            "HOME" => 0x24,
+            "END" => 0x23,
+            "PAGEUP" => 0x21,
+            "PAGEDOWN" => 0x22,
+            "ARROWUP" => 0x26,
+            "ARROWDOWN" => 0x28,
+            "ARROWLEFT" => 0x25,
+            "ARROWRIGHT" => 0x27,
+            "PAUSE" => 0x13,
+            "SCROLLLOCK" => 0x91,
+            "CAPSLOCK" => 0x14,
+            _ => return None,
+        })
+    }
+
+    /// Hooks such as Discord's match on scan codes, and navigation keys need the extended flag.
+    fn scan_key(vk: u16, up: bool) -> INPUT {
+        let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) } as u16;
+        let ext = matches!(vk, 0x21..=0x28 | 0x2D | 0x5B);
+        let mut flags = if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) };
+        if ext {
+            flags |= KEYEVENTF_EXTENDEDKEY;
+        }
+        INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 } } }
+    }
+
+    /// Presses a shortcut such as "Ctrl+Shift+F9" system-wide. Modifiers the user still holds
+    /// (the dictation shortcut) are released first, or the target app would see another combo.
+    pub fn send_shortcut(sc: &str) -> bool {
+        let Some(keys) = sc.split('+').filter(|p| !p.is_empty()).map(vk_of).collect::<Option<Vec<u16>>>() else { return false };
+        if keys.is_empty() {
+            return false;
+        }
+        let mut down: Vec<INPUT> = [VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN]
+            .into_iter()
+            .filter(|m| key_down(*m) && !(keys.contains(&m.0) || (m.0 == VK_RWIN.0 && keys.contains(&VK_LWIN.0))))
+            .map(|m| scan_key(m.0, true))
+            .collect();
+        down.extend(keys.iter().map(|k| scan_key(*k, false)));
+        let up: Vec<INPUT> = keys.iter().rev().map(|k| scan_key(*k, true)).collect();
+        let size = std::mem::size_of::<INPUT>() as i32;
+        let a = unsafe { SendInput(&down, size) } as usize;
+        // Some hooks miss a press released in the same instant.
+        std::thread::sleep(Duration::from_millis(40));
+        let b = unsafe { SendInput(&up, size) } as usize;
+        a == down.len() && b == up.len()
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -357,6 +437,10 @@ mod imp {
         }
         Ok(())
     }
+
+    pub fn send_shortcut(_: &str) -> bool {
+        false
+    }
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
@@ -383,6 +467,9 @@ mod imp {
     pub fn paste(text: &str, _: bool) -> Result<(), String> {
         set_text(text)
     }
+    pub fn send_shortcut(_: &str) -> bool {
+        false
+    }
 }
 
-pub use imp::{anchor, Duck, foreground, paste, restore_foreground, set_text};
+pub use imp::{anchor, Duck, foreground, paste, restore_foreground, send_shortcut, set_text};

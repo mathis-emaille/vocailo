@@ -1,7 +1,7 @@
 import { KeyboardEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, ClipboardCheck, VolumeX, Copy, Cpu, Layers, Hand, Keyboard, Loader2, Mic, MousePointerClick, RotateCcw, Search, SlidersHorizontal, Square, Timer, Trash2, TriangleAlert } from "lucide-react";
+import { Check, ClipboardCheck, VolumeX, MicOff, Copy, Cpu, Layers, Hand, Keyboard, Loader2, Mic, MousePointerClick, RotateCcw, Search, SlidersHorizontal, Square, Timer, Trash2, TriangleAlert } from "lucide-react";
 import { api, availableEngines, DictationEntry, DictationEvent, EngineId, errMsg, InputDevice, fmtDuration, fmtSize, isCloud, Settings } from "../api";
 import { EngineLogo } from "../components/Icons";
 import type { LocalEngine } from "../localEngine";
@@ -477,6 +477,15 @@ export default function DictationView({ settings, updateSettings, toast, local }
                   </>
                 )}
                 <Toggle checked={settings.dictation_duck} onChange={(v) => set("dictation_duck", v)} />
+              </div>
+            </InlineRow>
+            <InlineRow icon={<MicOff size={15} />} label={t("dict.mute")} hint={t("dict.muteHint")}>
+              <div className="w-52">
+                <ShortcutButton
+                  value={settings.dictation_mute_keys}
+                  conflict={!!settings.dictation_mute_keys && [settings.dictation_hold, settings.dictation_toggle].includes(settings.dictation_mute_keys)}
+                  onChange={(v) => set("dictation_mute_keys", v)}
+                />
               </div>
             </InlineRow>
             <InlineRow icon={<Timer size={15} />} label={t("dict.retention")} hint={t("dict.retentionHint")}>

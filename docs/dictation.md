@@ -59,6 +59,13 @@ and Vocailo are excluded). On macOS: main volume of the default output
 (`kAudioHardwareServiceDeviceProperty_VirtualMainVolume`). A volume changed by the user during
 listening is not restored.
 
+Mute a voice app: `dictation_mute_keys` (empty by default, shortcut field in the Dictation view)
+is pressed system-wide when listening starts and again when it ends (`os::send_shortcut`,
+`SendInput` with scan codes), meant for a mute toggle such as Discord's "Toggle Mute" keybind.
+Modifiers still held from the dictation shortcut are released first so the app sees the exact
+combo. The end press only happens if the start press was sent. It is a toggle: if the app was
+already muted, dictation unmutes it until the end. Windows only.
+
 Only one dictation at a time: a shortcut during a transcription starts nothing.
 
 ## Overlay

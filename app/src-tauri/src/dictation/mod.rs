@@ -75,6 +75,8 @@ struct Active {
     live_cancel: Arc<AtomicBool>,
     /// Restored on drop.
     duck: Option<os::Duck>,
+    /// Pressed again at the end only if pressing it at the start worked.
+    mute_keys: Option<String>,
 }
 
 type LiveResult = Result<(Vec<crate::transcribe::RawSeg>, native::stats::Timing), String>;
@@ -377,7 +379,9 @@ fn start(app: &AppHandle, mode: Mode) -> Option<Active> {
         std::thread::spawn(move || native::warm(&ls));
     }
     let duck = if s.dictation_duck { os::Duck::start(s.dictation_duck_level.min(100) as f32 / 100.0) } else { None };
-    Some(Active { id, dir, started, mode, target, stop, capture: Some(capture), writer: Some(writer), error, hold, live, live_cancel, duck })
+    let keys = s.dictation_mute_keys.trim();
+    let mute_keys = (!keys.is_empty() && os::send_shortcut(keys)).then(|| keys.to_string());
+    Some(Active { id, dir, started, mode, target, stop, capture: Some(capture), writer: Some(writer), error, hold, live, live_cancel, duck, mute_keys })
 }
 
 /// `cancel` drops the audio. Otherwise transcribes then pastes, in the background.
@@ -386,6 +390,9 @@ fn finish(app: &AppHandle, mut a: Active, cancel: bool) {
     let duration = a.started.elapsed().as_secs_f64();
     a.stop.store(true, Ordering::SeqCst);
     drop(a.duck.take());
+    if let Some(keys) = a.mute_keys.take() {
+        os::send_shortcut(&keys);
+    }
     if let Some(h) = a.capture.take() {
         let _ = h.join();
     }
