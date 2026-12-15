@@ -3,7 +3,9 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { AnimatePresence, motion } from "motion/react";
 import { confirm } from "../components/Confirm";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
-import { FolderSearch, Play, ChevronLeft, CircleDollarSign, FolderOpen, Trash2, FileText, Copy, Sparkles, Loader2, Pencil, Check, LifeBuoy, Clock, Users, Library, Cpu, AlignLeft, RotateCcw } from "lucide-react";
+import { open } from "@tauri-apps/plugin-dialog";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { FolderSearch, Play, ChevronLeft, CircleDollarSign, FolderOpen, Trash2, FileText, Copy, Sparkles, Loader2, Pencil, Check, LifeBuoy, Clock, Users, Library, Cpu, AlignLeft, RotateCcw, FileUp } from "lucide-react";
 import { api, availableEngines, CloudEngine, EngineId, errMsg, ClaudeStatus, Estimate, fmtDate, fmtDuration, fmtSize, fmtUsd, isCloud, SessionMeta, Settings, Transcript } from "../api";
 import { Badge, Button, Card, cx, Input, ProgressBar } from "../components/ui";
 import { Select } from "../components/Select";
@@ -34,6 +36,8 @@ interface Props {
   local: LocalEngine;
 }
 
+const IMPORT_EXTS = ["mp3", "wav", "m4a", "aac", "mp4", "m4v", "mov", "flac", "ogg", "oga", "mkv", "mka", "aif", "aiff", "caf", "alac"];
+
 const join = (dir: string, f: string) => (dir.includes("\\") ? `${dir}\\${f}` : `${dir}/${f}`);
 
 function statusBadge(s: SessionMeta, jobs: Jobs) {
@@ -56,6 +60,41 @@ export default function SessionsView(props: Props) {
   const menu = useContextMenu();
   useT();
   const { refresh, toast } = props;
+
+  const importFiles = async (paths: string[]) => {
+    let last: string | null = null;
+    for (const p of paths) {
+      try {
+        last = (await api.importAudio(p)).id;
+      } catch (e) {
+        toast(`${p.split(/[\\/]/).pop()}: ${errMsg(e)}`);
+      }
+    }
+    if (last) {
+      refresh();
+      setSelected(last);
+      setShowDetail(true);
+    }
+  };
+  const pickFiles = async () => {
+    const p = await open({ multiple: true, filters: [{ name: t("sessions.importFilter"), extensions: IMPORT_EXTS }] });
+    if (p) importFiles(Array.isArray(p) ? p : [p]);
+  };
+  const [dragging, setDragging] = useState(false);
+  const importRef = useRef(importFiles);
+  importRef.current = importFiles;
+  useEffect(() => {
+    const un = getCurrentWebview().onDragDropEvent((e) => {
+      const p = e.payload;
+      if (p.type === "enter" || p.type === "over") setDragging(true);
+      else if (p.type === "leave") setDragging(false);
+      else if (p.type === "drop") {
+        setDragging(false);
+        if (p.paths.length) importRef.current(p.paths);
+      }
+    });
+    return () => void un.then((f) => f());
+  }, []);
 
   const openMenu = (e: React.MouseEvent, s: SessionMeta) => {
     const go = (kind: Request["kind"]) => {
@@ -102,9 +141,29 @@ export default function SessionsView(props: Props) {
   };
 
   return (
-    <div className="flex h-full">
+    <div className="relative flex h-full">
+      <AnimatePresence>
+        {dragging && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
+            className="pointer-events-none absolute inset-3 z-20 flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-accent/60 bg-bg/80 text-sm font-medium text-accent backdrop-blur"
+          >
+            <FileUp size={32} />
+            {t("sessions.drop")}
+          </motion.div>
+        )}
+      </AnimatePresence>
       <div className={cx("w-full shrink-0 overflow-y-auto border-line p-3 md:block md:w-72 md:border-r lg:w-80", showDetail && current ? "hidden" : "block")}>
-        <div className="px-2 pb-3 pt-2 text-xs font-semibold uppercase tracking-wider text-muted">{t("sessions.count", { n: sessions.length })}</div>
+        <div className="flex items-center gap-2 px-2 pb-3 pt-2">
+          <span className="flex-1 text-xs font-semibold uppercase tracking-wider text-muted">{t("sessions.count", { n: sessions.length })}</span>
+          <Button variant="subtle" onClick={pickFiles} title={t("sessions.importHint")}>
+            <FileUp size={14} />
+            {t("sessions.import")}
+          </Button>
+        </div>
         {sessions.length === 0 && (
           <div className="px-4 py-16 text-center text-sm text-muted">
             <Library className="mx-auto mb-3 opacity-40" size={32} />

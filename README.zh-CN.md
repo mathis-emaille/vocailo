@@ -60,6 +60,7 @@
 - **默认完全本地**：whisper.cpp 和 ONNX Runtime 内置于应用中。有 GPU 时使用 GPU（Vulkan：NVIDIA、AMD、Intel），否则使用 CPU。
 - **防崩溃**：音频持续写入磁盘。崩溃后可恢复录音。
 - **跟随应用**：被录制的应用关闭后重新打开，录制会自动继续。
+- **导入文件**：音频或视频文件（MP3、WAV、M4A、FLAC、OGG、MP4、MKV...）可作为会话导入，像录音一样转写。
 - **输出简单**：一个 `mix.mp3`、每条音轨一个 MP3，以及带时间戳、说话人可重命名的 `transcript.md`。
 - **引擎可选**：本地或云端 API（Deepgram、ElevenLabs、OpenAI），使用你自己的密钥并加密保存。
 

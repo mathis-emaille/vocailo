@@ -76,6 +76,20 @@ into memory:
 3. `mix.mp3` at the session root, the mix of all tracks, at the configured bitrate (`mix_bitrate`);
 4. WAVs are deleted, unless `keep_wav`.
 
+## Import (`import.rs`)
+
+The Import button of the Sessions list (or a file dropped on the window while that view is open) turns
+an existing file into a session, through the `import_audio` command:
+1. `import::create`: session folder (id = date, suffix `-2` on collision), title = file name,
+   one track of kind `file` (diarized like an application track), status `finalizing`;
+2. background thread: `chunks::decode_mono` streams the file through Symphonia, downmixes to mono,
+   a streaming linear resampler converts to 48 kHz, written as the track WAV;
+3. then the normal finalization. `finalize-progress`: 0 to 0.5 decoding, 0.5 to 1 MP3.
+
+Formats (Symphonia features in `Cargo.toml`): MP3, WAV, AIFF, CAF, FLAC, Ogg Vorbis, AAC and ALAC in
+MP4/M4A/MOV, Matroska/MKA. The first decodable audio track of a video is used. Opus is not
+supported by Symphonia. A failure marks the session `failed` with the error.
+
 ## Testing without the interface
 
 `cargo run --example probe -- <folder> [seconds]` (in `src-tauri`) lists the sources, records and finalizes: useful to

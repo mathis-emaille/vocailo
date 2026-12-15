@@ -28,6 +28,19 @@ pub struct AudioChunk {
 }
 
 pub fn decode_mono_16k(path: &Path) -> Result<Vec<f32>, String> {
+    let mut mono = Vec::new();
+    let mut src_sr = 48_000;
+    decode_mono(path, |sr, _, block| {
+        src_sr = sr;
+        mono.extend_from_slice(block);
+        Ok(())
+    })?;
+    Ok(resample(&mono, src_sr, SR))
+}
+
+/// Streams any supported file (audio or video) as mono blocks. `f` gets the source rate and the
+/// total frame count when the container knows it.
+pub fn decode_mono(path: &Path, mut f: impl FnMut(u32, Option<u64>, &[f32]) -> Result<(), String>) -> Result<(), String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
@@ -38,12 +51,19 @@ pub fn decode_mono_16k(path: &Path) -> Result<Vec<f32>, String> {
         .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
         .map_err(|e| tr!("Format audio non reconnu : {e}", "Unrecognized audio format: {e}", "Formato de audio no reconocido: {e}", "Unbekanntes Audioformat: {e}"))?;
     let mut format = probed.format;
-    let track = format.default_track().ok_or_else(|| tr!("Aucune piste audio", "No audio track", "No hay pista de audio", "Keine Audiospur"))?;
+    // Video containers list several tracks: take the first one with a decodable audio codec.
+    let track = format
+        .tracks()
+        .iter()
+        .find(|t| t.codec_params.codec != symphonia::core::codecs::CODEC_TYPE_NULL && t.codec_params.sample_rate.is_some())
+        .or_else(|| format.default_track())
+        .ok_or_else(|| tr!("Aucune piste audio", "No audio track", "No hay pista de audio", "Keine Audiospur"))?;
     let track_id = track.id;
     let src_sr = track.codec_params.sample_rate.unwrap_or(48_000);
+    let frames = track.codec_params.n_frames;
     let mut decoder = symphonia::default::get_codecs()
         .make(&track.codec_params, &DecoderOptions::default())
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| tr!("Codec non pris en charge : {e}", "Unsupported codec: {e}", "Códec no compatible: {e}", "Nicht unterstützter Codec: {e}"))?;
 
     let mut mono = Vec::new();
     loop {
@@ -62,13 +82,15 @@ pub fn decode_mono_16k(path: &Path) -> Result<Vec<f32>, String> {
                 let ch = spec.channels.count().max(1);
                 let mut sb = SampleBuffer::<f32>::new(buf.capacity() as u64, spec);
                 sb.copy_interleaved_ref(buf);
+                mono.clear();
                 mono.extend(sb.samples().chunks(ch).map(|f| f.iter().sum::<f32>() / ch as f32));
+                f(src_sr, frames, &mono)?;
             }
             Err(SymErr::DecodeError(_)) => continue,
             Err(e) => return Err(e.to_string()),
         }
     }
-    Ok(resample(&mono, src_sr, SR))
+    Ok(())
 }
 
 /// Moving average + linear interpolation: crude but enough for voice.

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AppWindow, Mic, Monitor, Server } from "lucide-react";
+import { AppWindow, FileAudio, Mic, Monitor, Server } from "lucide-react";
 import { siClaude, siDeepgram, siElevenlabs, siOpenai, type SimpleIcon } from "simple-icons";
 import { api, EngineId } from "../api";
 import { cx } from "./ui";
@@ -37,6 +37,7 @@ export function AppIcon({ exe, size, fallback, className }: { exe: string | null
 
 export function TrackIcon({ kind, exe, size, className }: { kind: string; exe?: string | null; size: number; className?: string }) {
   if (kind === "mic") return <Mic size={size} className={cx("shrink-0 text-violet-300", className)} />;
+  if (kind === "file") return <FileAudio size={size} className={cx("shrink-0 text-sky-300", className)} />;
   if (kind === "system") return <Monitor size={size} className={cx("shrink-0 text-pink-300", className)} />;
   return <AppIcon exe={exe} size={size} fallback={<AppWindow size={size} className={cx("shrink-0 text-pink-300", className)} />} />;
 }

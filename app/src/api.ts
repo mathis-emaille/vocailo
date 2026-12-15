@@ -335,6 +335,7 @@ export const api = {
   stopRecording: () => invoke<SessionMeta>("stop_recording"),
   listSessions: () => invoke<SessionMeta[]>("list_sessions"),
   recoverSession: (id: string) => invoke<void>("recover_session", { id }),
+  importAudio: (path: string) => invoke<SessionMeta>("import_audio", { path }),
   renameSession: (id: string, title: string) => invoke<SessionMeta>("rename_session", { id, title }),
   deleteSession: (id: string) => invoke<void>("delete_session", { id }),
   checkEngine: (engine: EngineId, draft?: Settings) => invoke<string>("check_engine", { engine, draft }),

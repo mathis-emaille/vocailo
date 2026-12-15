@@ -72,6 +72,8 @@ Record a call and get a transcript that shows who said what.
 - **Crash resistant**: audio is written to disk continuously. After a crash, the recording is offered
   for recovery.
 - **Follows your apps**: if the recorded application is closed and reopened, capture resumes.
+- **Import existing files**: an audio or video file (MP3, WAV, M4A, FLAC, OGG, MP4, MKV...) becomes
+  a session, transcribed like a recording.
 - **Simple outputs**: a `mix.mp3`, one MP3 per track and a `transcript.md` with timestamps and
   renamable speakers.
 - **Engine of your choice**: local, or a cloud API (Deepgram, ElevenLabs, OpenAI) with your own key,

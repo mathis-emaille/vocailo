@@ -7,6 +7,7 @@ pub mod autostart;
 pub mod claude;
 pub mod dictation;
 pub mod finalize;
+pub mod import;
 pub mod icons;
 pub mod recorder;
 pub mod session;
@@ -199,6 +200,46 @@ fn spawn_finalize(app: AppHandle, meta: SessionMeta) {
         app.state::<AppState>().busy.lock().unwrap().remove(&id);
         let _ = app.emit("sessions-changed", ());
     });
+}
+
+/// Returns as soon as the session exists: decoding and encoding run in the background
+/// (`finalize-progress`: first half decoding, second half MP3).
+#[tauri::command(async)]
+fn import_audio(app: AppHandle, state: State<AppState>, path: String) -> R<SessionMeta> {
+    let root = state.root();
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    let src = PathBuf::from(path);
+    let meta = import::create(&root, &src)?;
+    state.busy.lock().unwrap().insert(meta.id.clone());
+    let _ = app.emit("sessions-changed", ());
+    let s = state.settings();
+    let ret = meta.clone();
+    std::thread::spawn(move || {
+        let id = meta.id.clone();
+        let dir = PathBuf::from(&meta.dir);
+        let emit = |p: f32| {
+            let _ = app.emit("finalize-progress", json!({ "id": id, "progress": p }));
+        };
+        let res = import::decode(&src, &dir, &meta, |p| emit(p * 0.5)).and_then(|_| {
+            let mut last = -1.0f32;
+            finalize::finalize(&dir, meta.clone(), s.mix_bitrate, s.keep_wav, |p| {
+                if p - last >= 0.01 || p >= 1.0 {
+                    last = p;
+                    emit(0.5 + p * 0.5);
+                }
+            })
+        });
+        if let Err(e) = res {
+            let mut m = meta;
+            m.status = Status::Failed;
+            m.error = Some(e.clone());
+            let _ = m.save(&dir);
+            let _ = app.emit("app-error", json!({ "id": id, "error": e }));
+        }
+        app.state::<AppState>().busy.lock().unwrap().remove(&id);
+        let _ = app.emit("sessions-changed", ());
+    });
+    Ok(ret)
 }
 
 #[tauri::command]
@@ -649,6 +690,7 @@ pub fn run() {
             stop_recording,
             list_sessions,
             recover_session,
+            import_audio,
             rename_session,
             delete_session,
             check_engine,

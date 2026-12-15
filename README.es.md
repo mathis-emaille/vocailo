@@ -72,6 +72,8 @@ Graba una llamada y obtén una transcripción que muestra quién dijo qué.
 - **Resistente a fallos**: el audio se escribe en disco de forma continua. Tras un cierre inesperado,
   se ofrece recuperar la grabación.
 - **Sigue a tus aplicaciones**: si la aplicación grabada se cierra y se vuelve a abrir, la captura continúa.
+- **Importación de archivos**: un archivo de audio o vídeo (MP3, WAV, M4A, FLAC, OGG, MP4, MKV...) se
+  convierte en una sesión, transcrita como una grabación.
 - **Salidas sencillas**: un `mix.mp3`, un MP3 por pista y un `transcript.md` con marcas de tiempo y
   hablantes renombrables.
 - **Motor a elegir**: local o una API en la nube (Deepgram, ElevenLabs, OpenAI) con tu clave,

@@ -73,6 +73,8 @@ Nimm einen Anruf auf und erhalte ein Transkript, das zeigt, wer was gesagt hat.
   wird die Aufnahme zur Wiederherstellung angeboten.
 - **Folgt deinen Apps**: wird die aufgenommene Anwendung geschlossen und neu gestartet, läuft die
   Aufnahme weiter.
+- **Dateien importieren**: eine Audio- oder Videodatei (MP3, WAV, M4A, FLAC, OGG, MP4, MKV...) wird
+  zu einer Sitzung und wie eine Aufnahme transkribiert.
 - **Einfache Ausgaben**: eine `mix.mp3`, eine MP3 pro Spur und eine `transcript.md` mit Zeitstempeln
   und umbenennbaren Sprechern.
 - **Engine nach Wahl**: lokal oder eine Cloud-API (Deepgram, ElevenLabs, OpenAI) mit deinem eigenen,

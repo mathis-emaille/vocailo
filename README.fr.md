@@ -73,6 +73,8 @@ Enregistrez un appel et obtenez une transcription qui montre qui a dit quoi.
 - **Résiste aux plantages** : l'audio est écrit en continu sur le disque. Après un crash,
   l'enregistrement est proposé à la récupération.
 - **Suit vos applications** : si l'application enregistrée est fermée puis relancée, la capture reprend.
+- **Import de fichiers** : un fichier audio ou vidéo (MP3, WAV, M4A, FLAC, OGG, MP4, MKV...) devient
+  une session, transcrite comme un enregistrement.
 - **Sorties simples** : un `mix.mp3`, un MP3 par piste et un `transcript.md` avec horodatages et
   locuteurs renommables.
 - **Moteurs au choix** : local, ou une API cloud (Deepgram, ElevenLabs, OpenAI) avec votre clé,

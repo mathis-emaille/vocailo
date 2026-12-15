@@ -97,3 +97,8 @@ older versions). `desktop.rs` writes to every existing file. Logs: `%LOCALAPPDAT
 
 **`claude://code/new` stops working.** The route is not documented by Anthropic (found in
 the app's link handler). If a Claude Desktop update breaks it, `open_chat` must fall back to the CLI.
+
+## Opus files cannot be imported
+
+Symphonia 0.5 has no Opus decoder: `.opus` files and Opus inside Ogg, WebM or MKV fail with
+"Unsupported codec". Import lists only the formats it can decode.
