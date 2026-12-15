@@ -115,7 +115,7 @@ export default function PipView({ settings, status, setStatus, jobs, onExit, onS
               const db = tr.level > 0 ? 20 * Math.log10(tr.level) : -60;
               const pct = Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
               return (
-                <div key={tr.id} title={tr.label} className="flex min-w-0 items-center gap-1 text-muted">
+                <div key={tr.id} title={tr.silent ? `${tr.label} · ${t("record.silent")}` : tr.label} className={cx("flex min-w-0 items-center gap-1", tr.silent ? "text-amber-400" : "text-muted")}>
                   <TrackIcon kind={tr.kind} exe={tr.exe} size={11} className="text-current" />
                   <div className="h-1 w-8 overflow-hidden rounded-full bg-fg/10">
                     <div className={cx("h-full rounded-full transition-[width] duration-75", tr.error ? "bg-amber-400" : "bg-gradient-to-r from-accent to-accent-2")} style={{ width: `${pct}%` }} />

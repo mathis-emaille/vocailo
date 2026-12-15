@@ -5,7 +5,7 @@ import { confirm } from "../components/Confirm";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { open } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { FolderSearch, Play, ChevronLeft, CircleDollarSign, FolderOpen, Trash2, FileText, Copy, Sparkles, Loader2, Pencil, Check, LifeBuoy, Clock, Users, Library, Cpu, AlignLeft, RotateCcw, FileUp } from "lucide-react";
+import { FolderSearch, Play, ChevronLeft, CircleDollarSign, FolderOpen, Trash2, FileText, Copy, Sparkles, Loader2, Pencil, Check, LifeBuoy, Clock, Users, Library, Cpu, AlignLeft, RotateCcw, FileUp, TriangleAlert } from "lucide-react";
 import { api, availableEngines, CloudEngine, EngineId, errMsg, ClaudeStatus, Estimate, fmtDate, fmtDuration, fmtSize, fmtUsd, isCloud, SessionMeta, Settings, Transcript } from "../api";
 import { Badge, Button, Card, cx, Input, ProgressBar } from "../components/ui";
 import { Select } from "../components/Select";
@@ -406,8 +406,9 @@ function Detail({ s, settings, updateSettings, refresh, jobs, transcriptRev, toa
             <span className="flex items-center gap-1.5"><Clock size={14} /> {fmtDate(s.created_at)} · {fmtDuration(s.duration_s)}</span>
             <span className="flex flex-wrap items-center gap-1.5">
               {s.tracks.map((tr) => (
-                <span key={tr.id} className="flex items-center gap-1 rounded-md bg-panel-2 px-2 py-0.5 text-xs text-zinc-300">
+                <span key={tr.id} title={tr.issues?.length ? `${t("sessions.captureIssues")}\n${tr.issues.join("\n")}` : undefined} className="flex items-center gap-1 rounded-md bg-panel-2 px-2 py-0.5 text-xs text-zinc-300">
                   <TrackIcon kind={tr.kind} exe={tr.exe} size={13} /> {tr.label}
+                  {!!tr.issues?.length && <TriangleAlert size={12} className="text-amber-400" />}
                 </span>
               ))}
             </span>

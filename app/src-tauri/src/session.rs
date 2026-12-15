@@ -109,6 +109,9 @@ pub struct TrackMeta {
     pub mp3: Option<String>,
     #[serde(default)]
     pub error: Option<String>,
+    /// Capture problems met while recording (silent stream, lost output...), timestamped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub issues: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

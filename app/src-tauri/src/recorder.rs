@@ -5,7 +5,7 @@
 //! with the samples already written and fills gaps with silence, keeping every track in sync with
 //! the recording clock.
 
-use crate::audio::{self, CaptureCtx, Chunk, SourceSpec, SAMPLE_RATE};
+use crate::audio::{self, CaptureCtx, Chunk, SourceSpec, TrackHealth, SAMPLE_RATE};
 use crate::session::{SessionMeta, Status, TrackMeta};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -19,6 +19,7 @@ struct ActiveTrack {
     meta: TrackMeta,
     level: Arc<AtomicU32>,
     error: Arc<Mutex<Option<String>>>,
+    health: Arc<TrackHealth>,
     capture: Option<JoinHandle<()>>,
     writer: Option<JoinHandle<Result<u64, String>>>,
 }
@@ -41,6 +42,7 @@ pub struct TrackStatus {
     pub exe: Option<String>,
     pub level: f32,
     pub error: Option<String>,
+    pub silent: bool,
 }
 
 #[derive(Serialize)]
@@ -143,6 +145,7 @@ impl ActiveRecording {
             std::fs::create_dir_all(dir.join(&folder)).map_err(|e| tr!("Impossible de créer le dossier : {e}", "Could not create the folder: {e}", "No se pudo crear la carpeta: {e}", "Ordner konnte nicht erstellt werden: {e}"))?;
             let level = Arc::new(AtomicU32::new(0));
             let error = Arc::new(Mutex::new(None));
+            let health = Arc::new(TrackHealth::default());
             let (tx, rx) = mpsc::channel::<Chunk>();
             let (ready_tx, ready_rx) = mpsc::channel();
 
@@ -154,11 +157,11 @@ impl ActiveRecording {
                     .map_err(|e| e.to_string())?
             };
             let capture = {
-                let (stop, error, spec) = (stop.clone(), error.clone(), spec.clone());
+                let (stop, error, spec, health) = (stop.clone(), error.clone(), spec.clone(), health.clone());
                 std::thread::Builder::new()
                     .name(format!("capture-{tid}"))
                     .spawn(move || {
-                        let ctx = CaptureCtx { started, stop: &stop, tx };
+                        let ctx = CaptureCtx { started, stop: &stop, tx, health: &health };
                         if let Err(e) = audio::capture_loop(&spec, ctx, ready_tx) {
                             *error.lock().unwrap() = Some(e);
                         }
@@ -168,9 +171,10 @@ impl ActiveRecording {
 
             match ready_rx.recv_timeout(Duration::from_secs(10)) {
                 Ok(Ok(())) => tracks.push(ActiveTrack {
-                    meta: TrackMeta { id: tid, kind: spec.kind().into(), label, exe: spec.exe(), wav, mp3: None, error: None },
+                    meta: TrackMeta { id: tid, kind: spec.kind().into(), label, exe: spec.exe(), wav, mp3: None, error: None, issues: Vec::new() },
                     level,
                     error,
+                    health,
                     capture: Some(capture),
                     writer: Some(writer),
                 }),
@@ -232,6 +236,7 @@ impl ActiveRecording {
                     exe: t.meta.exe.clone(),
                     level: f32::from_bits(t.level.swap(0, Ordering::Relaxed)),
                     error: t.error.lock().unwrap().clone(),
+                    silent: t.health.silent.load(Ordering::Relaxed),
                 })
                 .collect(),
         }
@@ -259,6 +264,7 @@ impl ActiveRecording {
             if m.error.is_none() {
                 m.error = t.error.lock().unwrap().clone();
             }
+            m.issues = t.health.issues.lock().unwrap().clone();
         }
         meta.duration_s = elapsed;
         meta.status = Status::Finalizing;

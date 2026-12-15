@@ -331,7 +331,8 @@ fn start(app: &AppHandle, mode: Mode) -> Option<Active> {
         };
         let spec = SourceSpec::Mic { device_id };
         std::thread::spawn(move || {
-            let ctx = CaptureCtx { started, stop: &stop, tx };
+            let health = audio::TrackHealth::default();
+            let ctx = CaptureCtx { started, stop: &stop, tx, health: &health };
             if let Err(e) = audio::capture_loop(&spec, ctx, ready_tx) {
                 *error.lock().unwrap() = Some(e);
             }

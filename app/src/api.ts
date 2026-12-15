@@ -183,6 +183,8 @@ export interface TrackStatus {
   exe: string | null;
   level: number;
   error: string | null;
+  /** Plays according to Windows but nothing is captured, even after a restart. */
+  silent: boolean;
 }
 
 export interface RecordStatus {
@@ -200,6 +202,8 @@ export interface TrackMeta {
   wav: string;
   mp3: string | null;
   error: string | null;
+  /** Timestamped capture problems met while recording. */
+  issues?: string[];
 }
 
 /** `cli` is the Claude Code CLI path. */

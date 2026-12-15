@@ -29,7 +29,7 @@ pub fn create(root: &Path, src: &Path) -> Result<SessionMeta, String> {
         created_at: now.to_rfc3339(),
         status: Status::Finalizing,
         duration_s: 0.0,
-        tracks: vec![TrackMeta { id: "file1".into(), kind: "file".into(), label: title, exe: None, wav: format!("{folder}/{folder}.wav"), mp3: None, error: None }],
+        tracks: vec![TrackMeta { id: "file1".into(), kind: "file".into(), label: title, exe: None, wav: format!("{folder}/{folder}.wav"), mp3: None, error: None, issues: Vec::new() }],
         mix: None,
         transcript: None,
         error: None,

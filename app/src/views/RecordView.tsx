@@ -405,10 +405,18 @@ function Recording({ status, setStatus, toast, onStopped, busy, setBusy }: Props
             <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
               <TrackIcon kind={tr.kind} exe={tr.exe} size={18} />
               <span className="font-medium">{tr.label}</span>
-              {tr.error && (
+              {tr.error ? (
                 <span className="flex items-center gap-1 text-xs text-amber-300 sm:ml-auto">
                   <TriangleAlert size={14} /> {tr.error}
                 </span>
+              ) : (
+                tr.silent && (
+                  <span className="sm:ml-auto" title={t(tr.kind === "system" ? "record.silentHintSystem" : "record.silentHintApp")}>
+                    <Badge tone="amber">
+                      <TriangleAlert size={12} /> {t("record.silent")}
+                    </Badge>
+                  </span>
+                )
               )}
             </div>
             <Waveform track={tr} />

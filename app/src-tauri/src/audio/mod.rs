@@ -4,7 +4,8 @@
 //! macOS: Core Audio Process Taps (14.2+).
 
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::sync::mpsc::Sender;
 use std::time::Instant;
 
@@ -96,6 +97,25 @@ pub struct CaptureCtx<'a> {
     pub started: Instant,
     pub stop: &'a AtomicBool,
     pub tx: Sender<Chunk>,
+    pub health: &'a TrackHealth,
+}
+
+/// What the capture loop reports beside the audio: shown live, kept in the session.
+#[derive(Default)]
+pub struct TrackHealth {
+    /// The source plays sound but nothing reaches the track, even after restarting the stream.
+    pub silent: AtomicBool,
+    pub issues: Mutex<Vec<String>>,
+}
+
+impl TrackHealth {
+    pub fn note(&self, started: Instant, msg: String) {
+        let s = started.elapsed().as_secs();
+        self.issues.lock().unwrap().push(format!("{:02}:{:02} {msg}", s / 60, s % 60));
+    }
+    pub fn set_silent(&self, v: bool) {
+        self.silent.store(v, Ordering::Relaxed);
+    }
 }
 
 pub fn friendly_name(exe: &str) -> String {

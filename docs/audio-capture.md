@@ -8,7 +8,7 @@ Taps) and `linux.rs` (PulseAudio / PipeWire) implement it; `unsupported.rs` is t
 | Source | WASAPI technique |
 |---|---|
 | Mic | Shared capture client |
-| Whole system | Loopback of the default output device |
+| Whole system | Loopback of every active output, mixed (re-listed every 2 s: a headset plugged in mid-call is picked up) |
 | One application | Process loopback (Windows 10 2004+): the process and its children, so Discord and its subprocesses |
 
 - Output of `capture_loop()`: timestamped mono f32 blocks at 48 kHz.
@@ -17,7 +17,26 @@ Taps) and `linux.rs` (PulseAudio / PipeWire) implement it; `unsupported.rs` is t
 - Application restart: process loopback is tied to a pid. `capture_loop()` checks every
   2 s (`WATCH_EVERY`) that the pid still exists, otherwise it reopens the stream on the new instance.
   The track contains silence during the absence. An application stream error also triggers
-  a reconnection instead of stopping the track.
+  a reconnection instead of stopping the track. A lost output is dropped and reopened the same way.
+- Audio routers (Sonar, Voicemeeter, VB-Audio, AudioRelay: `ROUTERS`) forward their sound to a real
+  output: their virtual cards are left out of the system capture so the sound is not doubled, unless
+  they are the only outputs or the health check below adds them.
+
+### Health check (Windows)
+
+Loopback can deliver silence while the source plays (process loopback of Discord silent for no
+reason, sound routed to a virtual card). Every 250 ms `capture_loop()` reads the Windows peak meters
+(`IAudioMeterInformation`): each output, and each session of the app's processes. Every 2 s it
+compares them with the captured peak. Playing (`PLAYING`, 0.01) but silent track (`HEARD`, 0.0005):
+- after 2 windows the stream is restarted (system: with routers; app: on the process that actually
+  plays, alternately its root with its tree and the process alone), then again every 5 windows;
+- after 3 windows the track is flagged `silent` (`TrackHealth`): `TrackStatus.silent`, a
+  "No sound captured" badge on the recording screen and an amber icon in PIP;
+- sound back: the flag is cleared.
+
+Every event (outputs captured, restarts, lost outputs, app closed) is noted with its time in
+`TrackHealth.issues`, saved as `TrackMeta.issues` in `session.json`, and shown as a warning icon on the
+track chip of the session (tooltip). Mic tracks are not checked (silence is normal there).
 
 ### macOS (`macos.rs` + `src/macos/bridge.m`)
 

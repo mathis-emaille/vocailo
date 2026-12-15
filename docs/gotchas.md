@@ -102,3 +102,10 @@ the app's link handler). If a Claude Desktop update breaks it, `open_chat` must 
 
 Symphonia 0.5 has no Opus decoder: `.opus` files and Opus inside Ogg, WebM or MKV fail with
 "Unsupported codec". Import lists only the formats it can decode.
+
+## Silent loopback on Windows
+
+Process loopback (and endpoint loopback of a virtual card) can return silence without any error while
+the app plays: no WASAPI call fails. Only the peak meters (`IAudioMeterInformation`) reveal it. The
+capture compares them with what it receives and restarts the stream (`docs/audio-capture.md`, Health
+check). Do not remove that check because "the stream works": it does, and records nothing.

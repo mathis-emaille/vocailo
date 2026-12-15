@@ -4,6 +4,9 @@ import { defineStrings } from "../define";
 export const record = defineStrings(
   {
     "record.start": "Démarrer (Entrée)",
+    "record.silent": "Aucun son capté",
+    "record.silentHintApp": "L'application joue du son mais rien n'arrive. Capture relancée automatiquement. Essayez de redémarrer l'application.",
+    "record.silentHintSystem": "Le PC joue du son mais rien n'arrive. Un logiciel audio (Sonar, Voicemeeter...) ou un mode exclusif peut détourner le son.",
     "record.needSource": "Activez le micro ou choisissez une application",
     "record.titlePlaceholder": "Titre de l'appel",
     "record.titleHint": "Optionnel : la date est utilisée par défaut",
@@ -42,6 +45,9 @@ export const record = defineStrings(
   {
     en: {
       "record.start": "Start (Enter)",
+      "record.silent": "No sound captured",
+      "record.silentHintApp": "The app plays sound but nothing arrives. Capture restarted automatically. Try restarting the app.",
+      "record.silentHintSystem": "The PC plays sound but nothing arrives. Audio software (Sonar, Voicemeeter...) or exclusive mode may divert it.",
       "record.needSource": "Turn on the mic or choose an app",
       "record.titlePlaceholder": "Call title",
       "record.titleHint": "Optional: the date is used by default",
@@ -79,6 +85,9 @@ export const record = defineStrings(
     },
     es: {
       "record.start": "Iniciar (Intro)",
+      "record.silent": "Sin sonido captado",
+      "record.silentHintApp": "La aplicación reproduce sonido pero no llega nada. Captura reiniciada automáticamente. Pruebe a reiniciar la aplicación.",
+      "record.silentHintSystem": "El PC reproduce sonido pero no llega nada. Un software de audio (Sonar, Voicemeeter...) o el modo exclusivo puede desviarlo.",
       "record.needSource": "Activa el micrófono o elige una aplicación",
       "record.titlePlaceholder": "Título de la llamada",
       "record.titleHint": "Opcional: por defecto se usa la fecha",
@@ -116,6 +125,9 @@ export const record = defineStrings(
     },
     de: {
       "record.start": "Starten (Eingabe)",
+      "record.silent": "Kein Ton erfasst",
+      "record.silentHintApp": "Die App spielt Ton ab, aber nichts kommt an. Aufnahme automatisch neu gestartet. Starten Sie die App neu.",
+      "record.silentHintSystem": "Der PC spielt Ton ab, aber nichts kommt an. Audiosoftware (Sonar, Voicemeeter...) oder der Exklusivmodus kann ihn umleiten.",
       "record.needSource": "Mikrofon aktivieren oder eine App auswählen",
       "record.titlePlaceholder": "Titel des Anrufs",
       "record.titleHint": "Optional: standardmäßig wird das Datum verwendet",
