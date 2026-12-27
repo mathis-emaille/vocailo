@@ -43,6 +43,7 @@ React (app/src)  --invoke-->  Tauri commands (lib.rs)  -->  recorder / finalize 
 - macOS: LaunchAgent `~/Library/LaunchAgents/com.vocailo.app.plist` (`RunAtLoad = true`).
 - Written or removed at launch and on each `save_settings`: follows the exe if it moves,
   and restores itself after an update. Never in a development build (`debug_assertions`).
+- Minimized main window (Windows): its webview is hidden, so rendering stops until restore.
 - Launched with `--autostart`, the window starts minimized: no notification area, closing it
   quits the app and stops dictation.
 

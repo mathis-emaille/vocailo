@@ -51,6 +51,8 @@ React 19, TypeScript, Tailwind 4 (theme tokens in `styles.css`), `motion` for an
   (active tab, selected session, record button) use `layoutId`.
 - A state that changes every frame (audio playback) must not redraw large lists:
   round the value before `setState` or isolate the render with `memo` (see `AudioPlayer`).
+- Endless decorative animations stop when the window loses focus: `TitleBar` toggles `html.unfocused`,
+  `styles.css` lists the classes to stop. Recording and progress indicators keep moving.
 - No `localStorage` for important data: every persistent setting goes into `Settings`
   (Rust `settings.rs` + `api.ts`, with `#[serde(default)]`).
 

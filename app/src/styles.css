@@ -289,15 +289,20 @@ audio {
   backdrop-filter: blur(16px);
 }
 
+/* Transform and opacity only: an endless box-shadow animation repaints on every frame.
+   Scales are for a 72px button: 1.72 = +26px around it. */
 .idle-halo {
+  background: rgb(239, 68, 68);
   animation: idle-halo 2.6s ease-out infinite;
 }
 @keyframes idle-halo {
   0% {
-    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.4);
+    transform: scale(1);
+    opacity: 0.4;
   }
   100% {
-    box-shadow: 0 0 0 26px rgba(239, 68, 68, 0);
+    transform: scale(1.72);
+    opacity: 0;
   }
 }
 
@@ -309,6 +314,15 @@ audio {
     transform: scale(0.7);
     opacity: 0.6;
   }
+}
+
+/* Decorative loops only: recording and progress indicators keep moving without focus. */
+html.unfocused :is(.idle-halo, .live-dot),
+html.unfocused .ambient::after {
+  animation: none;
+}
+html.unfocused .idle-halo {
+  opacity: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -387,13 +401,16 @@ html[data-theme="blur-light"] .dict-pill {
     linear-gradient(135deg, var(--c-card-a), var(--c-card-b));
 }
 .dict-halo {
+  background: var(--c-accent);
   animation-name: dict-halo;
 }
 @keyframes dict-halo {
   0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--c-accent) 45%, transparent);
+    transform: scale(1);
+    opacity: 0.45;
   }
   100% {
-    box-shadow: 0 0 0 14px color-mix(in srgb, var(--c-accent) 0%, transparent);
+    transform: scale(1.39);
+    opacity: 0;
   }
 }

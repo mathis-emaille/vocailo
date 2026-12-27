@@ -31,10 +31,14 @@ export default function TitleBar({ status, theme, onTheme, onPip, onClose }: {
       setMaximized(v);
       document.documentElement.classList.toggle("maximized", v);
     };
+    const syncFocus = (v: boolean) => {
+      setFocused(v);
+      document.documentElement.classList.toggle("unfocused", !v);
+    };
     w.isMaximized().then(syncMax);
-    w.isFocused().then(setFocused);
+    w.isFocused().then(syncFocus);
     const unResize = w.onResized(() => w.isMaximized().then(syncMax));
-    const unFocus = w.onFocusChanged(({ payload }) => setFocused(payload));
+    const unFocus = w.onFocusChanged(({ payload }) => syncFocus(payload));
     return () => {
       unResize.then((f) => f());
       unFocus.then((f) => f());

@@ -38,6 +38,12 @@ runtime. `build.rs` queries `clang --print-resource-dir` and links `lib/darwin/l
 **White window at startup.** Native `backgroundColor` in `tauri.conf.json` and inline
 loading screen in `index.html`. Commands must be `(async)` so the window does not freeze.
 
+**High CPU while minimized.** WebView2 keeps rendering in a minimized window and wry does not hide it,
+so any endless CSS animation keeps running. `sync_webview_visibility` (`lib.rs`) calls `SetIsVisible`
+on minimize and restore, and once in `setup` for `--autostart` (no window event is delivered during setup). While minimized, `requestAnimationFrame` stops and timers are throttled:
+nothing essential may depend on them in the main window. Endless animations use `transform` and
+`opacity`, never `box-shadow`.
+
 **A `disabled` button shows no tooltip.** Put the `title` on a parent element.
 
 ## Transcription

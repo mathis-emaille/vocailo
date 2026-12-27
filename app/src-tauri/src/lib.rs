@@ -637,6 +637,24 @@ fn copy_text(text: String) -> R<()> {
     dictation::os::set_text(&text)
 }
 
+/// WebView2 keeps rendering in a minimized window unless its controller is hidden, and wry does not do it.
+fn sync_webview_visibility(window: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static HIDDEN: AtomicBool = AtomicBool::new(false);
+        let Ok(minimized) = window.is_minimized() else { return };
+        if HIDDEN.swap(minimized, Ordering::SeqCst) == minimized {
+            return;
+        }
+        let _ = window.with_webview(move |webview| unsafe {
+            let _ = webview.controller().SetIsVisible(!minimized);
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = window;
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -645,6 +663,13 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Resized(_)) {
+                if let Some(w) = window.app_handle().get_webview_window("main") {
+                    sync_webview_visibility(&w);
+                }
+            }
+        })
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
             let settings_path = config_dir.join("settings.json");
@@ -662,6 +687,8 @@ pub fn run() {
             if autostart::launched_at_login() {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.minimize();
+                    // Window events are not delivered during setup.
+                    sync_webview_visibility(&w);
                 }
             }
             let models_dir = app.path().app_data_dir()?.join("models");
